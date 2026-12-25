@@ -1,4 +1,4 @@
-import type { Conversation, Profile } from "../api";
+import type { Conversation, Profile, ToolSetting } from "../api";
 
 /** How many birds stand on the composer beside the one you're talking to. */
 export const PERCH_MAX = 4;
@@ -169,4 +169,49 @@ export function switchSetup(
   const own = next.model && available(next.model) ? next.model : null;
   const setup = { model: own ?? base.model, auto: !own && base.auto, useTools: next.useTools };
   return { setup, borrowed: { base, applied: setup } };
+}
+
+/** An app, plugin or MCP server, and the tools it brings. */
+export interface ToolGroup {
+  name: string;
+  /** Allows every tool it has, also ones it gets later. Without one, its tools are named. */
+  pattern?: string;
+  tools: { name: string; label: string; about: string }[];
+}
+
+const MAC_APPS: [string, string][] = [
+  ["Calendar", "calendar_"],
+  ["Reminders", "reminders_"],
+];
+
+function plainly(tool: string): string {
+  const words = tool.replace(/[-_]+/g, " ").trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : tool;
+}
+
+/** What an assistant can be given beside the built-in tools. `macApps` are the connected ones, by name. */
+export function toolGroups(tools: ToolSetting[], macApps: string[]): ToolGroup[] {
+  const entry = (t: ToolSetting, prefix: string) => ({ name: t.name, label: plainly(t.name.startsWith(prefix) ? t.name.slice(prefix.length) : t.name), about: t.description });
+  const mac = MAC_APPS.filter(([name]) => macApps.includes(name)).map(([name, prefix]) => ({
+    name,
+    tools: tools.filter((t) => t.source === "Built-in" && t.name.startsWith(prefix)).map((t) => entry(t, prefix)),
+  }));
+  const outside = [...new Set(tools.filter((t) => t.source !== "Built-in").map((t) => t.source))].map((name) => {
+    const prefix = `${name.replace(/[^A-Za-z0-9_-]/g, "_")}__`;
+    return { name, pattern: `${prefix}*`, tools: tools.filter((t) => t.source === name).map((t) => entry(t, prefix)) };
+  });
+  return [...mac, ...outside].filter((g) => g.tools.length);
+}
+
+/** How many of a group's tools an assistant may use. */
+export const usedOf = (p: Pick<Profile, "allowedTools" | "useTools">, g: ToolGroup) => (p.useTools ? g.tools.filter((t) => allows(p, t.name)).length : 0);
+
+/** Gives an assistant exactly these tools of a group, and leaves the rest alone. `known` is every tool there is. */
+export function setGroup(p: Profile, g: ToolGroup, chosen: string[], known: string[]): Profile {
+  const everything = chosen.length === g.tools.length;
+  if (everything && p.useTools && p.allowedTools === null) return p;
+  const now = p.useTools ? (p.allowedTools ?? known) : [];
+  const names = g.tools.map((t) => t.name);
+  const rest = now.filter((t) => t !== g.pattern && !names.includes(t));
+  return { ...p, useTools: p.useTools || chosen.length > 0, allowedTools: [...rest, ...(everything && g.pattern ? [g.pattern] : chosen)] };
 }

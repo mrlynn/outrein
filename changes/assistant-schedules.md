@@ -1,0 +1,2 @@
+- **Assistants can work on a schedule.** The new **Schedule** tab gives an assistant a task at set times, answered in a chat of its own. **Clear my inbox** moves newsletters, promotions and spam in Gmail out of the inbox and under a label. Undo puts back a whole run or a single email, and you can try it without moving anything.
+- **Choose an assistant's apps, plugins and single tools** on its page, instead of all or nothing.

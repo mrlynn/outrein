@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Conversation } from "../api";
-import { ASSISTANTS } from "../assistants-fixture";
-import { ABILITIES, aboutLine, blankAssistant, isAble, setAble, byLastUse, limitsLine, perch, switchSetup } from "./assistants";
+import { ASSISTANTS, mailyFixture } from "../assistants-fixture";
+import { ABILITIES, aboutLine, blankAssistant, isAble, setAble, byLastUse, limitsLine, perch, switchSetup, setGroup, toolGroups, usedOf } from "./assistants";
 
 const [rook, scout, wren] = ASSISTANTS;
 const chat = (profileId: string | null, updatedAt: string) => ({ profileId, updatedAt }) as Conversation;
@@ -93,5 +93,28 @@ describe("aboutLine", () => {
     expect(aboutLine({ tagline: "Edits", systemPrompt: "x" })).toBe("Edits");
     expect(aboutLine({ tagline: null, systemPrompt: "Use v1.2 files. Then stop." })).toBe("Use v1.2 files");
     expect(aboutLine({ tagline: null, systemPrompt: "" })).toBe("");
+  });
+});
+
+describe("apps and plugins", () => {
+  const { tools } = mailyFixture();
+  const known = ["read_file", "Gmail__*"];
+  it("groups their tools, and only the Mac apps that are connected", () => {
+    expect(toolGroups(tools, []).map((g) => g.name)).toEqual(["Gmail"]);
+    const [calendar, gmail] = toolGroups(tools, ["Calendar"]);
+    expect(calendar.tools.map((t) => t.label)).toEqual(["Read", "Add", "Change"]);
+    expect(gmail.tools[0].label).toBe("Search threads");
+  });
+  it("gives all of one, a few of its tools, or none", () => {
+    const [gmail] = toolGroups(tools, []);
+    const names = gmail.tools.map((t) => t.name);
+    const all = setGroup(wren, gmail, names, known);
+    expect(all.allowedTools).toEqual([...wren.allowedTools!, "Gmail__*"]);
+    const few = setGroup(all, gmail, ["Gmail__get_thread"], known);
+    expect(few.allowedTools).toEqual([...wren.allowedTools!, "Gmail__get_thread"]);
+    expect(usedOf(few, gmail)).toBe(1);
+    expect(setGroup(few, gmail, [], known).allowedTools).toEqual(wren.allowedTools);
+    // One that may use everything keeps the rest.
+    expect(setGroup({ ...wren, allowedTools: null }, gmail, ["Gmail__reply"], known).allowedTools).toEqual(["read_file", "Gmail__reply"]);
   });
 });

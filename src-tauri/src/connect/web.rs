@@ -470,6 +470,30 @@ pub struct WebView {
     pub nothing_chosen: bool,
 }
 
+/// Whether an app can be used right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Standing {
+    /// The person never signed in, or disconnected it.
+    Off,
+    /// The sign-in ran out, so only signing in again helps.
+    SignedOut,
+    Ready,
+    /// Not reached yet, or the line dropped.
+    Down,
+}
+
+pub fn standing(conn: &Connection, mcp: &McpManager, id: &str) -> AppResult<Standing> {
+    if !load(conn)?.iter().any(|on| on == id) {
+        return Ok(Standing::Off);
+    }
+    Ok(match mcp.status(&by_id(id)?.server_id()) {
+        ServerStatus::Running { .. } => Standing::Ready,
+        ServerStatus::Failed { error } if error.ends_with(SIGN_IN_AGAIN) => Standing::SignedOut,
+        _ => Standing::Down,
+    })
+}
+
 pub fn view(conn: &Connection, mcp: &McpManager) -> AppResult<Vec<WebView>> {
     let on = load(conn)?;
     Ok(WEB_APPS

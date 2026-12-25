@@ -3,15 +3,16 @@ import { Box, Button, ButtonBase, Checkbox, Collapse, Dialog, FormControlLabel, 
 import AddIcon from "@mui/icons-material/AddRounded";
 import ChevronIcon from "@mui/icons-material/ExpandMoreRounded";
 import { AssistantBird, LOOKS } from "../art/AssistantBird";
-import { api, modelName, modelOptionLabel, type AssistantShelf, type ModelEntry, type ModelTests, type Profile, type QuickMessage, type ToolSetting } from "../api";
-import { ABILITIES, KEEP_TOOL, TONES, allows, blankAssistant, isAble, setAble, type Ability } from "../ui/assistants";
+import { api, modelName, modelOptionLabel, type AssistantPlan, type AssistantShelf, type ModelEntry, type ModelTests, type Profile, type QuickMessage, type ToolSetting } from "../api";
+import { ABILITIES, KEEP_TOOL, TONES, allows, blankAssistant, isAble, setAble, setGroup, toolGroups, usedOf, type Ability, type ToolGroup } from "../ui/assistants";
 import { AssistantLibrary } from "./AssistantLibrary";
+import { AssistantSchedule } from "./AssistantSchedule";
 import { TabBar, TabPanel } from "./frame";
 import { ModelChoice } from "./ModelChoice";
 import { TryAssistant } from "./TryAssistant";
 import { CloudTag, moreItem, pickOr, useMoreModels } from "./MoreModels";
 
-export type Tab = "about" | "library";
+export type Tab = "about" | "library" | "schedule";
 
 interface Props {
   open: boolean;
@@ -26,8 +27,12 @@ interface Props {
   onClose: (changed: boolean, made?: Profile) => void;
   /** Opens the Model hub, once the sheet is out of the way. */
   onFindModel?: () => void;
+  /** Opens the Connect apps page, once the sheet is out of the way. */
+  onConnect?: () => void;
+  /** Opens a chat, once the sheet is out of the way. */
+  onOpenChat?: (id: string) => void;
   /** For previews: what to show instead of asking the app. */
-  fixture?: { profiles: Profile[]; tools: ToolSetting[]; tried: QuickMessage[]; tests?: ModelTests; library?: AssistantShelf & { open?: string; text?: string } };
+  fixture?: { profiles: Profile[]; tools: ToolSetting[]; tried: QuickMessage[]; tests?: ModelTests; library?: AssistantShelf & { open?: string; text?: string }; macApps?: string[]; plan?: AssistantPlan & { open?: string } };
 }
 
 /** Icons offered for an assistant that isn't a bird. */
@@ -74,10 +79,53 @@ function abilityNote(a: Ability, p: Profile): string {
   }
 }
 
+/** One app or plugin: all of it, or the tools you pick. */
+function GroupRow({ group, who, disabled, onChoose }: { group: ToolGroup; who: Profile; disabled: boolean; onChoose: (tools: string[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const used = usedOf(who, group);
+  const all = group.tools.length;
+  return (
+    <Box sx={{ borderTop: "0.5px solid var(--oh-separator)", py: 0.875 }}>
+      <Box sx={{ display: "flex", alignItems: "center" }}>
+        <ButtonBase
+          aria-expanded={open}
+          aria-label={`Tools of ${group.name}`}
+          onClick={() => setOpen(!open)}
+          sx={{ flex: 1, minWidth: 0, justifyContent: "flex-start", textAlign: "left", gap: 0.5, borderRadius: "6px", ...focusRing }}
+        >
+          <Box sx={{ minWidth: 0 }}>
+            <Typography noWrap sx={{ fontSize: 15, lineHeight: 1.35 }}>{group.name}</Typography>
+            <Typography sx={quiet}>{used === 0 ? "Off" : used === all ? "Everything it offers" : `${used} of ${all} tools`}</Typography>
+          </Box>
+          <ChevronIcon sx={{ fontSize: 20, color: "var(--oh-label-2)", transform: open ? "rotate(180deg)" : "none", transition: "transform 120ms" }} />
+        </ButtonBase>
+        <Switch checked={used > 0} disabled={disabled} slotProps={{ input: { "aria-label": group.name } }} onChange={(e) => onChoose(e.target.checked ? group.tools.map((t) => t.name) : [])} />
+      </Box>
+      <Collapse in={open} unmountOnExit>
+        <Box role="group" aria-label={`${group.name} tools`} sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 2, pt: 0.5 }}>
+          {group.tools.map((t) => {
+            const on = used > 0 && allows(who, t.name);
+            const now = used > 0 ? group.tools.filter((x) => allows(who, x.name)).map((x) => x.name) : [];
+            return (
+              <FormControlLabel
+                key={t.name}
+                title={t.about}
+                control={<Checkbox size="small" disabled={disabled} checked={on} onChange={(e) => onChoose(e.target.checked ? [...now, t.name] : now.filter((x) => x !== t.name))} />}
+                label={<Typography sx={{ fontSize: 14 }}>{t.label}</Typography>}
+              />
+            );
+          })}
+        </Box>
+      </Collapse>
+    </Box>
+  );
+}
+
 /** Make an assistant, or change one: name, job, voice and limits, with a place to try it. */
-export function AssistantSheet({ open, models, currentModel, start, startTab, onClose, onFindModel, fixture }: Props) {
+export function AssistantSheet({ open, models, currentModel, start, startTab, onClose, onFindModel, onConnect, onOpenChat, fixture }: Props) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [tools, setTools] = useState<ToolSetting[]>([]);
+  const [macApps, setMacApps] = useState<string[]>([]);
   const [saved, setSaved] = useState<Profile | null>(null);
   const [draft, setDraft] = useState<Profile | null>(null);
   const [changed, setChanged] = useState(false);
@@ -128,6 +176,9 @@ export function AssistantSheet({ open, models, currentModel, start, startTab, on
     (fixture ? Promise.resolve(fixture.tools) : api.listToolSettings())
       .then((t) => live && setTools(t))
       .catch(() => {});
+    (fixture ? Promise.resolve(fixture.macApps ?? []) : api.getConnectedApps().then((c) => c.apps.filter((a) => a.on).map((a) => (a.app === "calendar" ? "Calendar" : "Reminders"))))
+      .then((a) => live && setMacApps(a))
+      .catch(() => {});
     return () => {
       live = false;
     };
@@ -148,14 +199,9 @@ export function AssistantSheet({ open, models, currentModel, start, startTab, on
   }, [shownId, fixture]);
 
   const builtIn = useMemo(() => tools.filter((t) => t.source === "Built-in").map((t) => t.name), [tools]);
-  const servers = useMemo(
-    () =>
-      [...new Set(tools.filter((t) => t.source !== "Built-in").map((t) => t.source))].map((name) => ({
-        name,
-        pattern: `${name.replace(/[^A-Za-z0-9_-]/g, "_")}__*`,
-      })),
-    [tools],
-  );
+  const groups = useMemo(() => toolGroups(tools, macApps), [tools, macApps]);
+  /** Every tool there is, for an assistant that may use them all and loses some. */
+  const known = useMemo(() => [...builtIn, ...groups.flatMap((g) => g.pattern ?? [])], [builtIn, groups]);
 
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(saved);
   const set = (part: Partial<Profile>) => {
@@ -164,10 +210,17 @@ export function AssistantSheet({ open, models, currentModel, start, startTab, on
   };
   const name = draft?.name.trim() || "your assistant";
 
+  /** Where a way out leads, when it isn't just out. */
+  const onward = (to: string | null) => {
+    if (to === "hub") onFindModel?.();
+    else if (to === "connect") onConnect?.();
+    else if (to?.startsWith("chat:")) onOpenChat?.(to.slice(5));
+  };
+  const isOut = (to: string) => to === "out" || to === "hub" || to === "connect" || to.startsWith("chat:");
   const go = (to: string) => {
-    if (to === "out" || to === "hub") {
+    if (isOut(to)) {
       onClose(changed, made);
-      if (to === "hub") onFindModel?.();
+      onward(to);
     } else show(profiles.find((p) => p.id === to) ?? blankAssistant());
   };
   const leave = (to: string) => (dirty ? setLeaving(to) : go(to));
@@ -177,14 +230,14 @@ export function AssistantSheet({ open, models, currentModel, start, startTab, on
     setBusy(true);
     try {
       const done = await api.saveProfile(draft);
-      if (leaving && leaving !== "out" && leaving !== "hub") {
+      if (leaving && !isOut(leaving)) {
         const list = await api.listProfiles();
         setProfiles(list);
         setChanged(true);
         show(list.find((p) => p.id === leaving) ?? blankAssistant());
       } else {
         onClose(true, draft.id ? made : done);
-        if (leaving === "hub") onFindModel?.();
+        onward(leaving);
       }
     } catch (e) {
       setError(String(e));
@@ -307,10 +360,40 @@ export function AssistantSheet({ open, models, currentModel, start, startTab, on
                 options={[
                   { id: "about", label: "About" },
                   { id: "library", label: files ? `Library · ${files}` : "Library" },
+                  { id: "schedule", label: "Schedule" },
                 ]}
               />
             </Box>
-            {tab === "library" ? (
+            {tab === "schedule" ? (
+              <TabPanel id="assistant-panel" labelledBy="assistant-panel-tab-schedule">
+                <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", px: 3, py: 2.5 }}>
+                  {saved?.id ? (
+                    <AssistantSchedule
+                      key={saved.id}
+                      who={saved}
+                      model={usable(saved.model) ?? currentModel}
+                      onConnect={onConnect && (() => leave("connect"))}
+                      onOpenChat={onOpenChat && ((id) => leave(`chat:${id}`))}
+                      fixture={fixture?.plan}
+                    />
+                  ) : (
+                    <Box sx={{ py: 6, textAlign: "center" }}>
+                      <AssistantBird who={draft} size={72} />
+                      <Typography sx={{ mt: 1.5, mb: 2, fontSize: 15, lineHeight: 1.45, color: "var(--oh-label-2)" }}>
+                        {draft.name.trim() ? `Save ${name} first, then give it a schedule.` : "Give your assistant a name first, then a schedule."}
+                      </Typography>
+                      {draft.name.trim() ? (
+                        <Button variant="contained" disableElevation disabled={busy} onClick={() => void saveAndStay()}>
+                          Save and add a schedule
+                        </Button>
+                      ) : (
+                        <Button onClick={() => setTab("about")}>Name it</Button>
+                      )}
+                    </Box>
+                  )}
+                </Box>
+              </TabPanel>
+            ) : tab === "library" ? (
               <TabPanel id="assistant-panel" labelledBy="assistant-panel-tab-library">
                 <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", px: 3, py: 2.5 }}>
                   {draft.id ? (
@@ -322,7 +405,7 @@ export function AssistantSheet({ open, models, currentModel, start, startTab, on
                       mayKeep={draft.useTools && allows(draft, KEEP_TOOL)}
                       onMayKeep={(on) => {
                         // Everything is allowed until something is taken away.
-                        const now = draft.useTools ? (draft.allowedTools ?? [...builtIn, ...servers.map((s) => s.pattern)]) : [];
+                        const now = draft.useTools ? (draft.allowedTools ?? known) : [];
                         if (on && draft.useTools && draft.allowedTools === null) return;
                         set({ useTools: draft.useTools || on, allowedTools: on ? [...new Set([...now, KEEP_TOOL])] : now.filter((t) => t !== KEEP_TOOL) });
                       }}
@@ -437,7 +520,7 @@ export function AssistantSheet({ open, models, currentModel, start, startTab, on
                         disabled={draft.allowedTools === null && tools.length === 0}
                         slotProps={{ input: { "aria-label": a.label } }}
                         onChange={(e) => {
-                          const next = setAble(draft, a, e.target.checked, [...builtIn, ...servers.map((s) => s.pattern)]);
+                          const next = setAble(draft, a, e.target.checked, known);
                           set(next);
                         }}
                       />
@@ -445,6 +528,15 @@ export function AssistantSheet({ open, models, currentModel, start, startTab, on
                   );
                 })}
               </Box>
+
+              {groups.length > 0 && (
+                <Box>
+                  <Question>Which apps and plugins may {name} use?</Question>
+                  {groups.map((g) => (
+                    <GroupRow key={g.name} group={g} who={draft} disabled={draft.allowedTools === null && tools.length === 0} onChoose={(chosen) => set(setGroup(draft, g, chosen, known))} />
+                  ))}
+                </Box>
+              )}
 
               <Box>
                 <Question>Which model should {name} use?</Question>
@@ -513,13 +605,6 @@ export function AssistantSheet({ open, models, currentModel, start, startTab, on
                                   key={t}
                                   control={<Checkbox size="small" checked={allows(draft, t)} onChange={(e) => toggleTool(t, e.target.checked)} />}
                                   label={<Typography sx={{ fontFamily: "var(--oh-mono)", fontSize: 13 }}>{t}</Typography>}
-                                />
-                              ))}
-                              {servers.map((s) => (
-                                <FormControlLabel
-                                  key={s.pattern}
-                                  control={<Checkbox size="small" checked={!!draft.allowedTools?.includes(s.pattern)} onChange={(e) => toggleTool(s.pattern, e.target.checked)} />}
-                                  label={`All ${s.name} tools (MCP)`}
                                 />
                               ))}
                             </Box>

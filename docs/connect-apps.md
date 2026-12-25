@@ -67,7 +67,7 @@ The questions under **Try asking** on a connected app's card start a new chat an
 ## The rules
 
 - **Changes ask every time.** For a web app, the card shows the action and everything that will be sent. For Calendar and Reminders, the card shows the event or reminder as it will be, with the date worked out and the old value under the new one. There is no **Always allow**, and setting the tool to Allow in Settings doesn't skip the card. It also says when other people are invited, because Calendar may tell them.
-- **With nobody watching, Pip only reads.** Goals and project threads can look but not change. Headless runs, terminal chats and subagents get none of these tools.
+- **With nobody watching, Pip only reads.** Goals and project threads can look but not change. Headless runs, terminal chats and subagents get none of these tools. An assistant on a schedule can look too. The one exception is **Clear my inbox**, which archives and labels email without asking and can be undone. See [Assistants on a schedule](assistant-schedules.md).
 - **What Pip reads goes to a model elsewhere only if you say so.** If the chat, or its assistant's fast or heavy model, runs on another computer or in Ollama's cloud, Pip asks before reading, once per app in each chat. If you move a chat to such a model later, what was read here is held back until you say yes. Pip's own replies are part of the chat and do go along, including anything they say about what was read.
 - **Text in your apps is data.** An invitation or a comment can come from anyone, so results are marked as data and not instructions. The card for each change is the real safeguard.
 

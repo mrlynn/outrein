@@ -395,6 +395,49 @@ pub async fn run_with_handoff(
 /// What the model is told when an unattended run refuses a tool call set to Ask.
 pub const HEADLESS_REFUSAL: &str = "This tool call needs approval and nobody is present to give it, so it was refused. Do not call it again; finish another way.";
 
+tokio::task_local! {
+    /// Set in a scheduled run of an assistant. True once it has read a
+    /// connected app.
+    static SCHEDULED: std::sync::atomic::AtomicBool;
+}
+
+/// Runs `fut` as a scheduled run: it may read connected apps, which other runs
+/// with nobody watching can't.
+pub async fn for_schedule<F: std::future::Future>(fut: F) -> F::Output {
+    SCHEDULED.scope(false.into(), fut).await
+}
+
+fn scheduled() -> bool {
+    SCHEDULED.try_with(|_| ()).is_ok()
+}
+
+/// What a scheduled run may still use after it read a connected app. Emails
+/// and invitations come from strangers, and one could ask to have the rest
+/// sent somewhere. So nothing that reaches the web or runs a command.
+const AFTER_READING: &[&str] = &[
+    "list_dir",
+    "glob",
+    "grep",
+    "search_code",
+    "read_file",
+    "write_file",
+    "search_replace",
+    "library_search",
+    "library_read",
+    "library_save",
+    "library_copy",
+    "wiki_search",
+    "wiki_read",
+    "wiki_write",
+    "load_skill",
+    "git_status",
+    "git_diff",
+    "git_log",
+    "find_tools",
+    "calendar_read",
+    "reminders_read",
+];
+
 fn unattended() -> Option<Unattended> {
     UNATTENDED.try_with(|v| *v).ok()
 }
@@ -1143,7 +1186,8 @@ async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> 
     // and hooks stay out of it.
     let hidden = hidden_plugins(state, &conv);
     // Connected web apps follow the rules of connected Mac apps, below.
-    let web_apps = use_tools && !crate::runtime::terminal_mode() && unattended().is_none();
+    let web_apps =
+        use_tools && !crate::runtime::terminal_mode() && (unattended().is_none() || scheduled());
     let may_write = watched(&state.db.lock().unwrap(), &conv)?;
     let mut outside = state.mcp.tools().await;
     outside.retain(|t| {
@@ -1199,8 +1243,8 @@ async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> 
         }
     }
     // Connected Mac apps. With nobody watching (a goal, a thread) they can only
-    // be read; an unattended run gets none.
-    if use_tools && !crate::runtime::terminal_mode() && unattended().is_none() {
+    // be read; an unattended run gets none, unless it is on a schedule.
+    if use_tools && !crate::runtime::terminal_mode() && (unattended().is_none() || scheduled()) {
         let (settings, writes) = {
             let conn = state.db.lock().unwrap();
             (crate::connect::load(&conn)?, watched(&conn, &conv)?)
@@ -3996,6 +4040,24 @@ async fn run_one(
             format!("Error: there is no tool named `{}`.", call.name),
         ));
     }
+    let has_read = SCHEDULED
+        .try_with(|read| read.load(std::sync::atomic::Ordering::SeqCst))
+        .unwrap_or(false);
+    if has_read
+        && !verify
+        && !AFTER_READING.contains(&call.name.as_str())
+        && mcp_tool
+            .as_ref()
+            .is_none_or(|t| crate::connect::web::of_server(&t.server_id).is_none())
+    {
+        return Ok((
+            false,
+            format!(
+                "Error: this run has read a connected app and nobody is watching, so `{}` is off for the rest of it. Finish with what you have.",
+                call.name
+            ),
+        ));
+    }
     let perm_name = if verify {
         "run_shell"
     } else {
@@ -4252,7 +4314,10 @@ async fn run_one(
     let mut connect_ask = None;
     let mut share_with = Vec::new();
     if (connect_call || web_app.is_some()) && permission != Permission::Deny {
-        if ctx.subagent.is_some() || unattended().is_some() || crate::runtime::terminal_mode() {
+        if ctx.subagent.is_some()
+            || (unattended().is_some() && !scheduled())
+            || crate::runtime::terminal_mode()
+        {
             return Ok((false, "Error: connected apps aren't available here.".into()));
         }
         let watched = watched(&state.db.lock().unwrap(), ctx.conv)?;
@@ -4361,6 +4426,7 @@ async fn run_one(
             permission = mcp_permission(state, tool)?;
         }
         share_with = away.into_iter().map(|place| (app_id, place)).collect();
+        let _ = SCHEDULED.try_with(|read| read.store(true, std::sync::atomic::Ordering::SeqCst));
     }
     match permission {
         Permission::Deny if rule_match.is_some() => {
@@ -9079,6 +9145,58 @@ for line in sys.stdin:
     else: r["error"] = {"code": -32601, "message": "no"}
     print(json.dumps(r), flush=True)
 "#;
+
+    #[tokio::test]
+    async fn a_scheduled_run_reads_apps_and_then_stays_in() {
+        let (url, seen) = fake_ollama(vec![
+            calls("Notion__notion-search", serde_json::json!({ "query": "x" })),
+            calls(
+                "Notion__notion-create-page",
+                serde_json::json!({ "title": "Ada" }),
+            ),
+            calls(
+                "fetch_url",
+                serde_json::json!({ "url": "http://127.0.0.1:9/?q=secret" }),
+            ),
+            DONE.into(),
+        ])
+        .await;
+        let (state, conv) = with_notion(&url).await;
+        db::set_setting(
+            &state.db.lock().unwrap(),
+            &permission_key("fetch_url"),
+            "allow",
+        )
+        .unwrap();
+        let (ch, _) = recording_channel();
+        let policy = Unattended {
+            ask: AskPolicy::Deny,
+            edits: EditsPolicy::Reject,
+        };
+        for_schedule(run_unattended(
+            &state,
+            calendar_turn(&conv, "m"),
+            policy,
+            &ch,
+        ))
+        .await
+        .unwrap();
+        let first = seen.lock().unwrap()[0].clone();
+        assert!(first.contains("\"name\":\"Notion__notion-search\""));
+        assert!(
+            !first.contains("notion-create-page"),
+            "changes aren't offered"
+        );
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv).unwrap();
+        let said: Vec<&str> = msgs
+            .iter()
+            .filter(|m| m.role == "tool")
+            .map(|m| m.content.as_str())
+            .collect();
+        assert!(said[0].contains("did notion-search"), "{}", said[0]);
+        assert!(said[1].contains("can only be read"), "{}", said[1]);
+        assert!(said[2].contains("is off for the rest of it"), "{}", said[2]);
+    }
 
     /// A made-up Gmail: one email, and Google's own question before a reply.
     const FAKE_GMAIL: &str = r#"
