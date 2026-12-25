@@ -63,7 +63,7 @@ export function RecipeRunsView({
             <Button onClick={() => onInspect(run)} sx={{ textTransform: "none" }}>
               Inspect
             </Button>
-            <Button onClick={() => onDelete(run)} sx={{ textTransform: "none" }}>
+            <Button onClick={() => onDelete(run)} sx={{ textTransform: "none", color: "var(--oh-red)" }}>
               Delete
             </Button>
           </Box>

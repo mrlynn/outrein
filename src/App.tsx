@@ -1,6 +1,6 @@
 import { lazy, Suspense, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
-import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, ListSubheader, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
+import { Box, Button, IconButton, ListSubheader, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
@@ -87,6 +87,7 @@ import { ProjectView } from "./components/ProjectView";
 import { NewProjectDialog, type NewProject } from "./components/NewProjectDialog";
 import { DeleteProjectDialog } from "./components/DeleteProjectDialog";
 import { DreamJournal, type JournalTab } from "./components/DreamJournal";
+import { ConnectView } from "./components/ConnectView";
 import { MemoryView } from "./components/MemoryView";
 import { ActivityView } from "./components/ActivityView";
 import { QuitConfirm } from "./components/QuitConfirm";
@@ -101,6 +102,7 @@ import { GoToSleepDialog } from "./components/GoToSleepDialog";
 import { useSleep } from "./sleep/useSleep";
 import WaveIcon from "@mui/icons-material/GraphicEqRounded";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
+import ConnectIcon from "@mui/icons-material/CableOutlined";
 import BookIcon from "@mui/icons-material/AutoStoriesOutlined";
 import type { ActivityNeed, ActivityRecord, Job, NightSummary, RatchetOverview, SleepSettings, StartSleep } from "./api";
 import { FirstRun, ONBOARDED_KEY } from "./firstrun/FirstRun";
@@ -146,10 +148,12 @@ import { RecipeShareSheet } from "./components/RecipeShareSheet";
 import { exportRecipeFile, isRecipeSharePath, pathForDroppedRecipe, pickRecipeFile } from "./recipes/share";
 import { RecipeRunsView } from "./components/RecipeRunsView";
 import { RecipeChatShell } from "./components/RecipeRunWorkspace";
+import { DeleteRecipeDialog } from "./components/DeleteRecipeDialog";
+import { DeleteRecipeRunDialog } from "./components/DeleteRecipeRunDialog";
 import type { RecipeInfo, RecipeRun, RecipeRunView, RecipeStarter } from "./recipes/types";
 import type { RecipeDocument } from "./recipes/document";
 import { addressed, collectMentions, type MentionSource } from "./ui/mentions";
-import { isApprovePhrase, pendingEdits, recipeBadge, stageLabelFromId } from "./recipes/guide";
+import { inProgressRuns, isApprovePhrase, pendingEdits, recipeBadge, stageLabelFromId } from "./recipes/guide";
 import { useFeatures } from "./features";
 import { InlineNote, MessageList } from "./components/MessageList";
 import type { FileActions } from "./components/ToolCallCard";
@@ -231,6 +235,7 @@ type CommandId =
   | "retry"
   | "go-journal"
   | "go-memory"
+  | "go-connect"
   | "see-releases"
   | "settings-models"
   | "go-to-sleep"
@@ -353,6 +358,8 @@ export default function App() {
   const [recipeApproveHint, setRecipeApproveHint] = useState(false);
   const [recipeEpoch, setRecipeEpoch] = useState(0);
   const [recipeDelete, setRecipeDelete] = useState<RecipeInfo | null>(null);
+  const [recipeRunDelete, setRecipeRunDelete] = useState<RecipeRun | null>(null);
+  const [recipeRunFileCount, setRecipeRunFileCount] = useState(0);
   const [recipeEditor, setRecipeEditor] = useState<{ id?: string; document: RecipeDocument } | null>(null);
   const [studioTab, setStudioTab] = useState<"draft" | "map" | "arc" | undefined>(undefined);
   const [studioTabNonce, setStudioTabNonce] = useState(0);
@@ -724,6 +731,7 @@ export default function App() {
   const [journal, setJournal] = useState<string | null>(null);
   const [journalTab, setJournalTab] = useState<JournalTab>("nights");
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [connectOpen, setConnectOpen] = useState(false);
   const [memoryFocus, setMemoryFocus] = useState<string | null>(null);
   const [contextChips, setContextChips] = useState<ContextChip[]>([]);
   const [seenRecord, setSeenRecord] = useState<ContextRecord | null>(null);
@@ -1292,6 +1300,7 @@ export default function App() {
     setSearch("");
     setJournal(null);
     setMemoryOpen(false);
+    setConnectOpen(false);
     setProjectPage(id);
     setProjectTab(tab);
   };
@@ -1304,6 +1313,7 @@ export default function App() {
     setSelectedId(null);
     setProjectPage(null);
     setMemoryOpen(false);
+    setConnectOpen(false);
     setJournal(night);
   };
   const openMemory = (id?: string) => {
@@ -1313,7 +1323,17 @@ export default function App() {
     setProjectPage(null);
     setJournal(null);
     setMemoryFocus(id ?? null);
+    setConnectOpen(false);
     setMemoryOpen(true);
+  };
+  const openConnect = () => {
+    go("chat");
+    setView("chat");
+    setSelectedId(null);
+    setProjectPage(null);
+    setJournal(null);
+    setMemoryOpen(false);
+    setConnectOpen(true);
   };
   openJournalRef.current = openJournal;
   // The menu bar's self-improvement rows open the project.
@@ -1636,6 +1656,7 @@ export default function App() {
     setProjectPage(null);
     setJournal(null);
     setMemoryOpen(false);
+    setConnectOpen(false);
     setDraftProjectId(null);
     setDraftWorkspace(null);
     setDraftProfileId(null);
@@ -1674,6 +1695,7 @@ export default function App() {
     setProjectPage(null);
     setJournal(null);
     setMemoryOpen(false);
+    setConnectOpen(false);
     setSeenRecord(null);
     runState.seen(id);
     setJumpTo(messageId ?? null);
@@ -2183,6 +2205,7 @@ export default function App() {
     "toggle-lab": () => setLab(!lab),
     "go-journal": () => openJournal(),
     "go-memory": () => openMemory(),
+    "go-connect": openConnect,
     "see-releases": () => {
       setOpenRelease((cur) => ({ token: cur.token + 1 }));
       go("explore");
@@ -2346,6 +2369,14 @@ export default function App() {
         icon: <PersonIcon />,
         keywords: "memory remember pin scope forget",
         run: () => openMemory(),
+      },
+      {
+        id: "go-connect",
+        section: "Go",
+        title: "Connect Apps",
+        icon: <ConnectIcon />,
+        keywords: "calendar reminders connectors integrations events todo google icloud",
+        run: openConnect,
       },
       {
         id: "go-journal",
@@ -3022,6 +3053,8 @@ export default function App() {
             journalActive={section === "chat" && !!journal}
             onOpenMemory={() => openMemory()}
             memoryActive={section === "chat" && memoryOpen}
+            onOpenConnect={openConnect}
+            connectActive={section === "chat" && connectOpen}
             activityBadge={activityBadge}
             journalBadge={sleep.pending}
             dreamExcluded={sleepSettings?.excludedChats}
@@ -3412,7 +3445,8 @@ export default function App() {
                   go("runs");
                 }}
                 onDelete={(run: RecipeRun) => {
-                  void api.deleteRecipeRun(run.id);
+                  setRecipeRunDelete(run);
+                  void api.recipeRunCreatedFiles(run.id).then((files) => setRecipeRunFileCount(files.length)).catch(() => setRecipeRunFileCount(0));
                 }}
               />
             ) : (
@@ -3438,6 +3472,16 @@ export default function App() {
                   void api.userRecipeFolder(recipe.id).then((path) => revealItemInDir(path)).catch((e: unknown) => setError(String(e)));
                 }}
                 onDelete={(recipe) => setRecipeDelete(recipe)}
+                onDeleteRun={(run) => {
+                  setRecipeRunDelete(run);
+                  void api.recipeRunCreatedFiles(run.id).then((files) => setRecipeRunFileCount(files.length)).catch(() => setRecipeRunFileCount(0));
+                }}
+                onHide={(recipe) => {
+                  void api.hideRecipe(recipe.id).then(() => setRecipeEpoch((n) => n + 1)).catch((e: unknown) => setError(String(e)));
+                }}
+                onUnhide={(recipe) => {
+                  void api.unhideRecipe(recipe.id).then(() => setRecipeEpoch((n) => n + 1)).catch((e: unknown) => setError(String(e)));
+                }}
                 onNew={() => {
                   void api.blankRecipeDocument().then((document) => setRecipeEditor({ document })).catch((e: unknown) => setError(String(e)));
                 }}
@@ -3468,31 +3512,44 @@ export default function App() {
                 }}
               />
             )}
-            <Dialog open={!!recipeDelete} onClose={() => setRecipeDelete(null)}>
-              <DialogTitle>Delete this recipe?</DialogTitle>
-              <DialogContent>
-                <Typography sx={{ color: "var(--oh-label-2)" }}>
-                  {recipeDelete ? `${recipeDelete.name} will be removed from this Mac. Built-in recipes stay.` : ""}
-                </Typography>
-              </DialogContent>
-              <DialogActions>
-                <Button onClick={() => setRecipeDelete(null)} sx={{ textTransform: "none" }}>Cancel</Button>
-                <Button
-                  color="error"
-                  onClick={() => {
-                    if (!recipeDelete) return;
-                    void api.deleteUserRecipe(recipeDelete.id).then(() => {
-                      setRecipeDelete(null);
-                      setRecipeOverview(null);
-                      setRecipeEpoch((n) => n + 1);
-                    }).catch((e: unknown) => setError(String(e)));
-                  }}
-                  sx={{ textTransform: "none" }}
-                >
-                  Delete
-                </Button>
-              </DialogActions>
-            </Dialog>
+            <DeleteRecipeDialog
+              recipe={recipeDelete}
+              inProgressCount={recipeDelete ? inProgressRuns(recipeRuns.filter((run) => run.recipeId === recipeDelete.id)).length : 0}
+              onClose={() => setRecipeDelete(null)}
+              onDelete={async (deleteRuns) => {
+                if (!recipeDelete) return;
+                try {
+                  await api.deleteUserRecipe(recipeDelete.id, deleteRuns);
+                  setRecipeDelete(null);
+                  setRecipeOverview(null);
+                  setRecipeEpoch((n) => n + 1);
+                  void loadConversations();
+                } catch (e: unknown) {
+                  setError(String(e));
+                }
+              }}
+            />
+            <DeleteRecipeRunDialog
+              run={recipeRunDelete}
+              fileCount={recipeRunFileCount}
+              onClose={() => setRecipeRunDelete(null)}
+              onDelete={async (trashFiles) => {
+                if (!recipeRunDelete) return;
+                try {
+                  await api.deleteRecipeRun(recipeRunDelete.id, trashFiles);
+                  const gone = recipeRunDelete.conversationId;
+                  setRecipeRunDelete(null);
+                  setRecipeRunsFor(null);
+                  setRecipeOverview(null);
+                  setRecipeView((view) => (view?.run.conversationId === gone ? null : view));
+                  setRecipeEpoch((n) => n + 1);
+                  void loadConversations();
+                  go("recipes");
+                } catch (e: unknown) {
+                  setError(String(e));
+                }
+              }}
+            />
           </SectionHost>
         )}
         {learning && (
@@ -3504,6 +3561,14 @@ export default function App() {
           <SectionHost active={!learning && section === "chat"}>
             {welcome ? null : memoryOpen ? (
               <MemoryView highlightId={memoryFocus} />
+            ) : connectOpen ? (
+              <ConnectView
+                onTry={(prompt) => {
+                  newChat();
+                  setDraft(prompt);
+                }}
+                onOpenPlugins={() => openSettings("plugins")}
+              />
             ) : journal ? (
               <DreamJournal
                 key={`${journal}-${journalTab}`}
@@ -3576,6 +3641,11 @@ export default function App() {
                   setRecipeView((v) => (v ? { ...v, run } : v));
                   loadConversations();
                 });
+              }}
+              onDelete={() => {
+                if (!recipeView) return;
+                setRecipeRunDelete(recipeView.run);
+                void api.recipeRunCreatedFiles(recipeView.run.id).then((files) => setRecipeRunFileCount(files.length)).catch(() => setRecipeRunFileCount(0));
               }}
               onReviewStage={(stageId) => setReviewingStageId(stageId)}
               onReturn={() => setReviewingStageId(null)}

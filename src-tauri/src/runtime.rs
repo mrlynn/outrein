@@ -200,6 +200,7 @@ pub(crate) fn terminal_mode() -> bool {
 pub(crate) fn tool_allowed(name: &str) -> bool {
     !terminal_mode()
         || !(crate::computer::TOOLS.contains(&name)
+            || crate::connect::TOOLS.contains(&name)
             || crate::imagegen::is_image_tool(name)
             || name == crate::imageops::TRANSFORM_TOOL)
 }

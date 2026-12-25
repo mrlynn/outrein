@@ -32,6 +32,7 @@ export function CloudTerms({ offer }: { offer: CloudOffer }) {
           This chat so far, {offer.messages} {offer.messages === 1 ? "message" : "messages"}, with its attachments, everything its tools
           found or read, and its project&apos;s instructions.
         </li>
+        <li>Not what was read from your calendar and reminders, until you say yes to that too. What Pip already wrote about them is part of the chat.</li>
         <li>Any file it opens, and whatever its tools find, while it works on this job.</li>
         <li>{offer.memories ? "Your memories and About you, as you allowed in Settings." : "Not your memories or About you."}</li>
         <li>

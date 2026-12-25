@@ -19,6 +19,7 @@ import FolderIcon from "@mui/icons-material/FolderOutlined";
 import AddIcon from "@mui/icons-material/AddRounded";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import ChevronIcon from "@mui/icons-material/ChevronRightRounded";
+import ConnectIcon from "@mui/icons-material/CableOutlined";
 import SleepIcon from "@mui/icons-material/NightsStayOutlined";
 import RecipesIcon from "@mui/icons-material/AutoStoriesOutlined";
 import ActivityIcon from "@mui/icons-material/ChecklistRounded";
@@ -237,6 +238,9 @@ interface Props {
   journalActive?: boolean;
   onOpenMemory?: () => void;
   memoryActive?: boolean;
+  /** Opens the Connect apps page. */
+  onOpenConnect?: () => void;
+  connectActive?: boolean;
   /** Unseen finished items plus anything waiting, for the Activity row. */
   activityBadge?: number;
   /** Memory changes waiting in Morning review. */
@@ -480,6 +484,8 @@ export function Sidebar({
   journalActive = false,
   onOpenMemory,
   memoryActive = false,
+  onOpenConnect,
+  connectActive = false,
   activityBadge = 0,
   journalBadge = 0,
   dreamExcluded = [],
@@ -759,6 +765,7 @@ export function Sidebar({
                 onClick={onOpenMemory}
               />
             )}
+            {onOpenConnect && <NavRow label="Connect apps" Icon={ConnectIcon} active={connectActive} onClick={onOpenConnect} />}
             {onOpenJournal && (
               <NavRow
                 label="Dream Journal"

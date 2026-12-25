@@ -35,6 +35,8 @@ Everything in Outrein works without this. For a job that needs a larger or faste
 
 **Your memories stay here.** Memories, About you, the sleep note and the dream journal are left out for these models, unless you turn on **Send my memories and About you along**. What the model saw shows that they were left out.
 
+**Your calendar and reminders are asked about.** What a model here read from them is held back until you say yes, as [Connect apps](connect-apps.md) explains. What Pip already wrote about them is part of the chat and goes along.
+
 **Which models.** GLM 5.3 Flash and GLM 5.3 to start with, because they did well in Outrein's own [job kits](kits.md). **Add a model** searches the rest that can use tools and keep nothing. Prices are shown for each.
 
 ### One job at a time

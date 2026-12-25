@@ -34,7 +34,7 @@ Stage labels are shown without a leading number. The meter strip stays visual: f
 
 ## Gallery, overview, and run
 
-**Recipes** in the sidebar and ⌘K opens a gallery of cards: icon, name, one-line promise, about how long it takes, and a quiet stage row. Runs still in progress sit at the top with **Resume**. Built-in cards say **Built in**. Copies you made say **Yours**. When the shelf grows, All / Built in / Yours keeps it scannable.
+**Recipes** in the sidebar and ⌘K opens a gallery of cards: icon, name, one-line promise, about how long it takes, and a quiet stage row. Runs still in progress sit at the top with **Resume**. Each of those cards has a **…** menu with **Delete**. Built-in cards say **Built in** and show a lock. Copies you made say **Yours**. When the shelf grows, All / Built in / Yours keeps it scannable.
 
 **Yours** and **Shared** sit at the top of Recipes. **Shared** fetches `gallery/index.json` from GitHub only when you open that tab, and keeps the last copy for offline use. ⌘F searches the shared list. A card opens the same import preview as a file. The file's sha256 must match the list. Settings › General can hide Shared, so Outrein makes no gallery network calls.
 
@@ -48,9 +48,9 @@ Stage labels are shown without a leading number. The meter strip stays visual: f
 
 **Start from a description** is optional. Write a sentence and the model on this Mac drafts the form. Nothing is saved until you Save. If no model is running, the builder says so and you can still write the recipe yourself.
 
-Clicking a recipe opens its overview, not a chat. The overview says what you will make, lists the stages as a vertical stepper with one sentence each, notes that Sleep and global memory stay out, and offers two or three ways to begin. **Duplicate** is on the card menu and the overview. A copy opens with a name like `Poetry Assistant copy`; **Rename** is on that overview. User recipes also offer **Edit**, **Open folder**, and **Delete**, with a confirmation. Built-ins and project recipes stay read-only: duplicate one, then edit the copy. If a user recipe fails Validate, it still appears in the gallery with a plain-language problem, and Begin stays off.
+Clicking a recipe opens its overview, not a chat. The overview says what you will make, lists the stages as a vertical stepper with one sentence each, notes that Sleep and global memory stay out, and offers two or three ways to begin. **Duplicate** is on the card menu and the overview. A copy opens with a name like `Poetry Assistant copy`; **Rename** is on that overview. User recipes also offer **Edit**, **Open folder**, and **Delete**. Delete moves the folder to the Trash, so you can put it back. If that recipe has runs in progress, the sheet says how many and asks whether to keep them (they stay readable) or delete them too. Built-in recipes cannot be deleted. Their card menu offers **Hide**. Hidden starters leave the gallery; **Show hidden (n)** brings the list back, and **Unhide** restores one. Hidden ids stay in settings. Project recipes stay read-only: duplicate one, then edit the copy. If a user recipe fails Validate, it still appears in the gallery with a plain-language problem, and Begin stays off.
 
-A run is a project workspace. The header holds the title (click to rename) and a stage stepper. Done stages can be opened to look back. The **Now** card sits with the conversation, not as a banner over empty space. A recipe with no work surface keeps the chat at a comfortable reading width in the center. Poetry Studio is the work surface beside the chat, and the split can be dragged. The Files pane stays hidden until the chat has files, then docks on the right. Re-opening a run lands on that Now card.
+A run is a project workspace. The header holds the title (click to rename), a **…** menu with **Delete**, and a stage stepper. Delete asks first. The sheet names the run, says the conversation and stage progress go, and says files the run wrote in a workspace folder stay on disk unless you tick **Also move those files to the Trash**. After delete, Recipes opens again. Finished runs listed under a recipe can be deleted the same way. Done stages can be opened to look back. The **Now** card sits with the conversation, not as a banner over empty space. A recipe with no work surface keeps the chat at a comfortable reading width in the center. Poetry Studio is the work surface beside the chat, and the split can be dragged. The Files pane stays hidden until the chat has files, then docks on the right. Re-opening a run lands on that Now card.
 
 If the person asks to skip ahead, the assistant calls `skip_stage` with `to` set to the stage being taught. Each skipped stage is saved as skipped, the stepper marks those stages skipped rather than done, and the Now card moves to the stage being taught. Opening a skipped stage says that it was skipped.
 
@@ -111,6 +111,9 @@ If a chat is opened after a tool step stopped before its result was saved, Outre
 Preview routes for the guided start:
 
 - Gallery: `?preview=1#recipes`
+- Gallery with hidden built-ins: `?preview=1#recipes-hidden`
+- Delete a run: `?preview=1#recipe-run-delete`
+- Delete a recipe: `?preview=1#recipe-delete`
 - New recipe builder: `?preview=1#recipe-builder`
 - Builder with a filled recipe: `?preview=1#recipe-builder-filled`
 - Builder with an inline problem: `?preview=1#recipe-builder-invalid`
@@ -135,6 +138,12 @@ Preview routes for the guided start:
 
 ![Recipes gallery, light](screenshots/recipes/gallery-light.png)
 ![Recipes gallery, dark](screenshots/recipes/gallery-dark.png)
+![Show hidden recipes, light](screenshots/recipes/hidden-light.png)
+![Show hidden recipes, dark](screenshots/recipes/hidden-dark.png)
+![Delete a recipe run, light](screenshots/recipes/run-delete-light.png)
+![Delete a recipe run, dark](screenshots/recipes/run-delete-dark.png)
+![Delete a recipe, light](screenshots/recipes/recipe-delete-light.png)
+![Delete a recipe, dark](screenshots/recipes/recipe-delete-dark.png)
 ![New recipe builder, light](screenshots/recipes/builder-empty-light.png)
 ![New recipe builder, dark](screenshots/recipes/builder-empty-dark.png)
 ![Recipe builder with live preview, light](screenshots/recipes/builder-filled-light.png)

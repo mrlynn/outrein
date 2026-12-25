@@ -55,14 +55,17 @@ unicode-width = "0.2"
 unicode-segmentation = "1.14"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+trash = "5"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"
 security-framework = "3"
 objc2-app-kit = { version = "0.3", features = ["NSWorkspace", "NSRunningApplication", "NSAccessibility"] }
-objc2-foundation = { version = "0.3", features = ["NSArray", "NSDictionary", "NSString", "NSProcessInfo", "NSUUID", "NSValue", "NSURL", "NSError"] }
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSDictionary", "NSString", "NSProcessInfo", "NSUUID", "NSValue", "NSURL", "NSError", "NSDate", "NSCalendar", "NSPredicate"] }
 objc2 = "0.6"
 block2 = "0.6"
+# Calendar and Reminders (connect/macos.rs).
+objc2-event-kit = { version = "0.3", default-features = false, features = ["std", "block2", "EKAlarm", "EKCalendar", "EKCalendarItem", "EKEvent", "EKEventStore", "EKObject", "EKParticipant", "EKReminder", "EKSource", "EKTypes"] }
 # Hearing a call app's sound (listen/macos.rs).
 dispatch2 = "0.3"
 objc2-core-audio = "0.3"

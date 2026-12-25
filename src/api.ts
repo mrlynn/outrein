@@ -827,6 +827,35 @@ export interface AppAsk {
   bundleId: string;
 }
 
+export type ConnectedAppId = "calendar" | "reminders";
+
+/** One app on the Connect apps page. */
+export interface ConnectedApp {
+  app: ConnectedAppId;
+  /** The person connected it here. */
+  on: boolean;
+  /** What macOS allows. */
+  access: "notAsked" | "granted" | "denied";
+  /** Its calendars or lists, once connected. */
+  places: { name: string; account: string; writable: boolean }[];
+}
+
+export interface ConnectedApps {
+  supported: boolean;
+  apps: ConnectedApp[];
+}
+
+/** What a call to a connected app would do, for the approval card. */
+export interface ConnectAsk {
+  app: ConnectedAppId;
+  /** Such as "add an event to your calendar". */
+  action: string;
+  /** `was` is set for something that changes. */
+  details: { label: string; value: string; was?: string }[];
+  /** Something to know before saying yes. */
+  caution?: string;
+}
+
 /** A running Mac app. */
 export interface MacApp {
   name: string;
@@ -942,6 +971,8 @@ export interface ApprovalHint {
   branch?: BranchAsk;
   /** Set before the agent first uses a Mac app in this chat. */
   app?: AppAsk;
+  /** Set for a call to a connected app that needs a yes each time. */
+  connect?: ConnectAsk;
 }
 
 export interface SubagentAsk {
@@ -4230,6 +4261,10 @@ export const api = {
   gitInfo: (workspace: string) => invoke<GitInfo>("git_info", { workspace }),
   getGitPractices: () => invoke<GitPractices>("get_git_practices"),
   saveGitPractices: (settings: GitSettings) => invoke<GitSettings>("save_git_practices", { settings }),
+  getConnectedApps: () => invoke<ConnectedApps>("get_connected_apps"),
+  connectApp: (app: ConnectedAppId) => invoke<ConnectedApps>("connect_app", { app }),
+  disconnectApp: (app: ConnectedAppId) => invoke<ConnectedApps>("disconnect_app", { app }),
+  openAppPrivacy: (app: ConnectedAppId) => invoke<void>("open_app_privacy", { app }),
   getComputerUse: () => invoke<ComputerUseView>("get_computer_use"),
   saveComputerUse: (settings: ComputerUseSettings) => invoke<ComputerUseSettings>("save_computer_use", { settings }),
   requestAccessibility: () => invoke<void>("request_accessibility"),
@@ -4301,7 +4336,11 @@ export const api = {
   draftRecipeFromDescription: (description: string, model?: string | null) =>
     invoke<RecipeDocument>("draft_recipe_from_description", { description, model: model ?? null }),
   duplicateRecipe: (id: string) => invoke<RecipeInfo>("duplicate_recipe", { id }),
-  deleteUserRecipe: (id: string) => invoke<void>("delete_user_recipe", { id }),
+  deleteUserRecipe: (id: string, deleteRuns = false) => invoke<void>("delete_user_recipe", { id, deleteRuns }),
+  hideRecipe: (id: string) => invoke<string[]>("hide_recipe", { id }),
+  unhideRecipe: (id: string) => invoke<string[]>("unhide_recipe", { id }),
+  listHiddenRecipes: () => invoke<string[]>("list_hidden_recipes"),
+  recipeRunCreatedFiles: (id: string) => invoke<string[]>("recipe_run_created_files", { id }),
   renameUserRecipe: (id: string, name: string) => invoke<RecipeInfo>("rename_user_recipe", { id, name }),
   userRecipeFolder: (id: string) => invoke<string>("user_recipe_folder", { id }),
   exportRecipe: (id: string, path: string) => invoke<{ formatVersion: number; recipeId: string; name: string; appVersion: string; createdAt: string }>("export_recipe", { id, path }),
@@ -4324,7 +4363,7 @@ export const api = {
   pauseRecipeRun: (id: string) => invoke<RecipeRun>("pause_recipe_run", { id }),
   resumeRecipeRun: (id: string) => invoke<RecipeRun>("resume_recipe_run", { id }),
   renameRecipeRun: (id: string, title: string) => invoke<RecipeRun>("rename_recipe_run", { id, title }),
-  deleteRecipeRun: (id: string) => invoke<void>("delete_recipe_run", { id }),
+  deleteRecipeRun: (id: string, trashFiles = false) => invoke<void>("delete_recipe_run", { id, trashFiles }),
   approveRecipeStage: (id: string) => invoke<RecipeRun>("approve_recipe_stage", { id }),
   approveRecipeEdit: (runId: string, index: number, text?: string) =>
     invoke<RecipeRunView>("approve_recipe_edit", { runId, index, text: text ?? null }),
