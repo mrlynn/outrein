@@ -24,7 +24,17 @@ fn google_secret() {
         .ok()
         .or_else(|| std::fs::read_to_string(file).ok())
         .unwrap_or_default();
-    println!("cargo:rustc-env={NAME}={}", secret.trim());
+    let mut secret = secret.trim();
+    // Easily something else that was on the clipboard. Never print it.
+    if !secret.is_empty()
+        && !(secret.starts_with("GOCSPX-") && !secret.contains(char::is_whitespace))
+    {
+        println!(
+            "cargo:warning=google.key (or {NAME}) doesn't hold a Google client secret, which starts with GOCSPX-. Building without Gmail and Google Drive"
+        );
+        secret = "";
+    }
+    println!("cargo:rustc-env={NAME}={secret}");
 }
 
 /// tauri-build refuses to run unless every `externalBin` exists for the target.
