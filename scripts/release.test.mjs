@@ -1,7 +1,10 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   applyChangelogRelease,
   bumpVersion,
+  changeNoteProblem,
   changelogHasSection,
   configuredEditor,
   decideNotesEditor,
@@ -11,8 +14,11 @@ import {
   editorLaunchFailed,
   evaluatePreflight,
   findFailedStep,
+  isChangeNote,
   isPlaceholderPubkey,
+  joinReleaseNotes,
   missingReleaseAssets,
+  orderChangeNotes,
   parseArgs,
   resolveVersionArg,
   unreleasedBody,
@@ -147,6 +153,40 @@ describe("changelog drafting", () => {
     expect(applyChangelogRelease(next, { version: "0.4.0", date: "2026-12-22", notes: "- again" })).toBe(
       next,
     );
+  });
+});
+
+describe("notes in changes/", () => {
+  it("every note waiting there is ready for the changelog", () => {
+    const dir = join(process.cwd(), "changes");
+    for (const name of readdirSync(dir).filter(isChangeNote)) {
+      const problem = changeNoteProblem(readFileSync(join(dir, name), "utf8"));
+      expect(problem, `changes/${name}: ${problem}`).toBeNull();
+    }
+  });
+
+  it("skips the README and other files", () => {
+    expect(["README.md", "a.md", ".DS_Store"].filter(isChangeNote)).toEqual(["a.md"]);
+  });
+
+  it("says what is wrong with a note", () => {
+    expect(changeNoteProblem("- **Fixed.** It works.\n- And this.\n")).toBeNull();
+    expect(changeNoteProblem("\n")).toMatch(/empty/);
+    expect(changeNoteProblem("Fixed it")).toMatch(/start with/);
+    expect(changeNoteProblem("- Fixed\n\n## [0.4.0]")).toMatch(/headings/);
+  });
+
+  it("puts new notes first, ahead of what is already under Unreleased", () => {
+    expect(orderChangeNotes(["old.md", "new.md", "b.md", "a.md"], ["new.md", "old.md"])).toEqual([
+      "a.md",
+      "b.md",
+      "new.md",
+      "old.md",
+    ]);
+    const joined = joinReleaseNotes(["- New.\n", "- Old.\n"], unreleasedBody(CHANGELOG));
+    expect(joined.split("\n").slice(0, 3)).toEqual(["- New.", "- Old.", "- Outrein can update itself."]);
+    expect(joinReleaseNotes([], "")).toBe("");
+    expect(draftChangelogNotes({ unreleased: joined, commits: [{ subject: "Other" }] })).toBe(joined);
   });
 });
 

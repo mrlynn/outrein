@@ -56,11 +56,17 @@ CI on Linux runs the frontend build, Vitest, the bench self-test, `cargo fmt`, C
 
 Linux CI builds the Rust code with macOS-only modules switched off by `cfg`. Those paths are checked on macOS by [`.github/workflows/macos.yml`](.github/workflows/macos.yml):
 
-- nightly, if `main` changed in the last day
+- on `main` after each merge, unless only docs or the site changed
 - by hand from the Actions tab
 - on a pull request that carries the **`mac-ci`** label (and on later pushes while the label stays on)
 
-Add **`mac-ci`** when you change macOS-only code: computer use, the menu bar, the keychain, Seatbelt, Listen, or anything behind `cfg(target_os = "macos")`. Helpers used only by tests still have to compile on Linux.
+The run takes about 12 minutes, against 5 for Linux, so most pull requests don't need it: the run on `main` catches the rest soon after the merge. If that run fails, fix it before merging more.
+
+Add **`mac-ci`** only when you change macOS-only code: computer use, the menu bar, the keychain, Seatbelt, Listen, or anything behind `cfg(target_os = "macos")`. Helpers used only by tests still have to compile on Linux.
+
+## Changelog
+
+If people will notice the change, add a small file to [`changes/`](changes/README.md), such as `changes/connect-calendar.md`, with one or more `- ` bullets. Don't edit `CHANGELOG.md`: every pull request would touch the same lines and conflict. The release script joins the files.
 
 ## Database migrations
 

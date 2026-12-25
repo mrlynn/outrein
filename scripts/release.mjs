@@ -6,7 +6,7 @@
  *   npm run release -- --dry-run
  */
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -14,6 +14,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   applyChangelogRelease,
   bumpVersion,
+  changeNoteProblem,
   changelogHasSection,
   configuredEditor,
   decideNotesEditor,
@@ -22,7 +23,10 @@ import {
   evaluatePreflight,
   findFailedStep,
   helpText,
+  isChangeNote,
+  joinReleaseNotes,
   missingReleaseAssets,
+  orderChangeNotes,
   parseArgs,
   readUpdaterPubkey,
   resolveVersionArg,
@@ -250,7 +254,7 @@ async function promptForNotes(version, draft, message) {
   say(header + draft.trim());
   say("");
   if (!(await confirmNotes())) {
-    throw new Error("Stopped so you can edit CHANGELOG.md, then run npm run release again.");
+    throw new Error("Stopped so you can edit the notes in changes/ or CHANGELOG.md, then run npm run release again.");
   }
   return draft.trim();
 }
@@ -315,27 +319,48 @@ function readChangelog() {
   return readFileSync(join(root, "CHANGELOG.md"), "utf8");
 }
 
+/** The notes waiting in changes/, newest first. */
+function changeNotes() {
+  const dir = join(root, "changes");
+  const names = existsSync(dir) ? readdirSync(dir).filter(isChangeNote) : [];
+  const added = git(["log", "--diff-filter=A", "--format=", "--name-only", "--", "changes"]);
+  const newestFirst =
+    added.status === 0 ? added.stdout.split("\n").map((path) => path.replace(/^changes\//, "")) : [];
+  return orderChangeNotes(names, newestFirst).map((name) => {
+    const text = readFileSync(join(dir, name), "utf8");
+    const problem = changeNoteProblem(text);
+    if (problem) throw new Error(`changes/${name} can't go in the changelog: ${problem}.`);
+    return { file: join(dir, name), text };
+  });
+}
+
 async function ensureChangelog(version, dryRun) {
   const markdown = readChangelog();
+  const waiting = changeNotes();
   if (changelogHasSection(markdown, version)) {
     ok(`CHANGELOG.md already has a ## [${version}] section`);
+    if (waiting.length) say(`  Left ${waiting.length} notes in changes/ for the next release.`);
     return;
   }
 
   const previousTag = lastTag();
   const notes = draftChangelogNotes({
-    unreleased: unreleasedBody(markdown),
+    unreleased: joinReleaseNotes(
+      waiting.map((note) => note.text),
+      unreleasedBody(markdown),
+    ),
     pullRequests: mergedPullRequests(tagDate(previousTag)),
     commits: commitsSince(previousTag),
   });
   ok(`CHANGELOG.md has no ## [${version}] section yet`);
-  say("  Drafted notes from Unreleased, merged pull requests, and commits since the last tag.");
+  say("  Drafted notes from changes/ and Unreleased, or from merged pull requests and commits since the last tag.");
 
   if (dryRun) {
     say("");
     say(formatPreview(version, notes));
     say("");
     ok("Would write those notes into CHANGELOG.md");
+    if (waiting.length) ok(`Would delete ${waiting.length} note files from changes/`);
     return;
   }
 
@@ -350,7 +375,9 @@ async function ensureChangelog(version, dryRun) {
     repo: originRepo(),
   });
   writeFileSync(join(root, "CHANGELOG.md"), next);
+  for (const note of waiting) rmSync(note.file);
   ok(`Wrote ## [${version}] to CHANGELOG.md`);
+  if (waiting.length) ok(`Deleted ${waiting.length} note files from changes/`);
 }
 
 function setVersion(version, dryRun) {
@@ -375,6 +402,7 @@ function commitAndTag(version, dryRun) {
   gitOk([
     "add",
     "CHANGELOG.md",
+    "changes",
     "package.json",
     "package-lock.json",
     "src-tauri/tauri.conf.json",

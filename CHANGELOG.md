@@ -2,6 +2,8 @@
 
 All notable changes to Outrein are written down here. Each release on GitHub uses the section for its version as its notes. Versions follow [Semantic Versioning](https://semver.org).
 
+To add a note, put a file in [changes/](changes/README.md) instead of editing this page. The release script joins them.
+
 ## [Unreleased]
 
 - **Bigger models from your own cloud account, one job at a time.** Outrein still works fully on your Mac, free and private. If a job needs more, **Settings › Models › Connect OpenRouter** signs in with your browser and keeps the key in the Keychain. Outrein runs no service and adds nothing to the price. You set the most to spend a month, $5 to start, and Outrein stops there. Every request asks for hosts that keep nothing, and your memories stay on your Mac unless you allow them. When a model here gets stuck or falls short, Pip can offer to send that one job to the cloud, after saying what it might cost and what gets sent. Your next message goes back to your own model. See [docs/where-models-run.md](docs/where-models-run.md#bigger-models-from-your-own-cloud-account).

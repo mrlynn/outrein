@@ -122,6 +122,34 @@ export function unreleasedHasNotes(markdown) {
   return body.split("\n").some((line) => /^\s*[-*] /.test(line) || /^### /.test(line));
 }
 
+/** Note files in `changes/`: every .md but the README. */
+export function isChangeNote(name) {
+  return /\.md$/i.test(name) && !/^readme\.md$/i.test(name);
+}
+
+/** What is wrong with a note file, or null when it is ready for the changelog. */
+export function changeNoteProblem(text) {
+  const lines = String(text ?? "").trim().split("\n");
+  if (!lines[0]) return "it is empty";
+  if (!lines[0].startsWith("- ")) return 'it must start with "- "';
+  if (lines.some((line) => /^#/.test(line))) return "it must hold bullets only, with no headings";
+  return null;
+}
+
+/** Order note names newest first. `newestFirst` is git's list; names it lacks go first. */
+export function orderChangeNotes(names, newestFirst = []) {
+  const rank = (name) => newestFirst.indexOf(name);
+  return [...names].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+}
+
+/** The notes from `changes/`, then anything already under Unreleased. */
+export function joinReleaseNotes(notes, unreleased = "") {
+  return [...notes, unreleased]
+    .map((text) => String(text).trim())
+    .filter(Boolean)
+    .join("\n");
+}
+
 export function isNoiseCommit(subject) {
   const text = String(subject ?? "").trim();
   if (!text) return true;
@@ -460,8 +488,8 @@ export function helpText() {
   npm run release -- --dry-run    show every step, change nothing
   npm run release -- --publish    after the draft is built, publish it
 
-The script checks that you are on a clean, up-to-date main, drafts changelog
-notes if needed, sets the version, commits, tags, and pushes. The Release
+The script checks that you are on a clean, up-to-date main, joins the notes in
+changes/ into CHANGELOG.md, sets the version, commits, tags, and pushes. The Release
 workflow then builds a draft GitHub release. Publishing is what makes
 /releases/latest/download/latest.json available to installed copies.
 `;
