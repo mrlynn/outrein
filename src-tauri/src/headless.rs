@@ -28,6 +28,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 
 use crate::agent::{self, AskPolicy, EditsPolicy, Unattended};
 use crate::error::{AppError, AppResult};
+use crate::place::asked;
 use crate::runtime::{start_mcp, stop_mcp};
 use crate::{AppState, cards, db, lab, probes, profiles};
 
@@ -1421,20 +1422,20 @@ async fn run_route(state: &AppState, cmd: RouteCmd) -> AppResult<Outcome> {
 async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Outcome> {
     match command {
         // Boxed, so the biggest command's future doesn't sit inline here.
-        Command::Run(cmd) => Box::pin(run_prompt(state, cmd, out)).await,
+        Command::Run(cmd) => asked(Box::pin(run_prompt(state, cmd, out))).await,
         Command::Goal(cmd) => Box::pin(run_goal(state, cmd, out)).await,
-        Command::Probes(cmd) => Box::pin(run_probes(state, cmd, out)).await,
-        Command::Lab(cmd) => Box::pin(run_lab(state, cmd, out)).await,
-        Command::Card(cmd) => Box::pin(run_card(state, cmd, out)).await,
+        Command::Probes(cmd) => asked(Box::pin(run_probes(state, cmd, out))).await,
+        Command::Lab(cmd) => asked(Box::pin(run_lab(state, cmd, out))).await,
+        Command::Card(cmd) => asked(Box::pin(run_card(state, cmd, out))).await,
         Command::List { what } => list(state, what).await,
         Command::Skills(cmd) => Box::pin(run_skills(state, cmd)).await,
         Command::Plugins(cmd) => Box::pin(run_plugins(state, cmd)).await,
         Command::Sleep(cmd) => Box::pin(run_sleep(state, cmd, out)).await,
         Command::Wiki(cmd) => run_wiki(state, cmd),
         Command::Ratchet(cmd) => Box::pin(run_ratchet(state, cmd)).await,
-        Command::Fitness(cmd) => Box::pin(run_fitness(state, cmd)).await,
-        Command::Prove(cmd) => Box::pin(run_prove(state, cmd, out)).await,
-        Command::Kits(cmd) => Box::pin(run_kits(state, cmd, out)).await,
+        Command::Fitness(cmd) => asked(Box::pin(run_fitness(state, cmd))).await,
+        Command::Prove(cmd) => asked(Box::pin(run_prove(state, cmd, out))).await,
+        Command::Kits(cmd) => asked(Box::pin(run_kits(state, cmd, out))).await,
         Command::Route(cmd) => Box::pin(run_route(state, cmd)).await,
         Command::Listen(cmd) => Box::pin(run_listen(state, cmd, out)).await,
         Command::Import(cmd) => run_import(state, cmd),
@@ -2407,7 +2408,7 @@ async fn run_ratchet(state: &AppState, cmd: RatchetCmd) -> AppResult<Outcome> {
                 )?,
             };
             eprintln!("Thinking of suggestions…");
-            let mut r = charter::begin(state, &id, &rough, model.clone()).await?;
+            let mut r = asked(charter::begin(state, &id, &rough, model.clone())).await?;
             for (i, q) in charter::QUESTIONS.iter().enumerate() {
                 let text = match scripted.as_ref().and_then(|v| v["answers"][i].as_str()) {
                     Some(a) => a.to_string(),
@@ -2420,7 +2421,7 @@ async fn run_ratchet(state: &AppState, cmd: RatchetCmd) -> AppResult<Outcome> {
                 .await
                 .map(|l| l.models.into_iter().map(|m| m.key).collect())
                 .unwrap_or_default();
-            let mut r = charter::draft_saved(state, &id, model, &models).await?;
+            let mut r = asked(charter::draft_saved(state, &id, model, &models)).await?;
             if approve {
                 r = charter::approve_saved(state, &id)?;
             }

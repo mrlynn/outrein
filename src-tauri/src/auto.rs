@@ -751,7 +751,7 @@ fn explain_none(list: &ModelList, need: &Need) -> AppError {
             None => "Auto found no models. Get one in the Model hub.".into(),
         }
     } else if list.models.iter().all(|m| m.away.is_some()) {
-        "Auto keeps your chats on this Mac, and none of your models run here. Pick a model yourself, or let Auto use a server in Settings > Models.".into()
+        "Auto keeps your chats on this Mac, and none of your models run here. Pick a model yourself, or let Outrein use a server by itself in Settings > Models.".into()
     } else if need.images {
         "None of your models can see pictures. Get one that can in the Model hub, or send the message without the picture.".into()
     } else {

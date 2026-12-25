@@ -6,6 +6,7 @@ import { ChoiceRow } from "./frame";
 import { ErrorNote } from "./learn";
 import { cssVar, space, typeScale } from "../design/tokens";
 import { modelMark } from "../ui/marks";
+import { firstAtHome } from "../ui/place";
 
 export interface ProveFixture {
   step: "setup" | "progress" | "results";
@@ -64,7 +65,7 @@ function ModelBlock({ report }: { report: ProveModelReport }) {
 
 export function ProveView({ models, fixture, offline = false }: Props) {
   const quiet = !!fixture || offline;
-  const [picked, setPicked] = useState<string[]>(models[0] ? [models[0].key] : []);
+  const [picked, setPicked] = useState<string[]>([firstAtHome(models)].filter(Boolean));
   const [suite, setSuite] = useState<"quick" | "full">("quick");
   const [repeats, setRepeats] = useState(3);
   const [running, setRunning] = useState<string | null>(fixture?.step === "progress" ? "SAMPLE · running tool calling · Adaptive" : null);

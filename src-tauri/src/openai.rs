@@ -1486,6 +1486,7 @@ mod tests {
             kind: crate::backend::Kind::Omlx,
             base_url: url,
             api_key: Some(" test-key ".into()),
+            key_ref: None,
             enabled: true,
             builtin: true,
             auto: false,

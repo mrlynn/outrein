@@ -47,6 +47,7 @@ import {
 import { marksInOrder, modelMark } from "../ui/marks";
 import { CostChip } from "./CostChip";
 import { ProveView, type ProveFixture } from "./ProveView";
+import { firstAtHome } from "../ui/place";
 
 export interface LabFixture {
   step: "setup" | "scorecard" | "diff";
@@ -77,7 +78,7 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
   const quiet = !!fixture || offline;
   const forced = fixture?.step ?? null;
   const [phase, setPhase] = useState<"setup" | "results">(forced && forced !== "setup" ? "results" : "setup");
-  const [model, setModel] = useState(models[0]?.key ?? "");
+  const [model, setModel] = useState(firstAtHome(models));
   const [dialState, setDialState] = useState<DialState>(() => {
     const a = defaultVariant();
     return { dial: "temperature", a, b: diverge(a, "temperature"), confounded: false };
@@ -118,7 +119,7 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
 
   useEffect(() => {
     if (quiet) return;
-    setModel((cur) => (models.some((item) => item.key === cur) ? cur : (models[0]?.key ?? "")));
+    setModel((cur) => (models.some((item) => item.key === cur) ? cur : firstAtHome(models)));
   }, [models, quiet]);
 
   useEffect(() => {

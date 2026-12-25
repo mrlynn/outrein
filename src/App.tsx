@@ -165,6 +165,7 @@ import { useUpdater } from "./updater/useUpdater";
 import { useStickToBottom } from "./useStickToBottom";
 import { rankVisionCandidates } from "./ui/vision";
 import { HANDOFF_PROMPT, SMALLER_STEPS_PROMPT, STRONGER_PROMPT, hintDraft, strongerModels } from "./ui/stuck";
+import { firstAtHome, placeLabel, rememberPlaces } from "./ui/place";
 
 const LAST_MODEL_KEY = "outrein.lastModel";
 const USE_TOOLS_KEY = "outrein.useTools";
@@ -562,9 +563,10 @@ export default function App() {
         .then((b) => setBackendNames(b.filter((x) => x.enabled && x.kind !== "engine").map((x) => x.name)))
         .catch(() => {});
       installed.current = list;
+      rememberPlaces(list);
       setModels(list);
       setUnreachable(unreachable.map((u) => u.backendName));
-      setModel((cur) => (list.some((m) => m.key === cur) ? cur : (list[0]?.key ?? "")));
+      setModel((cur) => (list.some((m) => m.key === cur) ? cur : firstAtHome(list)));
     } catch (e) {
       setModels([]);
       setError(`Couldn't list models: ${e}`);
@@ -2548,7 +2550,7 @@ export default function App() {
         id: `m-${m.key}`,
         section: "Models",
         title: `Use ${m.name}`,
-        hint: [m.key === model ? "Current" : null, modelStatus(m), m.backendName].filter(Boolean).join(" · "),
+        hint: [m.key === model ? "Current" : null, modelStatus(m), m.backendName, placeLabel(m)].filter(Boolean).join(" · "),
         icon: m.key === model ? <CheckIcon /> : <MemoryIcon />,
         keywords: m.backendName,
         run: () => pickModel(m.key),

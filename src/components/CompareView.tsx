@@ -6,6 +6,7 @@ import BuildIcon from "@mui/icons-material/HandymanOutlined";
 import FolderIcon from "@mui/icons-material/FolderOutlined";
 import PersonIcon from "@mui/icons-material/PersonOutlineRounded";
 import { api, modelName, normalizeModelKey, type Conversation, type Fingerprint, type Message, type ModelEntry, type SpecRow } from "../api";
+import { firstAtHome } from "../ui/place";
 import { SamplingChip } from "./ModelPill";
 import { useAgentRun, type RunStats } from "../useAgentRun";
 import { useStickToBottom } from "../useStickToBottom";
@@ -247,10 +248,12 @@ function CompareLive({
     });
     return next;
   });
+  // The cloud is never a default. It has to be picked.
+  const home = models.filter((m) => m.place !== "cloud");
   const [pick, setPick] = useState<string[]>(() => {
     const next = ["", "", "", ""];
     for (let i = 0; i < 4; i += 1) {
-      next[i] = normalizeModelKey(group?.[i]?.model ?? models[i]?.key ?? models[0]?.key ?? "");
+      next[i] = normalizeModelKey(group?.[i]?.model ?? home[i]?.key ?? firstAtHome(models));
     }
     return next;
   });
@@ -287,7 +290,8 @@ function CompareLive({
 
   useEffect(() => {
     if (locked || !models.length) return;
-    setPick((cur) => cur.map((value, i) => value || models[i]?.key || models[0].key));
+    setPick((cur) => cur.map((value, i) => value || home[i]?.key || firstAtHome(models)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [models, locked]);
 
   useEffect(() => {

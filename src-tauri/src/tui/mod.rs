@@ -933,7 +933,7 @@ impl App {
                         }
                     }
                     if cancelled.load(std::sync::atomic::Ordering::SeqCst) { return Ok(()); }
-                    let result = agent::run(&state, args, &sink).await;
+                    let result = crate::place::asked(agent::run(&state, args, &sink)).await;
                     runtime::stop_chat(&state, &id);
                     result
                 }).await

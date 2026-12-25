@@ -42,6 +42,8 @@ export interface ModelEntry {
   /** Family from the model server, when it sent one. */
   family: string | null;
   capabilities?: ModelCapabilities;
+  /** Where it runs: here, on another computer the person owns, or in the cloud. */
+  place?: "thisMac" | "network" | "cloud";
   /** Why Auto leaves it alone: it runs on another computer, or in Ollama's cloud. */
   away?: "server" | "cloud" | null;
 }
@@ -188,10 +190,13 @@ export interface BackendConfig {
   name: string;
   kind: "ollama" | "openai" | "omlx" | "engine";
   baseUrl: string;
+  /** A key just typed, on its way to the Keychain. An empty one removes the saved key. */
   apiKey: string | null;
+  /** Set when a key is saved in the Keychain. The key itself never comes back here. */
+  keyRef?: string | null;
   enabled: boolean;
   builtin: boolean;
-  /** Auto may use this server although it isn't on this Mac. */
+  /** Outrein may use this server by itself although it isn't on this Mac. */
   auto?: boolean;
 }
 

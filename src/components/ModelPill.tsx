@@ -19,6 +19,7 @@ import {
 import { ComposerChip } from "./Composer";
 import { modelSettingsChanged, useModelSettingsChanged } from "../ui/modelSettings";
 import { fillPercent, promptWasTruncated } from "../ui/contextFill";
+import { placeLabel, PLACE_SAYS } from "../ui/place";
 
 function formatTokens(n: number): string {
   if (n >= 1000) {
@@ -102,6 +103,11 @@ export function ModelPill({ model, auto = false, models, busy, rate, live, conte
       </Typography>
       {entry?.parameterSize && (
         <Typography sx={{ fontSize: 12, color: "var(--oh-label-2)", flexShrink: 0 }}>{entry.parameterSize}</Typography>
+      )}
+      {entry?.place && placeLabel(entry) && (
+        <Typography title={PLACE_SAYS[entry.place]} sx={{ fontSize: 12, fontWeight: 600, color: "var(--oh-orange)", flexShrink: 0 }}>
+          {placeLabel(entry)}
+        </Typography>
       )}
       {entry?.loaded && (
         <Typography
@@ -296,7 +302,7 @@ export function ModelMenu({ anchor, models, value, onClose, onPick, onRefresh, o
               </Box>
               <Box sx={{ flex: 1 }}>{m.name}</Box>
               <Typography variant="caption" sx={{ color: "var(--oh-label-2)" }}>
-                {[m.parameterSize, m.size ? formatBytes(m.size) : null, modelStatus(m)].filter(Boolean).join("  ")}
+                {[placeLabel(m), m.parameterSize, m.size ? formatBytes(m.size) : null, modelStatus(m)].filter(Boolean).join("  ")}
               </Typography>
             </MenuItem>
           )),
