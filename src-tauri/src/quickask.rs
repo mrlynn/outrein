@@ -238,6 +238,26 @@ pub fn wire_try(
     out
 }
 
+/// Makes the assistant the last question asks for, if it asks for one, and
+/// says what it can do. The new one then stands beside the others here.
+pub async fn make_assistant(
+    state: &crate::AppState,
+    model: &str,
+    messages: &[QuickMessage],
+    cancel: &AtomicBool,
+) -> AppResult<Option<String>> {
+    let Some((last, before)) = messages.split_last() else {
+        return Ok(None);
+    };
+    if last.role != "user" || !crate::maker::asks(&last.content) {
+        return Ok(None);
+    }
+    let earlier =
+        crate::maker::earlier(before.iter().map(|m| (m.role.as_str(), m.content.as_str())));
+    let made = crate::maker::make(state, model, &last.content, &earlier, cancel, &mut None).await?;
+    Ok(made.map(|m| m.answer))
+}
+
 /// A chat title from the first question.
 pub fn title(messages: &[QuickMessage]) -> String {
     let first = messages

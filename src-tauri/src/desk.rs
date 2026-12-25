@@ -815,6 +815,38 @@ pub async fn turn(
         let brief = crate::brief::read(&state.data_dir, project_id);
         (project, style, model, history, person, threads_now, brief)
     };
+    if crate::maker::asks(&text) {
+        let earlier = crate::maker::earlier(history.iter().map(|m| {
+            let role = match m.role.as_str() {
+                "person" => "user",
+                "coordinator" => "assistant",
+                _ => "event",
+            };
+            (role, m.text.as_str())
+        }));
+        let never = AtomicBool::new(false);
+        let made = crate::maker::make(state, &model, &text, &earlier, &never, &mut None).await;
+        let (role, said) = match made {
+            Ok(None) => (None, String::new()),
+            Ok(Some(made)) => (Some("coordinator"), made.answer),
+            Err(e) => (Some("event"), e.to_string()),
+        };
+        if let Some(role) = role {
+            let answer = add(
+                &state.db.lock().unwrap(),
+                project_id,
+                role,
+                &said,
+                &[],
+                None,
+            )?;
+            return Ok(Turn {
+                messages: vec![person, answer],
+                queued: false,
+                stop: Vec::new(),
+            });
+        }
+    }
     let cards = cards(&list);
     let budget =
         crate::budget::Budgets::for_window(crate::effective_prefs(state, &model).await?.num_ctx);

@@ -140,12 +140,15 @@ export function QuickAsk({ embedded = false, initial = [], modelsFixture, assist
       void loadAssistants().catch(() => {});
       setTimeout(() => input.current?.focus(), 30);
     });
+    // One was made by asking for it, here or in the main window.
+    const changed = listen("assistants-changed", () => void api.listProfiles().then(setAssistants).catch(() => {}));
     const menu = listen<string>("menu", (e) => {
       if (e.payload === "new-chat") clear();
     });
     return () => {
       shown.then((f) => f()).catch(() => {});
       menu.then((f) => f()).catch(() => {});
+      changed.then((f) => f()).catch(() => {});
     };
   }, [embedded, clear, loadModels, loadAssistants]);
 
