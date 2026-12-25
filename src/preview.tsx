@@ -21,7 +21,7 @@ import ChatBubbleOutlineRounded from "@mui/icons-material/ChatBubbleOutlineRound
 import { Box, Typography } from "@mui/material";
 import { Engraving, StoryPlate, Vignette } from "./art/Engraving";
 import { greetingPip, pickGreeting, type GreetingContext } from "./ui/greeting";
-import type { Attachment, ConnectAsk, ConnectedApps, ContextRecord, Conversation, CostEstimate, DownloadedExtra, EngineModel, ExplorePage, FailureRecord, Handoff, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Memory, Message, ModelEntry, ModelProfile, ModelRemoval, ModelTests, ProbeSession, Profile, Project, ProveReport, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView } from "./api";
+import type { Attachment, ConnectAsk, ConnectedApps, ContextRecord, Conversation, CostEstimate, DownloadedExtra, EngineModel, ExplorePage, FailureRecord, Handoff, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Memory, Message, ModelEntry, ModelProfile, ModelRemoval, ModelTests, ProbeSession, Profile, Project, ProveReport, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView, WebApp } from "./api";
 import { modelName } from "./api";
 import { FirstRunPreview } from "./firstrun/preview";
 import { QuickAsk } from "./components/QuickAsk";
@@ -1150,6 +1150,14 @@ const CU_RUN_CHAT: Message[] = [
   ...cuPress(4, "e20", 'Pressed e20 button "Equals" in Calculator. Changes:\n- [e1] text "2" → text "9"'),
   { ...IMAGE_CHAT[1], id: "ca9", model: "ollama::qwen4:latest", content: "Calculator shows **9**: 7 + 2 = 9.", toolCalls: null },
 ];
+const GITHUB: WebApp = {
+  app: "github",
+  name: "GitHub",
+  on: false,
+  ready: false,
+  signedOut: false,
+  choose: "https://github.com/apps/outrein/installations/new",
+};
 const CONNECT_OFF: ConnectedApps = {
   supported: true,
   apps: [
@@ -1160,6 +1168,7 @@ const CONNECT_OFF: ConnectedApps = {
     { app: "notion", name: "Notion", on: false, ready: false, signedOut: false },
     { app: "linear", name: "Linear", on: false, ready: false, signedOut: false },
     { app: "todoist", name: "Todoist", on: false, ready: false, signedOut: false },
+    GITHUB,
   ],
 };
 const CONNECT_ON: ConnectedApps = {
@@ -1181,6 +1190,7 @@ const CONNECT_ON: ConnectedApps = {
     { app: "notion", name: "Notion", on: true, ready: true, signedOut: false },
     { app: "linear", name: "Linear", on: true, ready: false, signedOut: true, problem: "Linear needs you to sign in again." },
     { app: "todoist", name: "Todoist", on: false, ready: false, signedOut: false },
+    { ...GITHUB, on: true, ready: true },
   ],
 };
 const CONNECT_ASK: ConnectAsk = {
@@ -2160,6 +2170,7 @@ type Screen =
   | "memory-view"
   | "connect"
   | "connect-on"
+  | "connect-code"
   | "connect-ask"
   | "connect-web-ask"
   | "memory-scope"
@@ -2454,6 +2465,7 @@ function screenFromHash(): Screen {
     case "memory-view":
     case "connect":
     case "connect-on":
+    case "connect-code":
     case "connect-ask":
     case "connect-web-ask":
     case "memory-scope":
@@ -2721,6 +2733,7 @@ function sectionFor(screen: Screen): Section {
     case "memory-view":
     case "connect":
     case "connect-on":
+    case "connect-code":
     case "connect-ask":
     case "connect-web-ask":
     case "memory-scope":
@@ -3411,7 +3424,7 @@ function PreviewScreens() {
           onOpenMemory={() => setScreen("memory-view")}
           memoryActive={screen === "memory-view" || screen === "memory-scope"}
           onOpenConnect={() => setScreen("connect")}
-          connectActive={screen === "connect" || screen === "connect-on"}
+          connectActive={screen === "connect" || screen === "connect-on" || screen === "connect-code"}
           activityBadge={screen === "activity" || screen === "activity-failed" ? ACTIVITY_FEED.badge : 0}
           journalBadge={screen === "journal-empty" ? 0 : 3}
           onChatDreams={() => {}}
@@ -4213,8 +4226,16 @@ function PreviewScreens() {
             startEditingScope={screen === "memory-scope" ? "m-beds" : null}
           />
         )}
-        {(screen === "connect" || screen === "connect-on") && (
-          <ConnectView key={screen} fixture={screen === "connect" ? CONNECT_OFF : CONNECT_ON} onTry={() => {}} onOpenPlugins={() => setScreen("plugins")} />
+        {(screen === "connect" || screen === "connect-on" || screen === "connect-code") && (
+          <ConnectView
+            key={screen}
+            fixture={screen === "connect-on" ? CONNECT_ON : CONNECT_OFF}
+            fixtureCode={
+              screen === "connect-code" ? { app: "github", code: "WDJB-MJHT", url: "https://github.com/login/device" } : undefined
+            }
+            onTry={() => {}}
+            onOpenPlugins={() => setScreen("plugins")}
+          />
         )}
         {(screen === "connect-ask" || screen === "connect-web-ask") && (
           <ScreenFrame

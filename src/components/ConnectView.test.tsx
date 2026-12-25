@@ -1,9 +1,19 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ConnectView } from "./ConnectView";
 import { ToolCallCard } from "./ToolCallCard";
-import { api, type ConnectAsk, type ConnectedApps, type WebApp } from "../api";
+import { api, type ConnectAsk, type ConnectedApps, type SignInCode, type WebApp } from "../api";
+
+let sendCode = (_: SignInCode) => {};
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async (_: string, heard: (e: { payload: SignInCode }) => void) => {
+    sendCode = (payload) => heard({ payload });
+    return () => {};
+  },
+}));
+const openUrl = vi.fn(async (_: string) => {});
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: (url: string) => openUrl(url) }));
 
 const NOTION: WebApp = { app: "notion", name: "Notion", on: false, ready: false, signedOut: false };
 const places = [
@@ -98,6 +108,37 @@ describe("web apps", () => {
     render(<ConnectView fixture={state({}, away)} onTry={() => {}} onOpenPlugins={() => {}} />);
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledWith("notion");
+  });
+});
+
+describe("GitHub", () => {
+  const choose = "https://github.com/apps/outrein/installations/new";
+  const GITHUB: WebApp = { app: "github", name: "GitHub", on: false, ready: false, signedOut: false, choose };
+
+  it("shows the code, and copies it on the way to GitHub", async () => {
+    vi.spyOn(api, "getConnectedApps").mockResolvedValue(state({}, GITHUB));
+    vi.spyOn(api, "connectWebApp").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(api, "cancelWebSignIn").mockResolvedValue();
+    const user = userEvent.setup();
+    const page = render(<ConnectView onTry={() => {}} onOpenPlugins={() => {}} />);
+    await user.click(await screen.findByRole("button", { name: "Connect GitHub" }));
+    act(() => sendCode({ app: "github", code: "WDJB-MJHT", url: "https://github.com/login/device" }));
+    expect(screen.getByText("WDJB-MJHT")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Copy code and open GitHub" }));
+    expect(openUrl).toHaveBeenCalledWith("https://github.com/login/device");
+    expect(await navigator.clipboard.readText()).toBe("WDJB-MJHT");
+    page.unmount();
+  });
+
+  it("asks for repositories before it suggests anything", async () => {
+    const on = { ...GITHUB, on: true, ready: true };
+    const page = render(<ConnectView fixture={state({}, { ...on, nothingChosen: true })} onTry={() => {}} onOpenPlugins={() => {}} />);
+    expect(screen.queryByText("Try asking")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Choose repositories" }));
+    expect(openUrl).toHaveBeenCalledWith(choose);
+    page.unmount();
+    render(<ConnectView fixture={state({}, on)} onTry={() => {}} onOpenPlugins={() => {}} />);
+    expect(screen.getByText("Try asking")).toBeTruthy();
   });
 });
 

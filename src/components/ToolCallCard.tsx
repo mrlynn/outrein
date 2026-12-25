@@ -251,7 +251,7 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
   }
 }
 
-const WEB_APPS = ["Notion", "Linear", "Todoist"];
+const WEB_APPS = ["Notion", "Linear", "Todoist", "GitHub"];
 
 /** `notion-create-pages` as "Create pages". */
 function plainName(server: string, tool: string): string {

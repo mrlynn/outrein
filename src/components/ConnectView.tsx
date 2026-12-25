@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import ChecklistIcon from "@mui/icons-material/ChecklistRounded";
+import { listen } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import CheckIcon from "@mui/icons-material/CheckRounded";
-import { api, type ConnectedApp, type ConnectedApps, type ConnectedAppId, type WebApp, type WebAppId } from "../api";
+import { api, type ConnectedApp, type ConnectedApps, type ConnectedAppId, type SignInCode, type WebApp, type WebAppId } from "../api";
 import { Card, ErrorState, LoadingState, SectionHeader } from "./design";
 import { Page } from "./learn";
 import { cssVar, icon, radius, space, typeScale } from "../design/tokens";
@@ -13,6 +15,8 @@ interface Props {
   onOpenPlugins: () => void;
   /** Fixed state for the preview and tests. Skips loading. */
   fixture?: ConnectedApps;
+  /** Shown as if a sign-in were waiting for this code. */
+  fixtureCode?: SignInCode;
 }
 
 const ABOUT: Record<ConnectedAppId, { name: string; line: string; covers: string; place: [string, string]; tries: string[] }> = {
@@ -40,6 +44,10 @@ const WEB: Record<WebAppId, { line: string; tries: string[] }> = {
   linear: {
     line: "See your issues, file new ones, and add comments.",
     tries: ["What are my open issues in Linear?", "File a bug in Linear"],
+  },
+  github: {
+    line: "See your issues, pull requests and checks, file issues, and write reviews.",
+    tries: ["Which pull requests are waiting for me on GitHub?", "Why did the last check fail?"],
   },
   todoist: {
     line: "See your tasks, add new ones, and tick them off.",
@@ -193,9 +201,32 @@ function AppCard({
   );
 }
 
+/** The code to type on the app's page. Its button copies it on the way there. */
+function CodeStep({ name, code }: { name: string; code: SignInCode }) {
+  const go = () => {
+    void navigator.clipboard?.writeText(code.code).catch(() => {});
+    void openUrl(code.url).catch(() => {});
+  };
+  return (
+    <Box>
+      <Note>Type this code on {name}'s page. This page updates when you're done.</Note>
+      <Typography
+        aria-label={`Code: ${code.code}`}
+        sx={{ my: 1, fontFamily: "var(--oh-mono)", fontSize: 24, letterSpacing: "0.08em", userSelect: "all" }}
+      >
+        {code.code}
+      </Typography>
+      <Button variant="contained" onClick={go}>
+        Copy code and open {name}
+      </Button>
+    </Box>
+  );
+}
+
 function WebCard({
   view,
   busy,
+  code,
   onConnect,
   onCancel,
   onRetry,
@@ -205,6 +236,8 @@ function WebCard({
   view: WebApp;
   /** Signing in, or something shorter. */
   busy: "signIn" | "other" | null;
+  /** The code to type, for an app that wants one. */
+  code: SignInCode | null;
   onConnect: () => void;
   onCancel: () => void;
   onRetry: () => void;
@@ -235,10 +268,30 @@ function WebCard({
     );
   return (
     <CardFrame name={view.name} mark={mark} connected={view.ready} action={action} line={about.line}>
-      {busy === "signIn" ? (
+      {busy === "signIn" && code ? (
+        <CodeStep name={view.name} code={code} />
+      ) : busy === "signIn" ? (
         <Note>Sign in to {view.name} in your browser. This page updates when you're done.</Note>
       ) : view.ready ? (
-        <TryAsking tries={about.tries} onTry={onTry} />
+        <>
+          {view.choose && (
+            <Box>
+              <Note>
+                {view.nothingChosen
+                  ? `${view.name} doesn't show Outrein any of your repositories yet. Choose which ones it may see.`
+                  : "Outrein sees the repositories you chose, and public ones."}
+              </Note>
+              <Button
+                variant={view.nothingChosen ? "contained" : "outlined"}
+                onClick={() => void openUrl(view.choose!).catch(() => {})}
+                sx={{ mt: 1 }}
+              >
+                Choose repositories
+              </Button>
+            </Box>
+          )}
+          {!view.nothingChosen && <TryAsking tries={about.tries} onTry={onTry} />}
+        </>
       ) : (
         view.on && (
           <Box>
@@ -270,10 +323,11 @@ function FinePrint({ children }: { children: ReactNode }) {
 }
 
 /** The Connect apps page: what Pip can reach outside Outrein. */
-export function ConnectView({ onTry, onOpenPlugins, fixture }: Props) {
+export function ConnectView({ onTry, onOpenPlugins, fixture, fixtureCode }: Props) {
   const [view, setView] = useState<ConnectedApps | null>(fixture ?? null);
   const [busy, setBusy] = useState<ConnectedAppId | WebAppId | null>(null);
-  const [signingIn, setSigningIn] = useState<WebAppId | null>(null);
+  const [signingIn, setSigningIn] = useState<WebAppId | null>(fixtureCode?.app ?? null);
+  const [code, setCode] = useState<SignInCode | null>(fixtureCode ?? null);
   const waiting = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -299,6 +353,12 @@ export function ConnectView({ onTry, onOpenPlugins, fixture }: Props) {
     };
   }, [fixture, run]);
 
+  useEffect(() => {
+    if (fixture) return;
+    const listening = listen<SignInCode>("web-sign-in-code", (e) => setCode(e.payload));
+    return () => void listening.then((stop) => stop()).catch(() => {});
+  }, [fixture]);
+
   // An app that is still connecting when the page opens.
   const connecting = !fixture && !!view?.web.some((w) => w.on && !w.ready && !w.problem);
   useEffect(() => {
@@ -315,6 +375,7 @@ export function ConnectView({ onTry, onOpenPlugins, fixture }: Props) {
   const signIn = async (app: WebAppId) => {
     waiting.current = true;
     setSigningIn(app);
+    setCode(null);
     await run(() => api.connectWebApp(app));
     // Starting another sign-in stops this one, and that one is still waiting.
     setSigningIn((now) => {
@@ -360,6 +421,7 @@ export function ConnectView({ onTry, onOpenPlugins, fixture }: Props) {
                   key={w.app}
                   view={w}
                   busy={signingIn === w.app ? "signIn" : busy === w.app ? "other" : null}
+                  code={code?.app === w.app ? code : null}
                   onConnect={() => void signIn(w.app)}
                   onCancel={() => void api.cancelWebSignIn()}
                   onRetry={() => void act(w.app, api.retryWebApp)}
