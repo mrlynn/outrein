@@ -8,7 +8,7 @@ Preview: `?preview=1#activity`, `?preview=1#activity-failed`, `?preview=1#activi
 
 ## The screen
 
-**Activity** sits in the sidebar under Recipes. A quiet dot marks unseen finished items and anything waiting for you.
+**Activity** sits under **Library** in the sidebar. A quiet dot marks unseen finished items and anything waiting for you. When Library is folded, that dot shows on the Library row.
 
 Three sections:
 

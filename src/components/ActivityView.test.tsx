@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ActivityView } from "./ActivityView";
 import { ACTIVITY_FEED } from "../ui/activityFeedFixture";
-import { Sidebar } from "./Sidebar";
+import { LIBRARY_OPEN_KEY, Sidebar } from "./Sidebar";
 import { StaticFeatures } from "../features";
 
 const handlers = () => ({
@@ -91,7 +91,8 @@ describe("Activity", () => {
 });
 
 describe("Activity badge", () => {
-  it("shows a calm count for unseen finished and needs-you items", () => {
+  it("shows a calm count for unseen finished and needs-you items", async () => {
+    localStorage.removeItem(LIBRARY_OPEN_KEY);
     const searchRef = { current: null };
     render(
       <StaticFeatures lab>
@@ -112,6 +113,8 @@ describe("Activity badge", () => {
         />
       </StaticFeatures>,
     );
+    expect(screen.getByRole("button", { name: "Library, something needs attention" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Library, something needs attention" }));
     expect(screen.getByRole("button", { name: "Activity, 4 to look at" })).toBeTruthy();
   });
 });

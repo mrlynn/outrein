@@ -265,6 +265,14 @@ export const GLOSSARY: Term[] = [
       "The engraved land on Home, Welcome, Sleep and the Dream Journal that drifts slowly, turns to the place the greeting is about and follows the time of day. Off in Settings › General, and always still with Reduce Motion or Low Power Mode.",
   },
   {
+    id: "sidebar-library",
+    term: "Library",
+    kind: "outrein",
+    aka: ["Sidebar Library"],
+    definition:
+      "The folded sidebar group under Search. Open it for Recipes, Models (the Model hub), Activity, Memory and Connect apps. It stays folded until you open it, and opens by itself on one of those screens. ⌘K and the usual shortcuts still reach every item.",
+  },
+  {
     id: "model-lab",
     term: "Model Lab",
     kind: "outrein",
@@ -415,7 +423,7 @@ export const GLOSSARY: Term[] = [
     term: "Memory",
     kind: "outrein",
     definition:
-      "Facts Outrein keeps for later chats. Memory in the sidebar lists every saved fact so you can search, edit, pin, forget, and scope it to Everywhere or one project. Each answer can also show what the model saw. See [Memory and context](/docs/memory-and-context).",
+      "Facts Outrein keeps for later chats. Memory under Library in the sidebar lists every saved fact so you can search, edit, pin, forget, and scope it to Everywhere or one project. Each answer can also show what the model saw. See [Memory and context](/docs/memory-and-context).",
   },
   {
     id: "running-now",

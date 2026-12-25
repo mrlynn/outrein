@@ -2080,6 +2080,18 @@ const RELEASE_FEED: ReleaseFeed = {
   ],
 };
 
+/** Screenshots start with Library folded, matching a new install. */
+let libraryPrimed = false;
+function primePreviewLibrary() {
+  if (libraryPrimed) return;
+  libraryPrimed = true;
+  try {
+    localStorage.removeItem("outrein.libraryOpen");
+  } catch {
+    /* preview still works without storage */
+  }
+}
+
 /** The feed the preview starts with: "New" on the last four days. */
 let releasesPrimed = false;
 function primePreviewReleases() {
@@ -3517,6 +3529,7 @@ const PreviewAbout = lazyPreview(() => import("./components/AboutOutrein"));
 export function PreviewApp() {
   if (window.location.hash === "#about") return <PreviewBoundary fallback={null}><PreviewAbout close={() => window.location.replace("?preview=1")} /></PreviewBoundary>;
   primePreviewReleases();
+  primePreviewLibrary();
   const lab = new URLSearchParams(window.location.search).get("lab") === "1";
   return (
     <StaticFeatures lab={lab}>

@@ -2,7 +2,7 @@ import { useEffect, useState, type Ref } from "react";
 import { SidebarPip } from "../art/SidebarPip";
 import { Pip } from "../art/pip/Pip";
 import { AssistantBird } from "../art/AssistantBird";
-import { Box, IconButton, InputBase, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
+import { Box, Collapse, IconButton, InputBase, Menu, MenuItem, Tooltip, Typography, useMediaQuery } from "@mui/material";
 import SearchIcon from "@mui/icons-material/SearchRounded";
 import SettingsIcon from "@mui/icons-material/SettingsOutlined";
 import CompareArrowsIcon from "@mui/icons-material/CompareArrowsRounded";
@@ -23,6 +23,7 @@ import ConnectIcon from "@mui/icons-material/CableOutlined";
 import SleepIcon from "@mui/icons-material/NightsStayOutlined";
 import RecipesIcon from "@mui/icons-material/AutoStoriesOutlined";
 import ActivityIcon from "@mui/icons-material/ChecklistRounded";
+import LibraryIcon from "@mui/icons-material/LocalLibraryOutlined";
 import { api, modelName, type Conversation, type Profile, type Project, type SearchHit } from "../api";
 import { sourceMark } from "../import/types";
 import { ListeningCard } from "./Listening";
@@ -36,6 +37,9 @@ import { useActivityLabel } from "../ui/activity";
 import { wordmarkFont } from "../art/Logo";
 
 const LAB_OPEN_KEY = "outrein.labKeptOpen";
+/** Whether the Library fold stays open after the person leaves a Library screen. */
+export const LIBRARY_OPEN_KEY = "outrein.libraryOpen";
+const LIBRARY_GROUP_ID = "oh-sidebar-library";
 /** One height for every row, so the lists get the room and not the gaps. */
 const ROW_H = 30;
 const INDENT_ROW_H = 28;
@@ -85,8 +89,11 @@ function NavRow({
   onClick,
   dot = false,
   indent = false,
+  nested = false,
   expanded,
+  controls,
   trailing,
+  onKeyDown,
 }: {
   label: string;
   ariaLabel?: string;
@@ -97,10 +104,15 @@ function NavRow({
   /** An accent dot after the label: something new to look at. */
   dot?: boolean;
   indent?: boolean;
+  /** A child of Library: same height as other rows, icon kept, indented. */
+  nested?: boolean;
   /** Set for a row that opens and closes a group. */
   expanded?: boolean;
+  /** The id of the group this row opens, for a disclosure. */
+  controls?: string;
   /** A control shown at the end of the row, outside its button. */
   trailing?: React.ReactNode;
+  onKeyDown?: (e: React.KeyboardEvent<HTMLButtonElement>) => void;
 }) {
   return (
     <Box
@@ -117,8 +129,10 @@ function NavRow({
         type="button"
         aria-current={active ? "page" : undefined}
         aria-expanded={expanded}
+        aria-controls={controls}
         aria-label={ariaLabel ?? label}
         onClick={onClick}
+        onKeyDown={onKeyDown}
         sx={{
           flex: 1,
           minWidth: 0,
@@ -126,7 +140,7 @@ function NavRow({
           alignItems: "center",
           gap: 1.25,
           mx: 1,
-          pl: indent ? 4.5 : 1.25,
+          pl: indent ? 4.5 : nested ? 3.25 : 1.25,
           pr: 1,
           height: indent ? INDENT_ROW_H : ROW_H,
           border: 0,
@@ -169,6 +183,7 @@ function NavRow({
               color: "var(--oh-label-3)",
               transform: expanded ? "rotate(90deg)" : "none",
               transition: "transform 160ms ease",
+              "@media (prefers-reduced-motion: reduce)": { transition: "none" },
             }}
           />
         )}
@@ -498,6 +513,7 @@ export function Sidebar({
   assistants = [],
 }: Props) {
   const { lab } = useFeatures();
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const marks = useRunMarks();
   const markFor = (conv: Conversation): "running" | "done" | undefined => {
     const ids = conv.compareGroup
@@ -614,6 +630,23 @@ export function Sidebar({
     setLabKept(!labOpen);
     setLabFolded(labOpen);
   };
+  // Library opens by itself on one of its screens and folds away after.
+  // Only opening it by hand keeps it open, matching Model Lab.
+  const librarySection =
+    (!learnActive && (section === "explore" || section === "recipes" || section === "activity")) || memoryActive || connectActive;
+  const [libraryKept, setLibraryKept] = useState(() => localStorage.getItem(LIBRARY_OPEN_KEY) === "1");
+  const [libraryFolded, setLibraryFolded] = useState(false);
+  useEffect(() => {
+    if (!librarySection) setLibraryFolded(false);
+  }, [librarySection]);
+  useEffect(() => localStorage.setItem(LIBRARY_OPEN_KEY, libraryKept ? "1" : "0"), [libraryKept]);
+  const libraryOpen = libraryKept || (librarySection && !libraryFolded);
+  const toggleLibrary = () => {
+    setLibraryKept(!libraryOpen);
+    setLibraryFolded(libraryOpen);
+  };
+  const libraryAttention = activityBadge > 0;
+  const libraryLabel = !libraryOpen && libraryAttention ? "Library, something needs attention" : "Library";
   // A hairline under the fixed nav once the list scrolls beneath it, so a
   // half-hidden group label reads as scrolled away, not as overlapping rows.
   const [listScrolled, setListScrolled] = useState(false);
@@ -709,16 +742,55 @@ export function Sidebar({
             squeezes Recents. A search gives the whole height to its results. */}
         {!q && (
           <Box sx={{ display: "flex", flexDirection: "column", gap: "1px" }}>
-            <NavRow label="Model hub" hint="⌘1" Icon={ExploreIcon} active={!learnActive && section === "explore"} onClick={() => onSection("explore")} />
-            <NavRow label="Recipes" Icon={RecipesIcon} active={section === "recipes"} onClick={() => onSection("recipes")} />
-            <NavRow
-              label="Activity"
-              ariaLabel={activityBadge ? `Activity, ${activityBadge} to look at` : "Activity"}
-              Icon={ActivityIcon}
-              dot={activityBadge > 0}
-              active={section === "activity"}
-              onClick={() => onSection("activity")}
-            />
+            <Box component="nav" aria-label="Library" sx={{ display: "flex", flexDirection: "column", gap: "1px" }}>
+              <NavRow
+                label="Library"
+                ariaLabel={libraryLabel}
+                Icon={LibraryIcon}
+                active={librarySection && !libraryOpen}
+                expanded={libraryOpen}
+                controls={libraryOpen ? LIBRARY_GROUP_ID : undefined}
+                dot={!libraryOpen && libraryAttention}
+                onClick={toggleLibrary}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowRight" && !libraryOpen) {
+                    e.preventDefault();
+                    toggleLibrary();
+                  } else if (e.key === "ArrowLeft" && libraryOpen) {
+                    e.preventDefault();
+                    toggleLibrary();
+                  }
+                }}
+              />
+              <Collapse in={libraryOpen} timeout={reducedMotion ? 0 : 160} unmountOnExit>
+                <Box id={LIBRARY_GROUP_ID} sx={{ display: "flex", flexDirection: "column", gap: "1px" }}>
+                  <NavRow nested label="Recipes" Icon={RecipesIcon} active={section === "recipes"} onClick={() => onSection("recipes")} />
+                  <NavRow
+                    nested
+                    label="Models"
+                    hint="⌘1"
+                    Icon={ExploreIcon}
+                    active={!learnActive && section === "explore"}
+                    onClick={() => onSection("explore")}
+                  />
+                  <NavRow
+                    nested
+                    label="Activity"
+                    ariaLabel={activityBadge ? `Activity, ${activityBadge} to look at` : "Activity"}
+                    Icon={ActivityIcon}
+                    dot={activityBadge > 0}
+                    active={section === "activity"}
+                    onClick={() => onSection("activity")}
+                  />
+                  {onOpenMemory && (
+                    <NavRow nested label="Memory" ariaLabel="Memory" Icon={PinIcon} active={memoryActive} onClick={onOpenMemory} />
+                  )}
+                  {onOpenConnect && (
+                    <NavRow nested label="Connect apps" Icon={ConnectIcon} active={connectActive} onClick={onOpenConnect} />
+                  )}
+                </Box>
+              </Collapse>
+            </Box>
             {lab && (
               <Box component="nav" aria-label="Lab" sx={{ display: "flex", flexDirection: "column", gap: "1px" }}>
                 <NavRow
@@ -756,16 +828,6 @@ export function Sidebar({
                 )}
               </Box>
             )}
-            {onOpenMemory && (
-              <NavRow
-                label="Memory"
-                ariaLabel="Memory"
-                Icon={PinIcon}
-                active={memoryActive}
-                onClick={onOpenMemory}
-              />
-            )}
-            {onOpenConnect && <NavRow label="Connect apps" Icon={ConnectIcon} active={connectActive} onClick={onOpenConnect} />}
             {onOpenJournal && (
               <NavRow
                 label="Dream Journal"

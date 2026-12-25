@@ -34,7 +34,7 @@ Stage labels are shown without a leading number. The meter strip stays visual: f
 
 ## Gallery, overview, and run
 
-**Recipes** in the sidebar and ⌘K opens a gallery of cards: icon, name, one-line promise, about how long it takes, and a quiet stage row. Runs still in progress sit at the top with **Resume**. Each of those cards has a **…** menu with **Delete**. Built-in cards say **Built in** and show a lock. Copies you made say **Yours**. When the shelf grows, All / Built in / Yours keeps it scannable.
+**Recipes** under **Library** in the sidebar and ⌘K opens a gallery of cards: icon, name, one-line promise, about how long it takes, and a quiet stage row. Runs still in progress sit at the top with **Resume**. Each of those cards has a **…** menu with **Delete**. Built-in cards say **Built in** and show a lock. Copies you made say **Yours**. When the shelf grows, All / Built in / Yours keeps it scannable.
 
 **Yours** and **Shared** sit at the top of Recipes. **Shared** fetches `gallery/index.json` from GitHub only when you open that tab, and keeps the last copy for offline use. ⌘F searches the shared list. A card opens the same import preview as a file. The file's sha256 must match the list. Settings › General can hide Shared, so Outrein makes no gallery network calls.
 
@@ -189,7 +189,7 @@ Preview routes for the guided start:
 
 ## Where to open it
 
-Recipes is in the sidebar and in ⌘K. Open a card for the overview, then **Begin**. Runs in progress show **Resume**. Recipe chats appear in Recents with the recipe name and the current stage.
+Recipes is under Library in the sidebar and in ⌘K. Open a card for the overview, then **Begin**. Runs in progress show **Resume**. Recipe chats appear in Recents with the recipe name and the current stage.
 
 ## License notice for the dictionary
 

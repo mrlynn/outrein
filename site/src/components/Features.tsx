@@ -73,7 +73,7 @@ const ROWS: Row[] = [
   {
     eyebrow: "What the model saw",
     title: "A quiet chip, then the whole prompt.",
-    body: "Each answer can show how full the window was. Open it to read every part of the prompt, with token counts, including what was left out and why. Memory in the sidebar lists every saved fact, so you can search, edit, pin, forget, and scope it.",
+    body: "Each answer can show how full the window was. Open it to read every part of the prompt, with token counts, including what was left out and why. Memory under Library in the sidebar lists every saved fact, so you can search, edit, pin, forget, and scope it.",
     points: ["The inspector sits beside the answer", "Forget a memory, or leave one out of this chat next time", "A project memory stays in that project's chats"],
     shot: "context-inspector",
     alt: "What the model saw beside a short answer: system instructions, memories, a file, and one memory left out to fit.",
@@ -149,7 +149,7 @@ const ROWS: Row[] = [
   {
     eyebrow: "Activity",
     title: "Long work you can walk away from.",
-    body: "Activity in the sidebar lists what is running, what needs you, and what finished, grouped by day. Stop a run, answer an approval, open the result, or retry a failed chat or download.",
+    body: "Activity under Library in the sidebar lists what is running, what needs you, and what finished, grouped by day. Stop a run, answer an approval, open the result, or retry a failed chat or download.",
     points: ["History survives a restart", "A run cut off by a quit says Stopped when Outrein quit", "Quitting asks first if work is still going"],
     shot: "activity",
     alt: "Activity: a recipe writing actions, a download, Sleep, two items that need you, and finished work from yesterday.",
@@ -210,7 +210,7 @@ const MORE: [string, string][] = [
   ["Computer use", "With your say-so, the agent can read and press other Mac apps. Esc anywhere stops it."],
   ["Job kits", "Twelve real jobs for engineering, writing, knowledge work, science or video, with automatic checks."],
   ["Design system", "One shared look: spacing, type, radii, colour and motion, in light and dark."],
-  ["Memory you can edit", "Memory in the sidebar lists every saved fact. Search, pin, forget, and scope each one to Everywhere or one project."],
+  ["Memory you can edit", "Memory under Library in the sidebar lists every saved fact. Search, pin, forget, and scope each one to Everywhere or one project."],
   ["Shared recipes", "Recipes › Shared fetches a list from GitHub only when you open that tab, then adds a recipe through the same import preview."],
   ["Homebrew or the disk image", "brew install --cask mrlynn/outrein/outrein, or drag Outrein from the DMG. Then Install Command Line Tool if you want outrein in Terminal."],
   ["Headless too", "The same harness from the terminal: outrein run, import, prove, kits, listen, recipe and route."],
