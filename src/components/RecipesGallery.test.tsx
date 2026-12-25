@@ -114,6 +114,67 @@ describe("RecipesGallery", () => {
     expect(onShare).toHaveBeenCalled();
   });
 
+  it("shows the lock only on built-in recipes", () => {
+    render(
+      <RecipesGallery
+        recipes={SAMPLE_GALLERY_RECIPES}
+        runs={[]}
+        onOpen={() => {}}
+        onResume={() => {}}
+      />,
+    );
+    expect(screen.getAllByTitle("Stays on this Mac").length).toBe(SAMPLE_RECIPES.length);
+  });
+
+  it("deletes an in-progress run from its menu", async () => {
+    const user = userEvent.setup();
+    const onDeleteRun = vi.fn();
+    render(
+      <RecipesGallery
+        recipes={SAMPLE_RECIPES}
+        runs={[SAMPLE_RESUME_RUN]}
+        onOpen={() => {}}
+        onResume={() => {}}
+        onDeleteRun={onDeleteRun}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Actions for Poem for a friend" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete" }));
+    expect(onDeleteRun).toHaveBeenCalledWith(SAMPLE_RESUME_RUN);
+  });
+
+  it("hides a built-in recipe and offers Show hidden", async () => {
+    const user = userEvent.setup();
+    const onHide = vi.fn();
+    const { rerender } = render(
+      <RecipesGallery
+        recipes={SAMPLE_RECIPES}
+        runs={[]}
+        onOpen={() => {}}
+        onResume={() => {}}
+        onHide={onHide}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Actions for Poetry Assistant" }));
+    await user.click(screen.getByRole("menuitem", { name: "Hide" }));
+    expect(onHide).toHaveBeenCalledWith(SAMPLE_RECIPES[0]);
+    rerender(
+      <RecipesGallery
+        recipes={SAMPLE_RECIPES}
+        runs={[]}
+        hiddenIds={[SAMPLE_RECIPES[0].id]}
+        onOpen={() => {}}
+        onResume={() => {}}
+        onHide={onHide}
+        onUnhide={() => {}}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Poetry Assistant. A personal poem, shaped with you." })).toBeNull();
+    expect(screen.getByRole("button", { name: "Show hidden (1)" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Show hidden (1)" }));
+    expect(screen.getByRole("button", { name: "Poetry Assistant. A personal poem, shaped with you." })).toBeTruthy();
+  });
+
   it("opens Shared without fetching until that tab is chosen", async () => {
     const user = userEvent.setup();
     const fetch = vi.fn().mockResolvedValue({
