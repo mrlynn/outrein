@@ -901,6 +901,25 @@ mod tests {
         assert!(group_gone(group, Duration::ZERO).await);
     }
 
+    /// A server whose model has run out of graphics memory.
+    async fn always_refuses() -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let body = r#"{"error":{"code":500,"message":"Compute error."}}"#;
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let _ = sock.read(&mut [0u8; 16384]).await;
+                let reply = format!(
+                    "HTTP/1.1 500 X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(reply.as_bytes()).await;
+            }
+        });
+        format!("http://{addr}/v1")
+    }
+
     /// Runs the real router with a real GGUF. Skipped unless both are given:
     /// OUTREIN_LLAMA_SERVER=path/to/llama-server OUTREIN_TEST_GGUF=model.gguf
     #[tokio::test]
@@ -945,7 +964,22 @@ mod tests {
             .unwrap();
         assert_eq!(unauthorised.status().as_u16(), 401);
 
+        // Another server's "Compute error." must not stop this engine.
         let pid = *engine.pid.lock().unwrap();
+        let elsewhere = crate::openai::OpenAiCompat::engine_at(always_refuses().await);
+        let refused = elsewhere
+            .chat_stream(
+                "m",
+                &[crate::ollama::ChatMessage::text("user", "hi")],
+                None,
+                &crate::context::GenParams::default(),
+                &std::sync::atomic::AtomicBool::new(false),
+                |_| Ok(()),
+            )
+            .await;
+        assert!(refused.is_err());
+        assert_eq!(engine.pid(), pid, "the running engine was stopped");
+
         engine.stop().await;
         assert!(!engine.status().running);
         let alive = std::process::Command::new("pgrep")
