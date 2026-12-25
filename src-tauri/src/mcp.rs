@@ -88,6 +88,9 @@ pub struct McpTool {
     pub description: String,
     #[serde(skip)]
     pub input_schema: Value,
+    /// What the server says the tool does to its data, when it says.
+    #[serde(skip)]
+    pub hints: rmcp::model::ToolAnnotations,
 }
 
 struct Connection {
@@ -215,7 +218,9 @@ impl McpManager {
     }
 
     async fn connect(&self, cfg: &ServerConfig) -> AppResult<Connection> {
-        if cfg.is_http() {
+        if cfg.is_http() && crate::connect::web::of_server(&cfg.id).is_some() {
+            self.connect_signed_in(cfg).await
+        } else if cfg.is_http() {
             self.connect_http(cfg).await
         } else {
             self.connect_stdio(cfg).await
@@ -251,6 +256,17 @@ impl McpManager {
         let transport = StreamableHttpClientTransport::from_config(
             http_transport_config(url, &cfg.headers, cfg.auth_token.as_deref())
                 .map_err(AppError::Other)?,
+        );
+        self.handshake(cfg, transport).await
+    }
+
+    /// A web app the person signed in to with their browser.
+    async fn connect_signed_in(&self, cfg: &ServerConfig) -> AppResult<Connection> {
+        let url = cfg.url.as_deref().unwrap_or("");
+        let client = crate::connect::web::client(&cfg.id, &cfg.name, url).await?;
+        let transport = StreamableHttpClientTransport::with_client(
+            client,
+            StreamableHttpClientTransportConfig::with_uri(url),
         );
         self.handshake(cfg, transport).await
     }
@@ -309,14 +325,17 @@ impl McpManager {
 
     /// Calls a tool and flattens its result to text for the model.
     pub async fn call(&self, tool: &McpTool, args: &Value) -> (bool, String) {
+        self.try_call(tool, args)
+            .await
+            .unwrap_or_else(|gone| (false, format!("Error: {gone}")))
+    }
+
+    /// Like [`Self::call`], and tells a server that couldn't be reached (`Err`)
+    /// from one that answered with an error.
+    pub async fn try_call(&self, tool: &McpTool, args: &Value) -> Result<(bool, String), String> {
         let conn = match self.connections.lock().await.get(&tool.server_id) {
             Some(c) => c.clone(),
-            None => {
-                return (
-                    false,
-                    format!("Error: MCP server `{}` is not running.", tool.server_name),
-                );
-            }
+            None => return Err(format!("MCP server `{}` is not running.", tool.server_name)),
         };
         let mut params = CallToolRequestParams::new(tool.tool_name.clone());
         if let Value::Object(map) = args {
@@ -338,9 +357,10 @@ impl McpManager {
                     parts.push(s.to_string());
                 }
                 let ok = !res.is_error.unwrap_or(false);
-                (ok, truncate(parts.join("\n")))
+                Ok((ok, truncate(parts.join("\n"))))
             }
-            Err(e) => (false, format!("Error: {e}")),
+            Err(e @ rmcp::ServiceError::McpError(_)) => Ok((false, format!("Error: {e}"))),
+            Err(e) => Err(e.to_string()),
         }
     }
 }
@@ -353,6 +373,7 @@ fn to_mcp_tool(cfg: &ServerConfig, t: Tool) -> McpTool {
         tool_name: t.name.to_string(),
         description: t.description.map(|d| d.to_string()).unwrap_or_default(),
         input_schema: Value::Object((*t.input_schema).clone()),
+        hints: t.annotations.unwrap_or_default(),
     }
 }
 

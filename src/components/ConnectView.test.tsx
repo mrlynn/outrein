@@ -3,18 +3,20 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ConnectView } from "./ConnectView";
 import { ToolCallCard } from "./ToolCallCard";
-import { api, type ConnectAsk, type ConnectedApps } from "../api";
+import { api, type ConnectAsk, type ConnectedApps, type WebApp } from "../api";
 
+const NOTION: WebApp = { app: "notion", name: "Notion", on: false, ready: false, signedOut: false };
 const places = [
   { name: "Home", account: "iCloud", writable: true },
   { name: "Work", account: "Google", writable: true },
 ];
-const state = (calendar: Partial<ConnectedApps["apps"][0]> = {}): ConnectedApps => ({
+const state = (calendar: Partial<ConnectedApps["apps"][0]> = {}, notion: WebApp = NOTION): ConnectedApps => ({
   supported: true,
   apps: [
     { app: "calendar", on: false, access: "notAsked", places: [], ...calendar },
     { app: "reminders", on: false, access: "notAsked", places: [] },
   ],
+  web: [notion],
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -50,6 +52,52 @@ describe("ConnectView", () => {
     render(<ConnectView onTry={() => {}} onOpenPlugins={() => {}} />);
     await userEvent.click(await screen.findByRole("button", { name: "Connect Calendar" }));
     expect((await screen.findByRole("alert")).textContent).toContain("macOS didn't get an answer.");
+  });
+});
+
+describe("web apps", () => {
+  const card = () => screen.findByRole("group", { name: "Notion" });
+
+  it("waits for the browser, and can be stopped", async () => {
+    vi.spyOn(api, "getConnectedApps").mockResolvedValue(state());
+    let finish = (_: ConnectedApps) => {};
+    const connect = vi.spyOn(api, "connectWebApp").mockReturnValue(new Promise((done) => (finish = done)));
+    const cancel = vi.spyOn(api, "cancelWebSignIn").mockImplementation(async () => finish(state()));
+    render(<ConnectView onTry={() => {}} onOpenPlugins={() => {}} />);
+    await userEvent.click(within(await card()).getByRole("button", { name: "Connect Notion" }));
+    expect(connect).toHaveBeenCalledWith("notion");
+    expect(within(await card()).getByText(/in your browser/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Stop connecting Notion" }));
+    expect(cancel).toHaveBeenCalled();
+    expect(await screen.findByRole("button", { name: "Connect Notion" })).toBeTruthy();
+  });
+
+  it("stops waiting when the page closes", async () => {
+    vi.spyOn(api, "getConnectedApps").mockResolvedValue(state());
+    vi.spyOn(api, "connectWebApp").mockReturnValue(new Promise(() => {}));
+    const cancel = vi.spyOn(api, "cancelWebSignIn").mockResolvedValue();
+    const page = render(<ConnectView onTry={() => {}} onOpenPlugins={() => {}} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Connect Notion" }));
+    page.unmount();
+    expect(cancel).toHaveBeenCalled();
+  });
+
+  it("signs in again when the sign-in ran out, and only retries when it didn't", async () => {
+    const problem = "Notion needs you to sign in again.";
+    const out: WebApp = { ...NOTION, on: true, signedOut: true, problem };
+    const connect = vi.spyOn(api, "connectWebApp").mockResolvedValue(state({}, { ...NOTION, on: true, ready: true }));
+    const page = render(<ConnectView fixture={state({}, out)} onTry={() => {}} onOpenPlugins={() => {}} />);
+    expect(within(await card()).getByText(problem)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Sign in again" }));
+    expect(connect).toHaveBeenCalledWith("notion");
+    expect(await within(await card()).findByText("Connected")).toBeTruthy();
+    page.unmount();
+
+    const retry = vi.spyOn(api, "retryWebApp").mockResolvedValue(state());
+    const away: WebApp = { ...out, signedOut: false, problem: "Outrein couldn't reach Notion" };
+    render(<ConnectView fixture={state({}, away)} onTry={() => {}} onOpenPlugins={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(retry).toHaveBeenCalledWith("notion");
   });
 });
 

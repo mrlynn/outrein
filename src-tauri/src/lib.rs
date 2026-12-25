@@ -72,6 +72,7 @@ pub mod llamaengine;
 mod llamamodels;
 mod llmjson;
 mod localmodels;
+mod loopback;
 mod marketplace;
 mod mcp;
 mod memory;
@@ -138,6 +139,7 @@ mod tauri_events;
 mod think;
 mod threads;
 mod tokens;
+mod toolpick;
 mod tools;
 mod trace;
 mod transcript;
@@ -1964,7 +1966,7 @@ async fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSet
     }
     for t in state.mcp.tools().await {
         out.push(ToolSetting {
-            permission: agent::permission_for(&state, &t.exposed_name)?,
+            permission: agent::mcp_permission(&state, &t)?,
             risk: if t.description.is_empty() {
                 format!("Runs `{}` on the {} server.", t.tool_name, t.server_name)
             } else {
@@ -7208,8 +7210,14 @@ fn save_computer_use(
 
 /// Runs something that waits on Calendar or Reminders off the async threads.
 async fn connect_view(state: &AppState) -> AppResult<connect::View> {
-    let settings = connect::load(&state.db.lock().unwrap())?;
-    tokio::task::spawn_blocking(move || connect::view(connect::system(), &settings))
+    let (settings, web) = {
+        let conn = state.db.lock().unwrap();
+        (
+            connect::load(&conn)?,
+            connect::web::view(&conn, &state.mcp)?,
+        )
+    };
+    tokio::task::spawn_blocking(move || connect::view(connect::system(), &settings, web))
         .await
         .map_err(|e| AppError::Other(e.to_string()))
 }
@@ -7236,6 +7244,43 @@ async fn connect_app(state: State<'_, AppState>, app: connect::App) -> AppResult
 #[tauri::command]
 async fn disconnect_app(state: State<'_, AppState>, app: connect::App) -> AppResult<connect::View> {
     connect::set(&state.db.lock().unwrap(), app, false)?;
+    connect_view(&state).await
+}
+
+/// Signs in to a web app with the person's browser and connects it. Returns
+/// the page as it was when they stop.
+#[tauri::command]
+async fn connect_web_app(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> AppResult<connect::View> {
+    use tauri_plugin_opener::OpenerExt;
+    let open = |url: &str| {
+        app.opener()
+            .open_url(url, None::<&str>)
+            .map_err(|e| AppError::Other(e.to_string()))
+    };
+    connect::web::connect(&state, connect::web::by_id(&id)?, open).await?;
+    connect_view(&state).await
+}
+
+/// Stops waiting for the browser.
+#[tauri::command]
+fn cancel_web_sign_in() {
+    loopback::cancel();
+}
+
+/// Connects again to a web app that couldn't be reached.
+#[tauri::command]
+async fn retry_web_app(state: State<'_, AppState>, id: String) -> AppResult<connect::View> {
+    connect::web::retry(&state, connect::web::by_id(&id)?).await;
+    connect_view(&state).await
+}
+
+#[tauri::command]
+async fn disconnect_web_app(state: State<'_, AppState>, id: String) -> AppResult<connect::View> {
+    connect::web::disconnect(&state, connect::web::by_id(&id)?).await?;
     connect_view(&state).await
 }
 
@@ -7528,6 +7573,11 @@ pub fn run() {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let state = handle.state::<AppState>();
+                // On their own, so a slow server doesn't hold them up.
+                let apps = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    connect::web::start_all(&apps.state::<AppState>()).await;
+                });
                 let servers = db::list_mcp_servers(&state.db.lock().unwrap()).unwrap_or_default();
                 for s in servers.into_iter().filter(|s| s.enabled) {
                     let _ = state.mcp.start(&s).await;
@@ -7946,6 +7996,10 @@ pub fn run() {
             connect_app,
             disconnect_app,
             open_app_privacy,
+            connect_web_app,
+            cancel_web_sign_in,
+            retry_web_app,
+            disconnect_web_app,
             request_accessibility,
             request_screen_recording,
             create_worktree,

@@ -840,14 +840,31 @@ export interface ConnectedApp {
   places: { name: string; account: string; writable: boolean }[];
 }
 
+export type WebAppId = "notion" | "linear" | "todoist";
+
+/** A web app the person signs in to with their browser. */
+export interface WebApp {
+  app: WebAppId;
+  name: string;
+  /** The person signed in here. */
+  on: boolean;
+  /** Its tools are ready to use. */
+  ready: boolean;
+  /** Why not, when it is on and isn't ready. */
+  problem?: string | null;
+  /** The sign-in ran out, so only signing in again helps. */
+  signedOut: boolean;
+}
+
 export interface ConnectedApps {
   supported: boolean;
   apps: ConnectedApp[];
+  web: WebApp[];
 }
 
 /** What a call to a connected app would do, for the approval card. */
 export interface ConnectAsk {
-  app: ConnectedAppId;
+  app: ConnectedAppId | WebAppId;
   /** Such as "add an event to your calendar". */
   action: string;
   /** `was` is set for something that changes. */
@@ -4264,6 +4281,11 @@ export const api = {
   getConnectedApps: () => invoke<ConnectedApps>("get_connected_apps"),
   connectApp: (app: ConnectedAppId) => invoke<ConnectedApps>("connect_app", { app }),
   disconnectApp: (app: ConnectedAppId) => invoke<ConnectedApps>("disconnect_app", { app }),
+  /** Resolves when the person has signed in in their browser, or stopped. */
+  connectWebApp: (id: WebAppId) => invoke<ConnectedApps>("connect_web_app", { id }),
+  cancelWebSignIn: () => invoke<void>("cancel_web_sign_in"),
+  retryWebApp: (id: WebAppId) => invoke<ConnectedApps>("retry_web_app", { id }),
+  disconnectWebApp: (id: WebAppId) => invoke<ConnectedApps>("disconnect_web_app", { id }),
   openAppPrivacy: (app: ConnectedAppId) => invoke<void>("open_app_privacy", { app }),
   getComputerUse: () => invoke<ComputerUseView>("get_computer_use"),
   saveComputerUse: (settings: ComputerUseSettings) => invoke<ComputerUseSettings>("save_computer_use", { settings }),

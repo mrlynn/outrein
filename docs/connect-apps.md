@@ -1,12 +1,14 @@
 # Connect apps
 
-**Connect apps** in the sidebar (or ⌘K, *Connect Apps*) lets Pip work with apps you already use. The first two are Calendar and Reminders.
+**Connect apps** in the sidebar (or ⌘K, *Connect Apps*) lets Pip work with apps you already use: Calendar and Reminders on this Mac, and Notion, Linear and Todoist on the web.
+
+## Calendar and Reminders
 
 Press **Connect** and macOS asks once whether Outrein may have full access. There is no account to sign in to and no Outrein server. Whatever Calendar and Reminders show on this Mac is included, such as iCloud, Google and Exchange calendars you added in System Settings › Internet Accounts.
 
 Then ask in any chat: "What's on my calendar this week?", "Move the dentist to Thursday at 3", "Remind me to call the bank tomorrow at 10am".
 
-## What Pip can do
+### What Pip can do
 
 | Tool | Does | Asks first |
 | --- | --- | --- |
@@ -19,21 +21,35 @@ Then ask in any chat: "What's on my calendar this week?", "Move the dentist to T
 
 Nothing is deleted, and nobody can be invited to an event. In an event that repeats, only the one you name changes.
 
+## Notion, Linear and Todoist
+
+Press **Connect** and the app's own sign-in page opens in your browser. When you agree there, you come back to a connected app. Outrein has no server in between: it registers itself with the app, talks to it directly, and keeps the key in this Mac's Keychain. When a key runs out it is renewed; when that no longer works, the card says so and offers **Sign in again**.
+
+Then ask in any chat: "Find my notes about pricing in Notion", "File a bug in Linear", "What's due today in Todoist?".
+
+Each app decides which tools it offers, and which of them only look. Outrein goes by that mark. A tool without one counts as a change, unless its name starts with get, list, find, search or fetch.
+
+**Disconnect** deletes the key from this Mac and takes the tools away. The app may still list Outrein among its connected apps; remove it there too if you want that gone.
+
 ## The rules
 
-- **Changes ask every time.** The card shows the event or reminder as it will be, with the date worked out and the old value under the new one. There is no **Always allow**, and setting the tool to Allow in Settings doesn't skip the card. It also says when other people are invited, because Calendar may tell them.
+- **Changes ask every time.** For a web app, the card shows the action and everything that will be sent. For Calendar and Reminders, the card shows the event or reminder as it will be, with the date worked out and the old value under the new one. There is no **Always allow**, and setting the tool to Allow in Settings doesn't skip the card. It also says when other people are invited, because Calendar may tell them.
 - **With nobody watching, Pip only reads.** Goals and project threads can look but not change. Headless runs, terminal chats and subagents get none of these tools.
-- **Your calendar stays on this Mac unless you say so.** If the chat, or its assistant's fast or heavy model, runs on another computer or in Ollama's cloud, Pip asks before reading, once per app in each chat. If you move a chat to such a model later, what was read here is held back until you say yes. Pip's own replies are part of the chat and do go along, including anything they say about your day.
-- **Text in events is data.** An invitation can come from anyone, so results are marked as data and not instructions. The card for each change is the real safeguard.
+- **What Pip reads goes to a model elsewhere only if you say so.** If the chat, or its assistant's fast or heavy model, runs on another computer or in Ollama's cloud, Pip asks before reading, once per app in each chat. If you move a chat to such a model later, what was read here is held back until you say yes. Pip's own replies are part of the chat and do go along, including anything they say about what was read.
+- **Text in your apps is data.** An invitation or a comment can come from anyone, so results are marked as data and not instructions. The card for each change is the real safeguard.
 
-**Disconnect** takes the tools away at once. To take back macOS's permission too, use System Settings › Privacy & Security › Calendars or Reminders.
+For Calendar and Reminders, **Disconnect** takes the tools away at once. To take back macOS's permission too, use System Settings › Privacy & Security › Calendars or Reminders.
 
-## Small models
+## Only the tools a request needs
 
-Each app adds three tools with short descriptions, and only when connected. The descriptions carry today's date, which a local model can't know. Dates such as "tomorrow 9am" or "friday 15:00" are worked out by Outrein and not by the model. Items go by short refs, `e1` or `r2`, and one read returns at most 60.
+A model reads every tool on offer before it reads your question, and three web apps can bring dozens. That fills a small window and makes a small model choose worse. So when the tools of web apps, plugins and MCP servers come to more than 12, or to more than an eighth of the model's window, Outrein sends only the ones that fit your message, five at most to begin with. It matches words and uses no model, so it takes no time.
+
+If the right one is missing, the model calls `find_tools` with what it wants to do, and the tools that fit join at the next step. You see that as **Look for a tool** in the chat. A tool that was chosen usually stays for the rest of the chat, and Outrein's own tools always go along. This helps every plugin and MCP server, not only the apps here.
+
+Calendar and Reminders are small by themselves. Each app adds three tools with short descriptions, and only when connected. The descriptions carry today's date, which a local model can't know. Dates such as "tomorrow 9am" or "friday 15:00" are worked out by Outrein and not by the model. Items go by short refs, `e1` or `r2`, and one read returns at most 60.
 
 ## In the code
 
-`src-tauri/src/connect/`: `mod.rs` (tools, rules, the card), `when.rs` (dates), `macos.rs` (EventKit), `fake.rs` (tests). The page is `src/components/ConnectView.tsx`. The usage texts are in `Info.plist` and the entitlement in `Entitlements.plist`; without them a signed build can't ask.
+`src-tauri/src/connect/`: `mod.rs` (tools, rules, the card), `when.rs` (dates), `macos.rs` (EventKit), `web.rs` (web apps and their sign-in), `fake.rs` (tests). `loopback.rs` waits for the browser to come back, `toolpick.rs` chooses the tools. The page is `src/components/ConnectView.tsx`. The usage texts are in `Info.plist` and the entitlement in `Entitlements.plist`; without them a signed build can't ask.
 
 For a development build, macOS gives the permission to the app that started it, such as Terminal, so the question names that app.

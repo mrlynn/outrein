@@ -1,6 +1,7 @@
-//! Connected Mac apps: Calendar and Reminders (docs/connect-apps.md).
+//! Connected apps (docs/connect-apps.md): Calendar and Reminders on this Mac
+//! here, and web apps in `web.rs`.
 //!
-//! The person connects an app on the Connect apps page, macOS asks once, and
+//! For the Mac's own apps, the person connects an app on the Connect apps page, macOS asks once, and
 //! the agent gets three tools for it: read, add and change. There is no
 //! account and no server: macOS hands over whatever Calendar and Reminders
 //! already show, which includes Google, Exchange and iCloud accounts added
@@ -17,6 +18,7 @@
 pub mod fake;
 #[cfg(target_os = "macos")]
 mod macos;
+pub mod web;
 mod when;
 
 use std::collections::{HashMap, HashSet};
@@ -72,6 +74,14 @@ impl App {
         match self {
             App::Calendar => "Calendar",
             App::Reminders => "Reminders",
+        }
+    }
+
+    /// Its name in cards and in what the person said yes to.
+    pub fn id(self) -> &'static str {
+        match self {
+            App::Calendar => "calendar",
+            App::Reminders => "reminders",
         }
     }
 
@@ -323,11 +333,13 @@ pub struct AppView {
 pub struct View {
     pub supported: bool,
     pub apps: Vec<AppView>,
+    pub web: Vec<web::WebView>,
 }
 
-pub fn view(mac: &dyn Organizer, settings: &Settings) -> View {
+pub fn view(mac: &dyn Organizer, settings: &Settings, web: Vec<web::WebView>) -> View {
     View {
         supported: mac.supported(),
+        web,
         apps: App::ALL
             .into_iter()
             .map(|app| {
@@ -572,20 +584,20 @@ fn find_reminder(conv: &str, reference: &str) -> Result<String, String> {
 // Models that run somewhere else
 
 /// Chats where the person let a model elsewhere read an app, and where it runs.
-static SHARED: LazyLock<Mutex<HashSet<(String, App, String)>>> = LazyLock::new(Default::default);
+static SHARED: LazyLock<Mutex<HashSet<(String, String, String)>>> = LazyLock::new(Default::default);
 
-pub fn shared(conv: &str, app: App, place: &str) -> bool {
+pub fn shared(conv: &str, app: &str, place: &str) -> bool {
     SHARED
         .lock()
         .unwrap()
-        .contains(&(conv.to_string(), app, place.to_string()))
+        .contains(&(conv.to_string(), app.to_string(), place.to_string()))
 }
 
-pub fn share(conv: &str, app: App, place: &str) {
+pub fn share(conv: &str, app: &str, place: &str) {
     SHARED
         .lock()
         .unwrap()
-        .insert((conv.to_string(), app, place.to_string()));
+        .insert((conv.to_string(), app.to_string(), place.to_string()));
 }
 
 /// Where a model runs when that isn't this Mac, in words for a sentence.
@@ -611,23 +623,25 @@ pub fn hold_back(
     key: &str,
     history: &mut [Message],
 ) -> AppResult<()> {
-    let is_read = |m: &Message| {
-        m.role == "tool"
-            && m.tool_name
-                .as_deref()
-                .is_some_and(|n| READ_TOOLS.contains(&n))
+    let source = |m: &Message| -> Option<&'static str> {
+        let name = m.tool_name.as_deref().filter(|_| m.role == "tool")?;
+        if READ_TOOLS.contains(&name) {
+            Some(App::of_tool(name).id())
+        } else {
+            web::of_result(&m.content).map(|app| app.id)
+        }
     };
-    if !history.iter().any(is_read) {
+    if !history.iter().any(|m| source(m).is_some()) {
         return Ok(());
     }
     let Some(place) = runs_at(conn, key)? else {
         return Ok(());
     };
-    for m in history.iter_mut().filter(|m| is_read(m)) {
-        let name = m.tool_name.as_deref().unwrap_or_default();
-        if !shared(conv, App::of_tool(name), &place) {
+    for m in history.iter_mut() {
+        if source(m).is_some_and(|app| !shared(conv, app, &place)) {
             m.content = format!(
-                "[Held back: this was read by a model on this Mac. If you need it, call {name} again and the user will be asked.]"
+                "[Held back: a model on this Mac got this. If you need it, call {} again and the user will be asked.]",
+                m.tool_name.as_deref().unwrap_or("the tool")
             );
         }
     }
@@ -641,7 +655,7 @@ pub fn hold_back(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Detail {
-    pub label: &'static str,
+    pub label: String,
     pub value: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub was: Option<String>,
@@ -652,7 +666,7 @@ pub struct Detail {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Ask {
-    pub app: App,
+    pub app: &'static str,
     /// Such as "add an event to your calendar".
     pub action: String,
     pub details: Vec<Detail>,
@@ -696,19 +710,20 @@ pub struct Prepared {
     action: Action,
 }
 
-impl Prepared {
-    /// The card for a read by a model that runs at `place`.
-    pub fn ask_to_share(&self, place: &str) -> Ask {
-        Ask {
-            app: self.app,
-            action: self.ask.action.clone(),
-            details: Vec::new(),
-            caution: Some(format!(
-                "This chat can use a model on {place}. What it reads from {} would leave this Mac. You'll be asked once in this chat.",
-                self.app.name()
-            )),
-        }
+/// The card for reading an app in a chat whose model runs at `place`.
+pub fn ask_to_share(app: &'static str, name: &str, action: &str, place: &str) -> Ask {
+    Ask {
+        app,
+        action: action.into(),
+        details: Vec::new(),
+        caution: Some(leaves(name, place)),
     }
+}
+
+fn leaves(name: &str, place: &str) -> String {
+    format!(
+        "This chat can use a model on {place}. What it reads from {name} would leave this Mac. You'll be asked once in this chat."
+    )
 }
 
 fn arg(args: &Value, key: &str) -> Option<String> {
@@ -800,17 +815,17 @@ fn times(start: When, end: When) -> Result<(NaiveDateTime, NaiveDateTime, bool),
     Ok((start.at, end.at, !start.timed))
 }
 
-fn detail(label: &'static str, value: impl Into<String>) -> Detail {
+fn detail(label: impl Into<String>, value: impl Into<String>) -> Detail {
     Detail {
-        label,
+        label: label.into(),
         value: value.into(),
         was: None,
     }
 }
 
-fn changed(label: &'static str, value: &str, was: Option<&str>) -> Detail {
+fn changed(label: &str, value: &str, was: Option<&str>) -> Detail {
     Detail {
-        label,
+        label: label.into(),
         value: value.to_string(),
         was: Some(was.filter(|w| !w.is_empty()).unwrap_or("nothing").into()),
     }
@@ -836,7 +851,7 @@ pub fn prepare(
         app,
         writes,
         ask: Ask {
-            app,
+            app: app.id(),
             action: action.into(),
             details,
             caution,

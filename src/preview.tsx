@@ -1156,6 +1156,11 @@ const CONNECT_OFF: ConnectedApps = {
     { app: "calendar", on: false, access: "notAsked", places: [] },
     { app: "reminders", on: false, access: "notAsked", places: [] },
   ],
+  web: [
+    { app: "notion", name: "Notion", on: false, ready: false, signedOut: false },
+    { app: "linear", name: "Linear", on: false, ready: false, signedOut: false },
+    { app: "todoist", name: "Todoist", on: false, ready: false, signedOut: false },
+  ],
 };
 const CONNECT_ON: ConnectedApps = {
   supported: true,
@@ -1172,6 +1177,11 @@ const CONNECT_ON: ConnectedApps = {
     },
     { app: "reminders", on: false, access: "denied", places: [] },
   ],
+  web: [
+    { app: "notion", name: "Notion", on: true, ready: true, signedOut: false },
+    { app: "linear", name: "Linear", on: true, ready: false, signedOut: true, problem: "Linear needs you to sign in again." },
+    { app: "todoist", name: "Todoist", on: false, ready: false, signedOut: false },
+  ],
 };
 const CONNECT_ASK: ConnectAsk = {
   app: "calendar",
@@ -1182,6 +1192,39 @@ const CONNECT_ASK: ConnectAsk = {
   ],
   caution: "2 other people are invited. Calendar may tell them about the change. This event repeats. Only this one changes.",
 };
+const WEB_ASK: ConnectAsk = {
+  app: "notion",
+  action: "make a change in Notion",
+  details: [
+    { label: "Action", value: "Create pages" },
+    { label: "Parent", value: "Garden club" },
+    { label: "Title", value: "Spring planting plan" },
+    { label: "Content", value: "Beds 1 and 2: peas and broad beans, sown in March.\nBed 3: potatoes, once the frost is past.\nBed 4 rests this year." },
+  ],
+};
+const WEB_CHAT: Message[] = [
+  { ...IMAGE_CHAT[0], id: "wu1", images: null, content: "Turn this into a Notion page in Garden club." },
+  {
+    ...IMAGE_CHAT[1],
+    id: "wa1",
+    model: "ollama::qwen4:latest",
+    content: "I'll look for a tool that can write pages, then make it.",
+    toolCalls: [{ id: "wc1", name: "find_tools", arguments: { need: "create a page in Notion" } }],
+  },
+  {
+    ...GIT_STATUS_RESULT,
+    id: "wt1",
+    toolCallId: "wc1",
+    content: "Added to your tools. Call them now:\n- Notion__notion-create-pages: Creates one or more pages",
+  },
+  {
+    ...IMAGE_CHAT[1],
+    id: "wa2",
+    model: "ollama::qwen4:latest",
+    content: "Making the page now.",
+    toolCalls: [{ id: "wc2", name: "Notion__notion-create-pages", arguments: { title: "Spring planting plan" } }],
+  },
+];
 const CONNECT_CHAT: Message[] = [
   { ...IMAGE_CHAT[0], id: "ku1", images: null, content: "Push Monday's stand-up back an hour." },
   {
@@ -2118,6 +2161,7 @@ type Screen =
   | "connect"
   | "connect-on"
   | "connect-ask"
+  | "connect-web-ask"
   | "memory-scope"
   | "context-chip"
   | "context-inspector"
@@ -2411,6 +2455,7 @@ function screenFromHash(): Screen {
     case "connect":
     case "connect-on":
     case "connect-ask":
+    case "connect-web-ask":
     case "memory-scope":
     case "context-chip":
     case "context-inspector":
@@ -2677,6 +2722,7 @@ function sectionFor(screen: Screen): Section {
     case "connect":
     case "connect-on":
     case "connect-ask":
+    case "connect-web-ask":
     case "memory-scope":
     case "context-chip":
     case "context-inspector":
@@ -4170,9 +4216,9 @@ function PreviewScreens() {
         {(screen === "connect" || screen === "connect-on") && (
           <ConnectView key={screen} fixture={screen === "connect" ? CONNECT_OFF : CONNECT_ON} onTry={() => {}} onOpenPlugins={() => setScreen("plugins")} />
         )}
-        {screen === "connect-ask" && (
+        {(screen === "connect-ask" || screen === "connect-web-ask") && (
           <ScreenFrame
-            title="Move the stand-up"
+            title={screen === "connect-ask" ? "Move the stand-up" : "Spring planting"}
             active
             column
             footer={
@@ -4188,11 +4234,11 @@ function PreviewScreens() {
             }
           >
             <MessageList
-              messages={CONNECT_CHAT}
+              messages={screen === "connect-ask" ? CONNECT_CHAT : WEB_CHAT}
               streamingText=""
               streamingModel="ollama::qwen4:latest"
-              awaiting={new Set(["kc2"])}
-              approvalHints={{ kc2: { connect: CONNECT_ASK } }}
+              awaiting={new Set(["kc2", "wc2"])}
+              approvalHints={{ kc2: { connect: CONNECT_ASK }, wc2: { connect: WEB_ASK } }}
               notices={[]}
               onDecide={() => {}}
             />
