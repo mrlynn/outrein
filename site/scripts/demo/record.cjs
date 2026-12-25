@@ -45,7 +45,7 @@ const XFADE = 0.5;
       const extra = s.query ? `&${s.query}` : "";
       await page.goto(`${BASE}/?preview=1&scheme=${scheme}&s=${i}${extra}#${s.view}`);
       await page.evaluate(() => (window.__t = performance.now()));
-      const slow = s.view === "home" || s.view === "journal" || s.view.startsWith("welcome") || s.view.startsWith("listen");
+      const slow = s.view === "home" || s.view === "journal" || s.view.startsWith("welcome") || s.view.startsWith("listen") || s.view === "activity" || s.view === "recipe-builder-filled";
       await page.waitForTimeout(slow ? 2500 : 1500);
       clock = 0;
     } else clock -= XFADE * 1000;

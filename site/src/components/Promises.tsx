@@ -23,7 +23,7 @@ const PROMISES = [
     id: "smarter",
     eyebrow: "Gets smarter",
     title: "It learns, and you decide what it keeps.",
-    body: "The adaptive harness tunes settings from how a model did on this Mac. Dreaming reads the day overnight and proposes memory changes. Morning review is where you keep, edit or drop each one.",
+    body: "The adaptive harness tunes settings from how a model did on this Mac. Each answer can show what the model saw. Dreaming reads the day overnight and proposes memory changes. Morning review is where you keep, edit or drop each one.",
     shot: "journal",
     alt: "The Dream Journal after a night: Good morning, chats read, facts filed, and memory changes waiting for review.",
   },

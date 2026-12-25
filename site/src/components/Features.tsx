@@ -23,9 +23,19 @@ const ROWS: Row[] = [
     points: ["Download progress shows size, speed and time left", "Listen, the command line tool and dreaming wait under Set up later", "The first chat has a few starters, including private by default"],
     shot: "welcome-empty",
     clip: "first-run",
-    alt: "First run: Let's get you chatting, this Mac's chip and memory, and Qwen3 8B recommended because it fits.",
+    alt: "First run: Let's get you chatting, this Mac's chip and memory, and Qwen3.5 9B recommended because it fits.",
     href: "/docs/first-run",
     hrefLabel: "First run",
+  },
+  {
+    eyebrow: "Auto",
+    title: "Pip picks a model from this Mac.",
+    body: "Once you have two or more models that can chat, fit in memory, and run on this Mac, new chats start on Auto. Pip weighs the wait to load a model against how likely a good answer is, then says which one and why.",
+    points: ["Quick, Balanced and Careful set how long it may wait", "Why this one? shows the models it compared", "A model you pick yourself always wins"],
+    shot: "auto-menu",
+    alt: "A garden-bed chat on Auto, with the model menu open on Auto, Balanced, and the models on this Mac.",
+    href: "/docs/auto",
+    hrefLabel: "Auto",
   },
   {
     eyebrow: "Assistants",
@@ -59,6 +69,16 @@ const ROWS: Row[] = [
     alt: "Listen: Pip is listening to a Zoom call, with a transcript of Speaker 1, Speaker 2 and You.",
     href: "/docs/listen",
     hrefLabel: "Listen",
+  },
+  {
+    eyebrow: "What the model saw",
+    title: "A quiet chip, then the whole prompt.",
+    body: "Each answer can show how full the window was. Open it to read every part of the prompt, with token counts, including what was left out and why. Memory in the sidebar lists every saved fact, so you can search, edit, pin, forget, and scope it.",
+    points: ["The inspector sits beside the answer", "Forget a memory, or leave one out of this chat next time", "A project memory stays in that project's chats"],
+    shot: "context-inspector",
+    alt: "What the model saw beside a short answer: system instructions, memories, a file, and one memory left out to fit.",
+    href: "/docs/memory-and-context",
+    hrefLabel: "Memory and context",
   },
   {
     eyebrow: "Dreaming",
@@ -96,8 +116,8 @@ const ROWS: Row[] = [
   {
     eyebrow: "Recipes",
     title: "Guided projects, with starters.",
-    body: "A recipe walks a chat through stages, with its own tools and privacy. Five starters ship with the app: Poetry Assistant, Meeting notes to action items, Learn a topic step by step, Careful code review, and Letter or email drafter.",
-    points: ["A card opens an overview, not a chat", "Duplicate any recipe to make a copy you can edit", "Recipes never carry code"],
+    body: "A recipe walks a chat through stages, with its own tools and privacy. Five starters ship with the app. New recipe opens a builder. Shared lists recipes from GitHub when you open that tab. Import shows a preview before anything is added.",
+    points: ["A card opens an overview, not a chat", "Export writes one .outrein-recipe file", "Recipes never carry code"],
     shot: "recipes",
     clip: "recipes",
     alt: "The Recipes gallery: Poetry Assistant, Meeting notes, Learn a topic, Careful code review and Letter drafter.",
@@ -125,6 +145,16 @@ const ROWS: Row[] = [
     alt: "Running now: a chat waiting for a test, Ratchet on a project, a job kit, a download, and a model in memory.",
     href: "/docs/menu-bar#running-now",
     hrefLabel: "Running now",
+  },
+  {
+    eyebrow: "Activity",
+    title: "Long work you can walk away from.",
+    body: "Activity in the sidebar lists what is running, what needs you, and what finished, grouped by day. Stop a run, answer an approval, open the result, or retry a failed chat or download.",
+    points: ["History survives a restart", "A run cut off by a quit says Stopped when Outrein quit", "Quitting asks first if work is still going"],
+    shot: "activity",
+    alt: "Activity: a recipe writing actions, a download, Sleep, two items that need you, and finished work from yesterday.",
+    href: "/docs/activity",
+    hrefLabel: "Activity",
   },
 ];
 
@@ -180,8 +210,10 @@ const MORE: [string, string][] = [
   ["Computer use", "With your say-so, the agent can read and press other Mac apps. Esc anywhere stops it."],
   ["Job kits", "Twelve real jobs for engineering, writing, knowledge work, science or video, with automatic checks."],
   ["Design system", "One shared look: spacing, type, radii, colour and motion, in light and dark."],
+  ["Memory you can edit", "Memory in the sidebar lists every saved fact. Search, pin, forget, and scope each one to Everywhere or one project."],
+  ["Shared recipes", "Recipes › Shared fetches a list from GitHub only when you open that tab, then adds a recipe through the same import preview."],
   ["Homebrew or the disk image", "brew install --cask mrlynn/outrein/outrein, or drag Outrein from the DMG. Then Install Command Line Tool if you want outrein in Terminal."],
-  ["Headless too", "The same harness from the terminal: outrein run, import, prove, kits and listen."],
+  ["Headless too", "The same harness from the terminal: outrein run, import, prove, kits, listen, recipe and route."],
 ];
 
 export function MoreGrid() {

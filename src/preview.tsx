@@ -2532,9 +2532,6 @@ function sectionFor(screen: Screen): Section {
     case "running":
     case "running-one":
     case "running-none":
-    case "activity":
-    case "activity-failed":
-    case "activity-quit":
     case "attach":
     case "modes":
     case "agent-run":
@@ -2629,6 +2626,7 @@ function sectionFor(screen: Screen): Section {
     case "import-done":
     case "import-error":
     case "palette":
+      return "chat";
     case "activity":
     case "activity-failed":
     case "activity-quit":

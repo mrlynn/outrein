@@ -1,0 +1,31 @@
+On **Auto**, Pip picks the model for a message from the ones you have. New chats start on Auto once you have two or more models that can chat, fit in memory and run on this Mac. With one model there is nothing to pick.
+
+<Figure name="auto-menu" alt="A garden-bed chat on Auto: Pip picked a loaded model, then switched when a picture arrived, and the model menu shows Auto with Quick, Balanced and Careful." caption="Auto stays at the top of the model menu. A model you pick yourself always wins." />
+
+A model you pick yourself always wins, and new chats keep to it until you choose Auto again. Chats you already had, and projects and assistants with their own model, stay as they are.
+
+## Your chats stay on this Mac
+
+Auto only picks models that run on this Mac.
+
+- A server on another computer is left alone until you turn on **Let Auto use** it in Settings › Models.
+- Ollama's cloud models are never picked.
+
+You can still pick any of these yourself. If you then turn Auto on in that chat, it moves to a model on this Mac.
+
+## How it chooses
+
+It weighs the wait to load a model against how likely a good answer is, from the job tests, the speeds measured on your Mac, and a model's size when there is nothing better. A model you downloaded a minute ago can already be picked.
+
+**Quick**, **Balanced** and **Careful** set how long it may wait for a better model. The choice shows under the message when it is news: the first in a chat, a change, or a wait for a model to load. **Why this one?** lists what was compared. **Use this** answers again with another model and takes the chat off Auto.
+
+Lab, Compare, bake-offs, job kits, goals and Quick Ask use the model you name. An assistant with a model of its own uses it.
+
+`outrein route "your message"` shows the choice in a terminal without running it.
+
+## Next
+
+<Cards>
+<Card href="/docs/chat-and-agents" title="Chat and agent runs">The rest of a chat, including tools and approvals.</Card>
+<Card href="/docs/job-kits" title="Job kits">The scores Auto can use once a model has been tested here.</Card>
+</Cards>
