@@ -1,0 +1,30 @@
+Local models have small context windows. Outrein shows what went into each answer, and keeps memory as something you can read, edit, and scope.
+
+## What the model saw
+
+Each assistant answer can show a quiet chip for how full that model's window was. Click it, or focus it and press Return, to open **What the model saw** beside the answer. Esc closes the panel.
+
+<Figure name="context-chip" alt="A short chat about measuring cups, with a quiet chip under the answer that says 6.2k of 8k." caption="The chip is how full the window was for the step that wrote the answer." />
+
+<Figure name="context-inspector" alt="What the model saw beside the answer: system instructions, About you, memories, project context, an attached file, earlier messages, and one memory left out to fit." />
+
+The inspector lists every part of the prompt, in order: standing instructions, memories, project context, files, earlier messages, tool results, and anything left out or summarized, with why. Each part has a token count. Open a part to read the exact text that was sent.
+
+From the inspector you can forget a memory, or leave a memory or file out of this chat next time.
+
+## Memory
+
+**Memory** in the sidebar lists every saved fact. Search it with <Kbd>⌘F</Kbd>, edit the text, pin one so it stays near the top, or forget it. Settings › Memory still holds About you, how you like answers, and the switches for using and suggesting memories.
+
+<Figure name="memory-view" alt="Memory in the sidebar: a pinned garden fact scoped to a project, metric units for Everywhere, and a zone note learned in a dream." />
+
+Each memory shows where it came from (you, a chat, or a dream) and when it was last used. A memory is scoped to **Everywhere**, or to one project. A project memory is used only in that project's chats.
+
+[Sleep](/docs/sleep) can propose memory changes too. They always wait for you in Morning review.
+
+## Next
+
+<Cards>
+<Card href="/docs/settings-and-privacy#memory" title="Settings › Memory">About you, how you like answers, and the memory switches.</Card>
+<Card href="/docs/sleep" title="Sleep and dreaming">Overnight reading, and Morning review.</Card>
+</Cards>

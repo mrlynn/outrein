@@ -27,17 +27,21 @@ const VIEWS = [
   "hooks", "subagents", "computer-use", "computer-see", "computer-ask", "new-project",
   "project-desk", "project-wiki", "project-runs", "journal", "journal-logbook",
   "skills", "plugins", "plugin-market", "sleep", "go-to-sleep", "quick-ask",
-  "runs", "runs-fork", "runs-read", "files", "folder-ask", "compare",
+  "runs", "runs-fork", "runs-read", "files", "folder-ask", "compare", "projects",
   "import", "import-preview", "import-done",
   "listen-live", "listen-notes",
   "recipes", "recipe-overview", "recipe-shared",
+  "recipe-builder-filled", "recipe-import-preview",
   "running", "prove-setup", "prove-score", "job-scores",
   "cli-installed",
+  "activity", "memory-view", "context-chip", "context-inspector",
+  "auto", "auto-menu",
 ];
 
 const SLOW = new Set([
   "welcome", "welcome-empty", "welcome-chat", "welcome-setup", "welcome-download",
   "sleep", "journal", "journal-logbook", "home", "listen-live", "running",
+  "activity", "recipe-builder-filled",
 ]);
 
 function parseView(raw) {
@@ -73,7 +77,8 @@ function parseView(raw) {
       await page.goto(`${BASE}/?preview=1&scheme=${scheme}&view=${v.view}${extra}#${v.view}`);
       await page.waitForTimeout(SLOW.has(v.view) ? 3000 : 1500);
       if (v.view !== "welcome-download") {
-        const dismiss = page.getByRole("button", { name: "Dismiss" });
+        // Exact name only. Project starters are "Dismiss <title>" and opening one leaves the screen.
+        const dismiss = page.getByRole("button", { name: "Dismiss", exact: true });
         if (await dismiss.count()) await dismiss.first().click();
       }
       const png = path.join(tmp, `${v.name}-${scheme}.png`);

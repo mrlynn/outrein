@@ -294,6 +294,21 @@ export const GLOSSARY: Term[] = [
       "A set of probes with a manifest, from a folder or a Git URL. Packs are JSON and TOML only. Outrein never runs code from one. The built-in suite ships as a pack. In Test › Packs.",
   },
   {
+    id: "activity",
+    term: "Activity",
+    kind: "outrein",
+    definition:
+      "The walk-away screen for long work: what is running, what needs you, and what finished, grouped by day. See [Activity](/docs/activity).",
+  },
+  {
+    id: "auto-model",
+    term: "Auto",
+    kind: "outrein",
+    aka: ["Auto model picker"],
+    definition:
+      "Pip picks a model from the ones on this Mac, then says which one and why. New chats start on Auto once two or more models can chat. A model you pick yourself always wins. See [Auto](/docs/auto).",
+  },
+  {
     id: "pip",
     term: "Pip",
     kind: "outrein",
@@ -393,7 +408,14 @@ export const GLOSSARY: Term[] = [
     term: "Recipe",
     kind: "outrein",
     definition:
-      "A guided local project: JSON and Markdown stages, skills, tools and privacy. Five starters ship with the app. A recipe never carries code. See [Recipes](/docs/recipes).",
+      "A guided local project: JSON and Markdown stages, skills, tools and privacy. Five starters ship with the app. New recipe opens a builder. Shared lists recipes from GitHub. A recipe never carries code. See [Recipes](/docs/recipes).",
+  },
+  {
+    id: "memory",
+    term: "Memory",
+    kind: "outrein",
+    definition:
+      "Facts Outrein keeps for later chats. Memory in the sidebar lists every saved fact so you can search, edit, pin, forget, and scope it to Everywhere or one project. Each answer can also show what the model saw. See [Memory and context](/docs/memory-and-context).",
   },
   {
     id: "running-now",

@@ -145,6 +145,9 @@ The app uses one shared visual system: spacing, type, radii, color, and motion t
 
     ![An answer the self-check corrected, with the note that says so](docs/screenshots/adaptive-harness/self-check-light.png)
   - On **Auto**, Pip picks the model for each chat from the ones on your Mac, weighing the wait to load one against how likely a good answer is, and says why. New chats start on it once you have two or more. A server on another computer is left alone unless you allow it, and cloud models always are. See [docs/auto.md](docs/auto.md)
+
+    ![Auto picking a model, light](docs/screenshots/auto-light.png)
+    ![Auto picking a model, dark](docs/screenshots/auto-dark.png)
   - When a turn gets stuck, or needs something the model measured as weak at, the chat can offer to continue with a bigger model you have that fits in memory. Nothing switches without a yes, and Runs records it. See [docs/adaptive-harness/handoff.md](docs/adaptive-harness/handoff.md)
 
     ![A card offering to continue with a bigger installed model](docs/screenshots/adaptive-harness/handoff-light.png)

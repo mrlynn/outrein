@@ -22,10 +22,10 @@ export default function Home() {
         <Section id="promises" eyebrow="Three promises" title="Private. Free. Gets smarter." lede="A local assistant for people who want the work to stay on this Mac, without an account, and with a harness that learns from how the model actually behaves here.">
           <PromiseSections />
         </Section>
-        <Section id="demo" eyebrow="Demo" title="A little over a minute with Outrein." lede="First run, a chat, an assistant, import, Listen, dreaming, proof, recipes and Runs. Recorded in the app's preview build.">
+        <Section id="demo" eyebrow="Demo" title="About two minutes with Outrein." lede="First run, Auto, a chat, what the model saw, Memory, Activity, recipes you can make and share, and Runs. Recorded in the app's preview build.">
           <Demo />
         </Section>
-        <Section id="features" eyebrow="What it does" title="The work stays here, and the harness keeps learning." lede="From the first model that fits this Mac to overnight dreaming, every step is on this machine.">
+        <Section id="features" eyebrow="What it does" title="The work stays here, and the harness keeps learning." lede="From Auto picking a model on this Mac to overnight dreaming, every step is on this machine.">
           <FeatureRows />
         </Section>
         <Section eyebrow="And more" title="Built to grow with you.">

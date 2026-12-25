@@ -4,6 +4,8 @@ Every conversation in Outrein is a chat, and every chat can be an agent. The mod
 
 Pick a model with <Kbd>⇧⌘M</Kbd> or the model pill, write, and press <Kbd>Return</Kbd>. Replies stream as Markdown. <Kbd>⌘.</Kbd> stops one, and <Kbd>⌘R</Kbd> retries it.
 
+Once you have two or more models that can chat, new chats start on **Auto**: Pip picks from the models on this Mac and says which one and why. See [Auto](/docs/auto).
+
 - **Reply actions.** Under a reply you can retry it, retry with another model, retry from that point, or branch into a new chat from there. Retries keep the earlier versions, and arrows step between them.
 - **Images.** Paste, drop or attach an image to ask a [vision model](/docs/glossary#vision-model) about it. A model that can't see is told so before anything is sent, and you can mark one with "This model can see" if Outrein guessed wrong.
 - **Files.** Attach PDFs, text and code. The model gets the text in a `<file>` block ahead of your message. Scanned PDFs with no text are refused.
@@ -48,7 +50,7 @@ Outrein builds the system prompt for each turn from the pieces that apply, and f
 - a short **repository map**, the folder's tree and top-level signatures, so the model can find its way before reading files,
 - a git note in a repository, and the names and descriptions of available skills.
 
-As a chat grows, older tool output is compacted to fit. The toolbar shows tokens used against the window.
+As a chat grows, older tool output is compacted to fit. The toolbar shows tokens used against the window. Each answer can also show a quiet chip for how full the window was; open it to see [what the model saw](/docs/memory-and-context).
 
 ### When a turn stops
 
