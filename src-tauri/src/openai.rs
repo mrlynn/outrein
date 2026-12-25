@@ -366,6 +366,15 @@ impl OpenAiCompat {
         }
     }
 
+    /// The built-in engine's behaviour against a stand-in server.
+    #[cfg(test)]
+    pub(crate) fn engine_at(base_url: impl Into<String>) -> Self {
+        Self {
+            engine: true,
+            ..Self::new(base_url, None)
+        }
+    }
+
     /// Where requests go. For the built-in engine that starts it if needed.
     async fn base(&self) -> AppResult<String> {
         // Only tests give the built-in engine an address.
@@ -502,7 +511,13 @@ impl OpenAiCompat {
     {
         let mut may_retry = self.engine;
         loop {
-            let address = crate::llamaengine::get().and_then(|e| e.base_url());
+            // The engine this request goes to, started now if it wasn't running.
+            // Only that one may be stopped below.
+            let address = if self.engine && !cancel.load(Ordering::SeqCst) {
+                Some(self.base().await?)
+            } else {
+                None
+            };
             let mut heard = false;
             let result = self
                 .stream_once(model, messages, tools, params, cancel, |chunk| {
@@ -1109,9 +1124,10 @@ mod tests {
             (false, vec![REFUSED, GOOD], 1, Some("Compute error")),
         ] {
             let (url, served) = serve_each(replies).await;
-            let client = OpenAiCompat {
-                engine: builtin,
-                ..OpenAiCompat::new(url, None)
+            let client = if builtin {
+                OpenAiCompat::engine_at(url)
+            } else {
+                OpenAiCompat::new(url, None)
             };
             let mut text = String::new();
             let result = client
