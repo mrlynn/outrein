@@ -32,26 +32,26 @@ const ABOUT: Record<ConnectedAppId, { name: string; line: string; covers: string
     line: "See what's due, add reminders, and tick them off.",
     covers: "Includes every list in the Reminders app.",
     place: ["list", "lists"],
-    tries: ["What do I need to do today?", "Remind me to call the bank tomorrow at 10am"],
+    tries: ["What do I need to do today?", "Which reminders are overdue?"],
   },
 };
 
 const WEB: Record<WebAppId, { line: string; tries: string[] }> = {
   notion: {
     line: "Search your pages, sum them up, and write new ones.",
-    tries: ["Find my notes about pricing in Notion", "Turn this chat into a Notion page"],
+    tries: ["What changed in Notion this week?", "Which pages in Notion are about plans for next year?"],
   },
   linear: {
     line: "See your issues, file new ones, and add comments.",
-    tries: ["What are my open issues in Linear?", "File a bug in Linear"],
+    tries: ["What are my open issues in Linear?", "What did my team finish in Linear this week?"],
   },
   github: {
     line: "See your issues, pull requests and checks, file issues, and write reviews.",
-    tries: ["Which pull requests are waiting for me on GitHub?", "Why did the last check fail?"],
+    tries: ["Which pull requests are waiting for me on GitHub?", "What are my open issues on GitHub?"],
   },
   todoist: {
     line: "See your tasks, add new ones, and tick them off.",
-    tries: ["What's due today in Todoist?", "Add a task to Todoist"],
+    tries: ["What's due today in Todoist?", "What's overdue in Todoist?"],
   },
 };
 

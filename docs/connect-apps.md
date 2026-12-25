@@ -35,11 +35,13 @@ Each app decides which tools it offers, and which of them only look. Outrein goe
 
 GitHub asks you to type a short code. Press **Connect**, then **Copy code and open GitHub**, and paste the code there. Then press **Choose repositories** to say which ones Outrein may see. Until you do, it only sees public ones. An organization may want one of its owners to approve that first.
 
-Then ask in any chat: "Which pull requests are waiting for me on GitHub?", "Why did the last check fail?", "File an issue for this".
+Then ask in any chat: "Which pull requests are waiting for me on GitHub?", "Why did the last check in outrein fail?", "File an issue for this".
 
 Pip can read code, commits, issues, pull requests, reviews and check logs. When you say yes, it can write issues, comments, pull requests and reviews. It can't push code, merge, or delete a repository: Outrein doesn't have those permissions at GitHub. Code changes still go through git on your Mac.
 
 A code is used because the usual sign-in needs a secret, and a secret inside an app that anyone can download isn't one. **Disconnect** deletes the key from this Mac. To remove Outrein at GitHub as well, open Settings › Applications there.
+
+The questions under **Try asking** on a connected app's card start a new chat and are asked right away. They only read.
 
 ## The rules
 
