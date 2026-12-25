@@ -20,6 +20,7 @@ Only the standard library is imported at the top, so --fake runs anywhere.
 import json
 import os
 import queue
+import socketserver
 import struct
 import sys
 import threading
@@ -374,6 +375,15 @@ def watch_parent():
             os._exit(0)
 
 
+class Server(ThreadingHTTPServer):
+    """HTTPServer looks up this machine's network name when it starts. On a Mac
+    that lookup can hang for half a minute, and nothing here uses the name."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def main():
     if "--check" in sys.argv:
         if not FAKE:
@@ -383,7 +393,7 @@ def main():
         return
     if not TOKEN:
         sys.exit("OH_ENGINE_TOKEN is not set")
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = Server(("127.0.0.1", 0), Handler)
     threading.Thread(target=watch_parent, daemon=True).start()
     print(json.dumps({"event": "listening", "port": server.server_address[1], "protocol": PROTOCOL}), flush=True)
     server.serve_forever()
