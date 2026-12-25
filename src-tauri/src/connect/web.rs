@@ -92,7 +92,7 @@ pub const WEB_APPS: &[WebApp] = &[
 ];
 
 /// Outrein's GitHub App. It names the app and opens nothing by itself.
-const GITHUB_CLIENT_ID: &str = "";
+const GITHUB_CLIENT_ID: &str = "Iv23liJNGDzoSjBNsOWi";
 
 /// What Outrein's GitHub App may do there: read code and checks, and read and
 /// write issues and pull requests. Tools for the rest would only fail.
@@ -1026,5 +1026,22 @@ mod tests {
             );
             assert!(answer.status().is_success(), "{}", app.name);
         }
+    }
+
+    /// Gets a code from GitHub and stops there. Nobody signs in.
+    #[tokio::test]
+    #[ignore = "talks to GitHub"]
+    async fn live_github_code() {
+        let _guard = SIGNING_IN.lock().await;
+        let github = by_id("github").unwrap();
+        let mut shown = None;
+        let show = |code| {
+            shown = Some(code);
+            loopback::cancel();
+        };
+        let device = github.device.as_ref().unwrap();
+        let done = sign_in_with_code("test:github", github.id, github.name, device, show).await;
+        assert!(!done.unwrap());
+        assert_eq!(shown.unwrap().url, "https://github.com/login/device");
     }
 }
