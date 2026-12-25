@@ -78,6 +78,7 @@ function parseView(raw) {
         await page.evaluate(() => {
           try {
             localStorage.removeItem("outrein.unfinishedDownload");
+            localStorage.removeItem("outrein.libraryOpen");
           } catch {
             /* preview still works without storage */
           }

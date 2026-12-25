@@ -1,0 +1,1 @@
+- **Library in the sidebar.** Recipes, Models, Activity, Memory and Connect apps sit under one **Library** fold, so Projects, Pinned and Recents start higher. Library stays folded until you open it, opens on those screens, and shows a quiet dot when something inside needs you. ⌘K and the shortcuts still open every screen.

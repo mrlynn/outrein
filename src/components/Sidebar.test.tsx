@@ -1,7 +1,7 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
-import { Sidebar, type Section } from "./Sidebar";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LIBRARY_OPEN_KEY, Sidebar, type Section } from "./Sidebar";
 import { StaticFeatures } from "../features";
 import { activity } from "../ui/activity";
 import { RUNNING_JOBS } from "../ui/activityFixture";
@@ -34,6 +34,11 @@ function renderSidebar(section: Section, onSection = vi.fn(), lab = true, onNewC
 }
 
 describe("Sidebar", () => {
+  beforeEach(() => {
+    localStorage.removeItem(LIBRARY_OPEN_KEY);
+    localStorage.removeItem("outrein.labKeptOpen");
+  });
+
   it("renders one brand image above New chat", () => {
     renderSidebar("chat");
     const bird = document.querySelector(".pip-brand > .pip")!;
@@ -64,7 +69,8 @@ describe("Sidebar", () => {
     expect(screen.queryByRole("navigation", { name: "Lab" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Lessons" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Model hub" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Library" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Models" })).toBeNull();
     expect(screen.getByRole("navigation", { name: "Chats" })).toBeTruthy();
   });
 
@@ -218,6 +224,126 @@ describe("Sidebar", () => {
     renderSidebar("chat", vi.fn(), false, onNewChat);
     await user.click(screen.getByRole("button", { name: "New chat" }));
     expect(onNewChat).toHaveBeenCalled();
+  });
+
+  it("keeps Library collapsed by default, with Recipes and Models out of sight", () => {
+    renderSidebar("chat", vi.fn(), false);
+    const library = screen.getByRole("button", { name: "Library" });
+    expect(library.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("button", { name: "Recipes" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Models" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Activity" })).toBeNull();
+  });
+
+  it("opens and closes Library, and remembers the choice", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <StaticFeatures lab={false}>
+        <Sidebar
+          conversations={[]}
+          selectedId={null}
+          search=""
+          onSearch={() => {}}
+          onSelect={() => {}}
+          onDelete={() => {}}
+          onRename={() => {}}
+          onOpenSettings={() => {}}
+          onOpenMemory={() => {}}
+          onOpenConnect={() => {}}
+          status={status}
+          section="chat"
+          onSection={() => {}}
+        />
+      </StaticFeatures>,
+    );
+    const library = screen.getByRole("button", { name: "Library" });
+    await user.click(library);
+    expect(library.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "Recipes" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Models" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Activity" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Memory" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Connect apps" })).toBeTruthy();
+    expect(localStorage.getItem(LIBRARY_OPEN_KEY)).toBe("1");
+    unmount();
+    renderSidebar("chat", vi.fn(), false);
+    expect(screen.getByRole("button", { name: "Library" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "Recipes" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Library" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Recipes" })).toBeNull());
+    expect(localStorage.getItem(LIBRARY_OPEN_KEY)).toBe("0");
+  });
+
+  it("opens Library with the Right arrow and closes it with Left", async () => {
+    const user = userEvent.setup();
+    renderSidebar("chat", vi.fn(), false);
+    const library = screen.getByRole("button", { name: "Library" });
+    library.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(library.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "Recipes" })).toBeTruthy();
+    library.focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByRole("button", { name: "Library" }).getAttribute("aria-expanded")).toBe("false");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Recipes" })).toBeNull());
+  });
+
+  it("shows Library expanded on a Library screen, and marks the parent when it is folded", async () => {
+    const user = userEvent.setup();
+    const at = (section: Section) => (
+      <StaticFeatures lab={false}>
+        <Sidebar
+          conversations={[]}
+          selectedId={null}
+          search=""
+          onSearch={() => {}}
+          onSelect={() => {}}
+          onDelete={() => {}}
+          onRename={() => {}}
+          onOpenSettings={() => {}}
+          status={status}
+          section={section}
+          onSection={() => {}}
+        />
+      </StaticFeatures>
+    );
+    const { rerender } = render(at("recipes"));
+    expect(screen.getByRole("button", { name: "Library" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "Recipes" }).getAttribute("aria-current")).toBe("page");
+    await user.click(screen.getByRole("button", { name: "Library" }));
+    const folded = screen.getByRole("button", { name: "Library" });
+    expect(folded.getAttribute("aria-expanded")).toBe("false");
+    expect(folded.getAttribute("aria-current")).toBe("page");
+    rerender(at("chat"));
+    expect(screen.getByRole("button", { name: "Library" }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", { name: "Library" }).getAttribute("aria-current")).toBeNull();
+  });
+
+  it("puts a child's attention dot on the collapsed Library row", async () => {
+    const user = userEvent.setup();
+    render(
+      <StaticFeatures lab={false}>
+        <Sidebar
+          conversations={[]}
+          selectedId={null}
+          search=""
+          onSearch={() => {}}
+          onSelect={() => {}}
+          onDelete={() => {}}
+          onRename={() => {}}
+          onOpenSettings={() => {}}
+          status={status}
+          section="chat"
+          onSection={() => {}}
+          activityBadge={4}
+        />
+      </StaticFeatures>,
+    );
+    expect(screen.getByRole("button", { name: "Library, something needs attention" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Activity, 4 to look at" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Library, something needs attention" }));
+    expect(screen.getByRole("button", { name: "Library" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Activity, 4 to look at" })).toBeTruthy();
   });
 
   it("shows Update ready in the footer without hiding the server status", async () => {

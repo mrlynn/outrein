@@ -26,15 +26,15 @@ Say: Auto stays on this Mac. It does not pick Ollama cloud models.
 
 Send a message that uses a saved memory, or add a memory first. Click the context chip (`6.2k of 8k` or whatever this turn shows). Open **What the model saw**. Point at system text, memories, and anything left out.
 
-Open **Memory** in the sidebar. Search, pin, or scope one fact. Do not show personal memories.
+Open **Library**, then **Memory**. Search, pin, or scope one fact. Do not show personal memories.
 
 ## 1:50–2:30  Recipes and the gallery
 
-Open **Recipes**. Open a built-in starter, or **Shared**. Say the gallery is fetched from GitHub only when that tab is open. Show that a recipe is JSON and Markdown, not code.
+Open **Library**, then **Recipes**. Open a built-in starter, or **Shared**. Say the gallery is fetched from GitHub only when that tab is open. Show that a recipe is JSON and Markdown, not code.
 
 ## 2:30–3:10  Activity
 
-Start a longer job: a recipe, a download, or a probe if the Lab is visible. Switch to another chat. Open **Activity**. Show Running, and Done if something finished. Mention that Lab, bake-off, and Ollama downloads cannot be stopped from the list yet, if that is still true.
+Start a longer job: a recipe, a download, or a probe if the Lab is visible. Switch to another chat. Open **Library**, then **Activity**. Show Running, and Done if something finished. Mention that Lab, bake-off, and Ollama downloads cannot be stopped from the list yet, if that is still true.
 
 ## 3:10–3:50  Import and backup
 

@@ -91,7 +91,7 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 
 **Chat.** The same harness as a workbench: tools, approvals, profiles, MCP servers, and side-by-side replies. No cloud model is required.
 
-**Activity.** Long work keeps going when you switch chats or screens. **Activity** in the sidebar shows what is running, what needs you, and what finished, including after a restart. Search with ⌘F, filter by kind, and answer Allow, Deny, or Approve in the list. A failed run says why in plain words and offers Retry. Closing the window leaves the work in the menu bar. Quitting asks first if something is still going. See [docs/activity.md](docs/activity.md). Preview: `?preview=1#activity`.
+**Activity.** Long work keeps going when you switch chats or screens. **Activity** under **Library** in the sidebar shows what is running, what needs you, and what finished, including after a restart. Search with ⌘F, filter by kind, and answer Allow, Deny, or Approve in the list. A failed run says why in plain words and offers Retry. Closing the window leaves the work in the menu bar. Quitting asks first if something is still going. See [docs/activity.md](docs/activity.md). Preview: `?preview=1#activity`.
 
 ![Activity, light](docs/screenshots/activity/activity-light.png)
 ![Activity, dark](docs/screenshots/activity/activity-dark.png)
@@ -100,7 +100,7 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 ![Quit confirm, light](docs/screenshots/activity/activity-quit-light.png)
 ![Quit confirm, dark](docs/screenshots/activity/activity-quit-dark.png)
 
-**Memory and context.** Each answer can show a quiet chip for how full the window was, such as `6.2k of 8k`. Open it to see what the model saw beside the answer: system and standing instructions, the recipe, memories, project context, mentions, files, earlier messages, tool results, and anything left out, with token counts. Esc closes that panel. **Memory** in the sidebar lists every saved fact so you can search with ⌘F, edit, pin, forget, and scope it to Everywhere or one project. See [docs/memory-and-context.md](docs/memory-and-context.md).
+**Memory and context.** Each answer can show a quiet chip for how full the window was, such as `6.2k of 8k`. Open it to see what the model saw beside the answer: system and standing instructions, the recipe, memories, project context, mentions, files, earlier messages, tool results, and anything left out, with token counts. Esc closes that panel. **Memory** under **Library** in the sidebar lists every saved fact so you can search with ⌘F, edit, pin, forget, and scope it to Everywhere or one project. See [docs/memory-and-context.md](docs/memory-and-context.md).
 
 ![Context chip, light](docs/screenshots/context-chip-light.png)
 ![Context chip, dark](docs/screenshots/context-chip-dark.png)
@@ -125,7 +125,7 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 
 The app uses one shared visual system: spacing, type, radii, color, and motion tokens, plus page, split, card, and empty-state pieces. See [docs/design/system.md](docs/design/system.md) and the screen audit in [docs/design/audit.md](docs/design/audit.md).
 
-Screenshots of the app show the default sidebar, with Lab off. Lab screens such as Runs turn Lab on so Model Lab is visible.
+Screenshots of the app show the default sidebar, with Lab off and Library folded. Lab screens such as Runs turn Lab on so Model Lab is visible.
 
 Home offers **Listen to a call**, and **Review changes** when a thread is waiting. **Compare models** is on Home when **Settings › General › Show Lab and learning** is on.
 
@@ -194,7 +194,7 @@ Home offers **Listen to a call**, and **Review changes** when a thread is waitin
 - **Plain image edits** (`transform_image`): resize, crop, rotate, flip, convert to PNG, JPEG or WebP, and annotate with boxes, arrows and labels, as a list of steps in one call. It needs no image model, so any model that calls tools can use it, and it works on a workspace file or the latest image in the chat. The result is a new file next to generated images; the source is never changed. On by default; Settings → Images can turn it off to save a small model's context. Done in-process with the `image` crate, so it behaves the same everywhere.
 - **Transcript export**: File → Export Chat as Markdown (⇧⌘E), the chat's right-click menu, or Copy Chat as Markdown in the ⌘K palette. The file has the chat's model, workspace and profile, every message with the model (and fast or heavy route) that wrote it, and each tool call with its arguments, diff and result folded in `<details>`, so it reads well on GitHub. Long results are cut at 4,000 characters, and images become a one-line note. Headless: `outrein transcript ID -o chat.md`
 - **Git worktrees and commit on apply**: when the workspace is a git repository, the workspace menu shows the branch and offers Work in a New Git Worktree, which moves the chat to a worktree on its own `outrein/<chat>` branch (kept under the app's data folder), so the agent's edits stay off your checkout. Remove Worktree, Keep Its Branch goes back to the main checkout and leaves the branch and its commits. The changeset review gets a Commit to `<branch>` box: applied files, and only those, are committed with the message you give, which starts as the chat's title; your own staged work stays out, and your git config and hooks apply. A failed commit leaves the files written and says why. Headless: `--commit MESSAGE`. Pull requests are left to you
-- **Connect apps** (sidebar): let the agent read Calendar and Reminders on your Mac, and Notion, Linear, Todoist and GitHub after you sign in with your browser. Reading is free, every change asks first, and there is no Outrein server. See [docs/connect-apps.md](docs/connect-apps.md)
+- **Connect apps** (under Library in the sidebar): let the agent read Calendar and Reminders on your Mac, and Notion, Linear, Todoist and GitHub after you sign in with your browser. Reading is free, every change asks first, and there is no Outrein server. See [docs/connect-apps.md](docs/connect-apps.md)
 - **MCP servers** (Settings → MCP servers): add a local stdio server by command line, a remote Streamable HTTP server (URL, headers, bearer token), or paste the `mcpServers` JSON you already use in Claude Desktop, Cursor or VS Code — including `url` entries. The active workspace is advertised as an MCP root, and recent stderr from stdio servers is shown so a failed server can be debugged. Their tools join the built-in ones as `server__tool`, start on Ask, and get the same approval cards. Uses the official Rust SDK, so it works with both the 2026-07-28 stateless protocol and older servers
 - **Tool calling for any model**: per model, choose Native (the API's tool calling), Prompt (tools described in the system prompt, `<tool_call>` blocks parsed from the reply) or Auto, which starts native and switches a model to Prompt the first time it reports no tool support
 - Follows macOS light and dark mode
@@ -208,7 +208,7 @@ Tool calling works best with models that support it natively, such as Qwen 3, Ll
 
 ## Using it
 
-The window follows your Mac: light or dark appearance, your accent colour, and a translucent sidebar. By default the sidebar lists New chat, Search, Model hub, Recipes, Activity, Memory, Connect apps, Dream Journal, then Projects, Pinned, Recents and Archived. The connection status and Settings sit at the bottom. Turn on **Settings › General › Show Lab and learning** to add the Model Lab fold. Every command is in the menu bar, and these are the ones worth learning:
+The window follows your Mac: light or dark appearance, your accent colour, and a translucent sidebar. By default the sidebar lists New chat, Search, Library, Dream Journal, then Projects, Pinned, Recents and Archived. Library is folded until you open it; inside it are Recipes, Models (the Model hub), Activity, Memory and Connect apps. The connection status and Settings sit at the bottom. Turn on **Settings › General › Show Lab and learning** to add the Model Lab fold. Every command is in the menu bar, and these are the ones worth learning:
 
 | Shortcut | Does |
 | --- | --- |

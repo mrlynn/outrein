@@ -61,6 +61,7 @@ async function pressQuestion() {
       <App />
     </FeaturesProvider>,
   );
+  await userEvent.click(await screen.findByRole("button", { name: "Library" }));
   await userEvent.click(await screen.findByText("Connect apps"));
   await userEvent.click(await screen.findByRole("button", { name: QUESTION }));
 }

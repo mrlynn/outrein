@@ -143,7 +143,7 @@ export function MemorySection({ fixture }: { fixture?: { settings: MemorySetting
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5, maxWidth: 640 }}>
       <Typography variant="body2" color="text.secondary">
         Every chat, Quick Ask included, reads this before your first message. It stays on this Mac and goes only to the
-        model you are chatting with. Open Memory in the sidebar to pin, scope, or search what is kept.
+        model you are chatting with. Open Library, then Memory, to pin, scope, or search what is kept.
       </Typography>
       <PersonalField
         single
