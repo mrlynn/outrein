@@ -65,6 +65,8 @@ pub enum Kind {
     Backup,
     /// Bringing chats in from a ChatGPT or Claude export.
     Import,
+    /// An assistant clearing the inbox (jobs.rs).
+    Assistant,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

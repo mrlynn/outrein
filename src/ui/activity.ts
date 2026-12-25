@@ -120,6 +120,7 @@ export function opens(job: Job): boolean {
     case "index":
     case "listenDownload":
     case "import":
+    case "assistant":
       return false;
     case "prove":
       return !job.terminal;

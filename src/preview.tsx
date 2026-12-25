@@ -9,7 +9,7 @@ import { modelTests } from "./ui/modelTests";
 import { AssistantButton, AssistantPerch } from "./components/Assistants";
 import { AssistantBird, AssistantInk } from "./art/AssistantBird";
 import { byLastUse, limitsLine, perch } from "./ui/assistants";
-import { ASSISTANTS, LETTER_CHAT, sheetFixture } from "./assistants-fixture";
+import { ASSISTANTS, LETTER_CHAT, sheetFixture, mailyFixture } from "./assistants-fixture";
 import { ReleaseTicker, tickerPicks } from "./discover/ReleaseTicker";
 import { ReleaseSourcesSection } from "./discover/ReleaseSourcesSection";
 import { QuickCheck } from "./discover/QuickCheck";
@@ -3391,14 +3391,16 @@ if (new URLSearchParams(window.location.search).get("testing") === "1") {
   });
 }
 
+const MAILY_SHEET = mailyFixture();
+
 function HomeScreen() {
   const { lab } = useFeatures();
   const [who, setWho] = useState<string | null>(null);
   const assistant = ASSISTANTS.find((p) => p.id === who) ?? null;
   const [draft, setDraft] = useState("");
   const params = new URLSearchParams(window.location.search);
-  const [sheet, setSheet] = useState<{ start: string | null; tab?: "library" } | null>(
-    params.has("sheet") ? { start: params.get("sheet"), tab: params.get("tab") === "library" ? "library" : undefined } : null,
+  const [sheet, setSheet] = useState<{ start: string | null; tab?: "library" | "schedule" | "about" } | null>(
+    params.has("sheet") ? { start: params.get("sheet"), tab: (params.get("tab") as "library" | "schedule" | null) ?? undefined } : null,
   );
   const which = new URLSearchParams(window.location.search).get("greet");
   const g = which && GREET_CASES[which] ? pickGreeting(GREET_CASES[which]) : null;
@@ -3407,7 +3409,7 @@ function HomeScreen() {
   return (
     <>
     <MoreModelsProvider server={cloud ? CLOUD_SERVER : null} onAdded={async () => {}}>
-    <AssistantSheet open={!!sheet} start={sheet?.start} startTab={sheet?.tab} models={cloud ? [...SHEET_MODELS, ...CLOUD_ENTRIES] : SHEET_MODELS} onFindModel={() => {}} currentModel="ollama::qwen3:8b" onClose={() => setSheet(null)} fixture={sheetFixture(sheet?.start ?? null)} />
+    <AssistantSheet open={!!sheet} start={sheet?.start} startTab={sheet?.tab} models={cloud ? [...SHEET_MODELS, ...CLOUD_ENTRIES] : SHEET_MODELS} onFindModel={() => {}} currentModel="ollama::qwen3:8b" onClose={() => setSheet(null)} fixture={sheet?.start === "maily" ? MAILY_SHEET : sheetFixture(sheet?.start ?? null)} />
     </MoreModelsProvider>
     <HomeView
       desk={{

@@ -354,6 +354,19 @@ static BY_ITSELF: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+/// Words for a set time, which the assistant's Schedule tab can give it.
+static AT_TIMES: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\b(?:(?:every|each)\s+(?:single\s+)?(?:morning|evening|night|day|hour|week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:at|by)\s+\d{1,2}(?::\d\d)?\s*(?:am|pm))\b",
+    )
+    .unwrap()
+});
+
+/// A limit the model names that a schedule lifts: "start by itself at 7".
+static NEEDS_A_START: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:starts?|runs?|works?)\b.*\b(?:by itself|on its own|automatically|every|each|at)\b|\bschedul|\bset times?\b").unwrap()
+});
+
 /// "Writes a monthly report file": a job that can't be done without changing files.
 static WRITES_FILES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -444,6 +457,10 @@ fn read(reply: &str, request: &str, here: &Here) -> Option<Read> {
         return Some(Read::Other);
     }
     let mut cannot = missing(&v, request);
+    let at_times = AT_TIMES.is_match(request);
+    if at_times {
+        cannot.retain(|c| !NEEDS_A_START.is_match(c));
+    }
     // Refusing takes two answers that agree. Asked for a verdict of its own, a
     // small model said no to planning dinners.
     if points(&v, "can").is_empty() && !cannot.is_empty() {
@@ -451,7 +468,7 @@ fn read(reply: &str, request: &str, here: &Here) -> Option<Read> {
     }
     let job = v["job"].as_str().map(str::trim).filter(|j| !j.is_empty())?;
     // A small model can miss that nothing here starts by itself.
-    if cannot.is_empty() && BY_ITSELF.is_match(request) {
+    if cannot.is_empty() && !at_times && BY_ITSELF.is_match(request) {
         cannot.push("start by itself or send you alerts. It works when you write to it".into());
     }
 
@@ -472,6 +489,12 @@ fn read(reply: &str, request: &str, here: &Here) -> Option<Read> {
         }
     }
     let mut first = Vec::new();
+    if at_times {
+        first.push(
+            "Open **Edit › Schedule** and give it its days and times. Until then it works when you write to it."
+                .into(),
+        );
+    }
     let mut apps = Vec::new();
     for app in words(&v, "apps").into_iter().filter_map(|a| here.app(a)) {
         if apps.contains(&app.name) {
@@ -865,8 +888,16 @@ mod tests {
 
     #[test]
     fn a_schedule_the_model_missed_is_still_told() {
-        let d = drafted(json!({}), "send me a dinner plan every Sunday");
+        let d = drafted(json!({}), "plan dinners, and alert me about sales");
         assert!(d.told().contains("- Start by itself"));
+        // Set times are what the Schedule tab is for.
+        let said =
+            json!({"cannot": [{"asked": "every sunday", "what": "start by itself every Sunday"}]});
+        for draft in [json!({}), said] {
+            let d = drafted(draft, "make a dinner plan every Sunday");
+            assert!(d.cannot.is_empty());
+            assert!(d.told().contains("Edit › Schedule"));
+        }
         let said = json!({"cannot": [
             {"asked": "every sunday", "what": "email you on Sundays"},
             {"asked": "book a table", "what": "book tables"},

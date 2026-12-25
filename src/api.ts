@@ -625,7 +625,7 @@ export interface Job {
     | "chat" | "recipe" | "goal" | "ratchet" | "sleep" | "call"
     | "download" | "imageDownload" | "listenDownload"
     | "kits" | "probes" | "lab" | "bakeoff" | "recall" | "prove" | "fitness"
-    | "index" | "measure" | "project" | "quickAsk" | "replay" | "backup" | "import";
+    | "index" | "measure" | "project" | "quickAsk" | "replay" | "backup" | "import" | "assistant";
   title: string;
   /** What it is on at the moment. */
   detail: string;
@@ -779,6 +779,48 @@ export interface ToolCall {
 }
 
 export type Permission = "allow" | "ask" | "deny";
+
+export type AssistantJobKind = "task" | "inbox";
+
+/** Work an assistant does by itself (jobs.rs). */
+export interface AssistantJob {
+  id: string;
+  profileId: string;
+  kind: AssistantJobKind;
+  /** What to do, or for the inbox, what counts as clutter. */
+  task: string;
+  /** Sunday is 0. */
+  days: number[];
+  /** "07:00", as many as wanted. */
+  times: string[];
+  model: string | null;
+  on: boolean;
+}
+
+export interface AssistantRun {
+  id: string;
+  jobId: string;
+  profileId: string;
+  /** The assistant's name. */
+  name: string;
+  kind: AssistantJobKind;
+  startedAt: string;
+  endedAt: string | null;
+  /** Paused means Gmail has to be signed in to first. */
+  state: "running" | "done" | "stopped" | "failed" | "paused";
+  summary: string;
+  chatId: string | null;
+  /** Looked and moved nothing. */
+  trial: boolean;
+  looked: number;
+  mail: { threadId: string; sender: string; subject: string; why: string; state: "cleared" | "would" | "back" }[];
+}
+
+export interface AssistantPlan {
+  jobs: AssistantJob[];
+  runs: AssistantRun[];
+  gmail: "off" | "signedOut" | "ready" | "down";
+}
 
 export interface ToolSetting {
   name: string;
@@ -3713,6 +3755,14 @@ export const api = {
   saveProfile: (profile: Profile) => invoke<Profile>("save_profile", { profile }),
   /** Deletes an assistant and its library. Its chats stay. */
   deleteProfile: (id: string) => invoke<void>("delete_profile", { id }),
+  assistantPlan: (profileId: string) => invoke<AssistantPlan>("assistant_plan", { profileId }),
+  saveAssistantJob: (job: AssistantJob) => invoke<AssistantJob>("save_assistant_job", { job }),
+  deleteAssistantJob: (id: string) => invoke<void>("delete_assistant_job", { id }),
+  /** Answers when the run is over. A trial moves nothing. */
+  runAssistantJob: (id: string, trial: boolean) => invoke<AssistantRun>("run_assistant_job", { id, trial }),
+  stopAssistantRun: () => invoke<void>("stop_assistant_run"),
+  /** Puts back all a run cleared, or one email of it. */
+  undoAssistantRun: (id: string, threadId: string | null) => invoke<AssistantRun>("undo_assistant_run", { id, threadId }),
   assistantLibrary: (id: string, model: string | null) => invoke<AssistantShelf>("assistant_library", { id, model }),
   /** `data` is base64 or a data URL. */
   addAssistantFile: (id: string, name: string, data: string) =>

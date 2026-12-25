@@ -8,7 +8,7 @@
 
 1. **The words are noticed** (`asks` in `src-tauri/src/maker.rs`). A sentence has to ask for a new assistant: "make me an assistant that…", "I need a patient maths assistant for…". "How do I create an assistant?", "make my assistant shorter" and "build an assistant app" are answered as usual.
 2. **The model in use drafts it**, in one structured reply: whether the person really wants an assistant, what it could and couldn't do here, and its name, job, voice, greeting and permissions. It is told what is set up on this Mac today: web search, connected apps, and whether it can see pictures. The last few messages come along, so "an assistant that does this" works.
-3. **The draft is checked.** Unknown permissions, voices and apps are dropped, a name in use is replaced, and a schedule the model overlooked is still pointed out. Each thing it says it can't do has to quote the request, because small models like to list limits nobody asked about.
+3. **The draft is checked.** Unknown permissions, voices and apps are dropped, a name in use is replaced, and for a job at set times the answer points to the [Schedule tab](assistant-schedules.md). Each thing it says it can't do has to quote the request, because small models like to list limits nobody asked about.
 4. **It is saved, and the answer says what it can and can't do**, with **Talk to** and **Edit** under it. If nothing useful is possible, nothing is made and the answer says why.
 
 If the message turns out to be about something else, it is answered as usual.

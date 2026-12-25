@@ -110,7 +110,7 @@ You can change or delete any of them. Assistants you've already made stay, keep 
 
 - **A recipe** is a job with steps and an end. **An assistant** is someone you go back to.
 - **Listen** ([the plan](https://github.com/mrlynn/outrein/pull/51)) makes a meeting a chat, so the same name button works there: ask Wren to tidy the notes, for example. Pip does the listening. On Home, "Listen to a call" sits below the composer and the birds stand above it. Picking an assistant swaps that row for the line about limits; ⌘K and the menu bar still offer Listen.
-- **Bots** (`docs/bots-design.md`) can later be an assistant with a schedule, so we don't need a second kind of helper.
+- **Bots** (`docs/bots-design.md`) can later be an assistant with a schedule, so we don't need a second kind of helper. Schedules are built: see `docs/assistant-schedules.md`.
 
 ## How it fits the code
 

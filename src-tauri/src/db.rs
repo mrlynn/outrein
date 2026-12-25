@@ -938,6 +938,49 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     CREATE INDEX idx_activity_log_ended ON activity_log(ended_at DESC);
     CREATE INDEX idx_activity_log_open ON activity_log(state, cleared);
     "#,
+    // v53: work assistants do on a schedule (jobs.rs), each run of it, and the
+    // email a run looked at, so it isn't judged twice and can be put back.
+    r#"
+    CREATE TABLE assistant_jobs (
+        id          TEXT PRIMARY KEY,
+        profile_id  TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        kind        TEXT NOT NULL,
+        task        TEXT NOT NULL,
+        days        TEXT NOT NULL,
+        times       TEXT NOT NULL,
+        model       TEXT,
+        enabled     INTEGER NOT NULL DEFAULT 1,
+        handled_at  TEXT NOT NULL,
+        created_at  TEXT NOT NULL
+    );
+    CREATE TABLE assistant_runs (
+        id          TEXT PRIMARY KEY,
+        job_id      TEXT NOT NULL REFERENCES assistant_jobs(id) ON DELETE CASCADE,
+        started_at  TEXT NOT NULL,
+        ended_at    TEXT,
+        state       TEXT NOT NULL,
+        summary     TEXT NOT NULL DEFAULT '',
+        chat_id     TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+        trial       INTEGER NOT NULL DEFAULT 0,
+        looked      INTEGER NOT NULL DEFAULT 0,
+        label_id    TEXT
+    );
+    CREATE INDEX idx_assistant_runs_job ON assistant_runs(job_id, started_at DESC);
+    CREATE TABLE assistant_run_mail (
+        run_id      TEXT NOT NULL REFERENCES assistant_runs(id) ON DELETE CASCADE,
+        job_id      TEXT NOT NULL,
+        thread_id   TEXT NOT NULL,
+        mark        TEXT NOT NULL,
+        sender      TEXT NOT NULL,
+        address     TEXT NOT NULL,
+        subject     TEXT NOT NULL,
+        why         TEXT NOT NULL DEFAULT '',
+        state       TEXT NOT NULL
+    );
+    CREATE INDEX idx_assistant_run_mail_run ON assistant_run_mail(run_id);
+    CREATE INDEX idx_assistant_run_mail_seen ON assistant_run_mail(job_id, thread_id);
+    CREATE INDEX idx_assistant_run_mail_back ON assistant_run_mail(address, state);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

@@ -104,7 +104,7 @@ import WaveIcon from "@mui/icons-material/GraphicEqRounded";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import ConnectIcon from "@mui/icons-material/CableOutlined";
 import BookIcon from "@mui/icons-material/AutoStoriesOutlined";
-import type { ActivityNeed, ActivityRecord, Job, NightSummary, RatchetOverview, SleepSettings, StartSleep } from "./api";
+import type { ActivityNeed, ActivityRecord, AssistantRun, Job, NightSummary, RatchetOverview, SleepSettings, StartSleep } from "./api";
 import { FirstRun, ONBOARDED_KEY } from "./firstrun/FirstRun";
 import { FirstChat } from "./firstrun/FirstChat";
 import { SetUpLater } from "./firstrun/SetUpLater";
@@ -664,6 +664,19 @@ export default function App() {
       }),
     [loadConversations],
   );
+  // An assistant's scheduled run says when it did something or needs you.
+  useEffect(() => {
+    if (!isTauri()) return;
+    const unlisten = listen<AssistantRun>("assistant-run", ({ payload: run }) => {
+      if (run.kind === "task") void loadConversations();
+      const news = run.state === "failed" || run.state === "paused" || (run.state === "done" && (run.kind === "task" || run.mail.some((m) => m.state === "cleared")));
+      if (!news || run.trial || document.hasFocus() || !notifyEnabled()) return;
+      void notify(run.name, run.summary, { chatId: run.chatId, kind: "assistant" });
+    });
+    return () => {
+      unlisten.then((f) => f()).catch(() => {});
+    };
+  }, [loadConversations]);
   // The menu bar icon lists chats whose agent is working.
   useEffect(() => {
     let sent = "";
@@ -721,7 +734,7 @@ export default function App() {
       if (document.hasFocus()) return;
       if (!notifyEnabled()) return;
       for (const item of e.payload) {
-        if (item.kind === "chat" || item.kind === "goal" || item.kind === "recipe") continue;
+        if (item.kind === "chat" || item.kind === "goal" || item.kind === "recipe" || item.kind === "assistant") continue;
         const body = item.outcome === "failed" || item.outcome === "interrupted" ? item.reason || item.summary : item.summary;
         void notify(item.title, body, { activityId: item.id, chatId: item.chatId, kind: item.kind });
       }
@@ -1430,6 +1443,7 @@ export default function App() {
         openLab();
         return;
       case "import":
+      case "assistant":
         go("activity");
         return;
       case "backup":
@@ -4390,6 +4404,8 @@ export default function App() {
         models={models}
         currentModel={model}
         onFindModel={() => go("explore")}
+        onConnect={openConnect}
+        onOpenChat={(id) => void loadConversations().then(() => setOpenRequest(id))}
         onClose={(changed, made) => {
           setProfilesOpen(null);
           // One you just made on Home steps up, ready to talk to.

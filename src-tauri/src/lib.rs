@@ -58,6 +58,7 @@ mod imageops;
 mod imagereview;
 mod import;
 mod index;
+mod jobs;
 mod kitrun;
 mod kits;
 mod kittest;
@@ -230,6 +231,7 @@ impl AppState {
         // there would mark the app's live jobs as stopped by a quit.
         if !activity::is_terminal() {
             let data = dir.clone();
+            let _ = jobs::recover(&conn);
             let _ = activity_log::recover(&conn, |id| activity::terminal_held(&data, id));
         }
         let _ = std::fs::create_dir_all(dir.join("probes"));
@@ -714,6 +716,57 @@ fn delete_profile(app: tauri::AppHandle, state: State<'_, AppState>, id: String)
     shelf::forget(&state.data_dir, &id)?;
     quickask::rebuild_tray(&app);
     Ok(())
+}
+
+/// What an assistant does by itself, and what came of it.
+#[tauri::command]
+fn assistant_plan(state: State<'_, AppState>, profile_id: String) -> AppResult<jobs::Plan> {
+    jobs::plan(&state, &profile_id)
+}
+
+#[tauri::command]
+fn save_assistant_job(state: State<'_, AppState>, job: jobs::Job) -> AppResult<jobs::Job> {
+    jobs::save(&state.db.lock().unwrap(), job)
+}
+
+#[tauri::command]
+fn delete_assistant_job(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    jobs::delete(&state.db.lock().unwrap(), &id)
+}
+
+/// Tells the window when a run starts and ends.
+fn tell_run(app: &tauri::AppHandle) -> impl Fn(&jobs::Run) + Send + Sync + use<> {
+    let app = app.clone();
+    move |run| {
+        let _ = app.emit("assistant-run", run);
+    }
+}
+
+/// Runs a job now and answers when it is over. `trial` moves nothing.
+#[tauri::command]
+async fn run_assistant_job(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    trial: bool,
+) -> AppResult<jobs::Run> {
+    let tell = tell_run(&app);
+    Box::pin(jobs::run(&state, &id, trial, true, &tell)).await
+}
+
+#[tauri::command]
+fn stop_assistant_run() {
+    jobs::stop();
+}
+
+/// Puts back what a run cleared, or one email of it.
+#[tauri::command]
+async fn undo_assistant_run(
+    state: State<'_, AppState>,
+    id: String,
+    thread_id: Option<String>,
+) -> AppResult<jobs::Run> {
+    jobs::undo(&state, &id, thread_id.as_deref()).await
 }
 
 /// After work that may have made an assistant: the menu bar and both windows
@@ -7625,6 +7678,18 @@ pub fn run() {
                     plugins::check_all(&state.http, &state.data_dir, false).await;
                 }
             });
+            // Assistants with a schedule, checked once a minute too.
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+                // A run can outlast a minute. The ones missed meanwhile don't pile up.
+                tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                let tell = tell_run(&handle);
+                loop {
+                    tick.tick().await;
+                    Box::pin(jobs::tick(&handle.state::<AppState>(), &tell)).await;
+                }
+            });
             // Sleep on a schedule or after idle time: checked once a minute.
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -7760,6 +7825,12 @@ pub fn run() {
             list_profiles,
             save_profile,
             delete_profile,
+            assistant_plan,
+            save_assistant_job,
+            delete_assistant_job,
+            run_assistant_job,
+            stop_assistant_run,
+            undo_assistant_run,
             assistant_library,
             add_assistant_file,
             set_assistant_file,

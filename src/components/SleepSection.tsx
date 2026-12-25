@@ -8,7 +8,7 @@ interface Props {
   fixture?: { settings: SleepSettings; models: ModelEntry[]; projects: Project[]; embedModels?: string[] };
 }
 
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+export const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const IDLE = [15, 30, 60, 120, 240];
 const LENGTHS = [
   { minutes: 30, label: "30 minutes" },

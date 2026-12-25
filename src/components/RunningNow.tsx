@@ -43,6 +43,7 @@ const ICONS: Record<Job["kind"], SvgIconComponent> = {
   replay: ReplayIcon,
   backup: BackupIcon,
   import: BackupIcon,
+  assistant: ChatIcon,
 };
 
 const NOTE = { fontSize: 13, lineHeight: 1.45, color: "var(--oh-label-2)" } as const;
