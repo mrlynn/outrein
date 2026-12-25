@@ -1,6 +1,6 @@
 # Connect apps
 
-**Connect apps** in the sidebar (or ⌘K, *Connect Apps*) lets Pip work with apps you already use: Calendar and Reminders on this Mac, and Notion, Linear, Todoist and GitHub on the web.
+**Connect apps** in the sidebar (or ⌘K, *Connect Apps*) lets Pip work with apps you already use: Calendar and Reminders on this Mac, and Notion, Linear, Todoist, GitHub, Gmail and Google Drive on the web.
 
 ## Calendar and Reminders
 
@@ -41,6 +41,27 @@ Pip can read code, commits, issues, pull requests, reviews and check logs. When 
 
 A code is used because the usual sign-in needs a secret, and a secret inside an app that anyone can download isn't one. **Disconnect** deletes the key from this Mac. To remove Outrein at GitHub as well, open Settings › Applications there.
 
+## Gmail and Google Drive
+
+They are two cards, and you connect each by itself. Press **Connect** and choose your Google account in the browser. Google shows what Outrein asks for. Leave every box ticked, or the sign-in stops there and says so.
+
+Then ask in any chat: "What unread email in Gmail needs an answer?", "Draft a reply to Ann", "Find the roof quote in Google Drive".
+
+| | Pip can read | Pip can change, when you say yes |
+| --- | --- | --- |
+| Gmail | Threads, emails, labels | Write a draft, send, reply, forward, add or remove labels, archive, move to the trash |
+| Google Drive | Docs, sheets, slides, PDFs and other files with text, and their comments | Make a new Google Doc |
+
+Pip can't delete email for good, attach files, share a file, or change a file it didn't make: Outrein doesn't ask Google for those permissions, or doesn't offer the tool.
+
+The card for a change looks up what it is about, so a reply says which email it answers and which address it goes to. Google may then ask once more by itself, and that question comes as a second card. Google also offers to remember a yes there. Outrein doesn't use that.
+
+Google describes its 48 tools at length, about 28,000 tokens, more than many local models can hold. Outrein offers 15 of them in its own short words, about 1,800 tokens. Long emails are cut, and a thread starts with its newest email.
+
+Google wants a client secret from every app, and wants it kept out of public code. A copy you build yourself has no Gmail and Google Drive cards until you put one in `src-tauri/google.key` (git ignores it) or in `OUTREIN_GOOGLE_SECRET`. The release workflow reads the repository secret of that name. The secret ends up inside the app, so it guards nothing: your sign-in is protected by PKCE and the key in your Keychain.
+
+**Disconnect** deletes the key from this Mac. To remove Outrein at Google as well, open [your Google connections](https://myaccount.google.com/connections). Removing it there ends both Gmail and Google Drive.
+
 The questions under **Try asking** on a connected app's card start a new chat and are asked right away. They only read.
 
 ## The rules
@@ -62,6 +83,6 @@ Calendar and Reminders are small by themselves. Each app adds three tools with s
 
 ## In the code
 
-`src-tauri/src/connect/`: `mod.rs` (tools, rules, the card), `when.rs` (dates), `macos.rs` (EventKit), `web.rs` (web apps and their sign-in), `device.rs` (signing in with a code), `fake.rs` (tests). `loopback.rs` waits for the browser to come back, `toolpick.rs` chooses the tools. The page is `src/components/ConnectView.tsx`. The usage texts are in `Info.plist` and the entitlement in `Entitlements.plist`; without them a signed build can't ask.
+`src-tauri/src/connect/`: `mod.rs` (tools, rules, the card), `when.rs` (dates), `macos.rs` (EventKit), `web.rs` (web apps and their sign-in), `device.rs` (signing in with a code), `google.rs` (Gmail and Google Drive), `fake.rs` (tests). `loopback.rs` waits for the browser to come back, `toolpick.rs` chooses the tools. The page is `src/components/ConnectView.tsx`. The usage texts are in `Info.plist` and the entitlement in `Entitlements.plist`; without them a signed build can't ask.
 
 For a development build, macOS gives the permission to the app that started it, such as Terminal, so the question names that app.

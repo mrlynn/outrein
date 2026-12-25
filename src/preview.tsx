@@ -1170,6 +1170,8 @@ const CONNECT_OFF: ConnectedApps = {
     { app: "linear", name: "Linear", on: false, ready: false, signedOut: false },
     { app: "todoist", name: "Todoist", on: false, ready: false, signedOut: false },
     GITHUB,
+    { app: "gmail", name: "Gmail", on: false, ready: false, signedOut: false },
+    { app: "drive", name: "Google Drive", on: false, ready: false, signedOut: false },
   ],
 };
 const CONNECT_ON: ConnectedApps = {
@@ -1192,6 +1194,8 @@ const CONNECT_ON: ConnectedApps = {
     { app: "linear", name: "Linear", on: true, ready: false, signedOut: true, problem: "Linear needs you to sign in again." },
     { app: "todoist", name: "Todoist", on: false, ready: false, signedOut: false },
     { ...GITHUB, on: true, ready: true },
+    { app: "gmail", name: "Gmail", on: true, ready: true, signedOut: false },
+    { app: "drive", name: "Google Drive", on: false, ready: false, signedOut: false },
   ],
 };
 const CONNECT_ASK: ConnectAsk = {
@@ -1213,6 +1217,28 @@ const WEB_ASK: ConnectAsk = {
     { label: "Content", value: "Beds 1 and 2: peas and broad beans, sown in March.\nBed 3: potatoes, once the frost is past.\nBed 4 rests this year." },
   ],
 };
+const MAIL_ASK: ConnectAsk = {
+  app: "gmail",
+  action: "make a change in Gmail",
+  details: [
+    { label: "Action", value: "Reply to email" },
+    { label: "Email", value: "Seed order for spring" },
+    { label: "From", value: "Ada Moss <ada@example.com>" },
+    { label: "Body", value: "Hi Ada,\n\nYes, please add two trays of broad beans to the order. I can pick everything up on Saturday." },
+    { label: "To", value: "ada@example.com" },
+  ],
+  caution: "This is sent as soon as you allow it.",
+};
+const MAIL_CHAT: Message[] = [
+  { ...IMAGE_CHAT[0], id: "mu1", images: null, content: "Tell Ada yes to the beans, two trays. I'll pick up on Saturday." },
+  {
+    ...IMAGE_CHAT[1],
+    id: "ma1",
+    model: "ollama::qwen4:latest",
+    content: "Here is the reply. It goes out when you allow it.",
+    toolCalls: [{ id: "mc1", name: "Gmail__reply", arguments: { messageId: "m1" } }],
+  },
+];
 const WEB_CHAT: Message[] = [
   { ...IMAGE_CHAT[0], id: "wu1", images: null, content: "Turn this into a Notion page in Garden club." },
   {
@@ -2210,6 +2236,7 @@ type Screen =
   | "connect-code"
   | "connect-ask"
   | "connect-web-ask"
+  | "connect-mail-ask"
   | "memory-scope"
   | "context-chip"
   | "context-inspector"
@@ -2508,6 +2535,7 @@ function screenFromHash(): Screen {
     case "connect-code":
     case "connect-ask":
     case "connect-web-ask":
+    case "connect-mail-ask":
     case "memory-scope":
     case "context-chip":
     case "context-inspector":
@@ -2779,6 +2807,7 @@ function sectionFor(screen: Screen): Section {
     case "connect-code":
     case "connect-ask":
     case "connect-web-ask":
+    case "connect-mail-ask":
     case "memory-scope":
     case "context-chip":
     case "context-inspector":
@@ -4291,9 +4320,9 @@ function PreviewScreens() {
             onOpenPlugins={() => setScreen("plugins")}
           />
         )}
-        {(screen === "connect-ask" || screen === "connect-web-ask") && (
+        {(screen === "connect-ask" || screen === "connect-web-ask" || screen === "connect-mail-ask") && (
           <ScreenFrame
-            title={screen === "connect-ask" ? "Move the stand-up" : "Spring planting"}
+            title={screen === "connect-ask" ? "Move the stand-up" : screen === "connect-mail-ask" ? "Seed order" : "Spring planting"}
             active
             column
             footer={
@@ -4309,11 +4338,11 @@ function PreviewScreens() {
             }
           >
             <MessageList
-              messages={screen === "connect-ask" ? CONNECT_CHAT : WEB_CHAT}
+              messages={screen === "connect-ask" ? CONNECT_CHAT : screen === "connect-mail-ask" ? MAIL_CHAT : WEB_CHAT}
               streamingText=""
               streamingModel="ollama::qwen4:latest"
-              awaiting={new Set(["kc2", "wc2"])}
-              approvalHints={{ kc2: { connect: CONNECT_ASK }, wc2: { connect: WEB_ASK } }}
+              awaiting={new Set(["kc2", "wc2", "mc1"])}
+              approvalHints={{ kc2: { connect: CONNECT_ASK }, wc2: { connect: WEB_ASK }, mc1: { connect: MAIL_ASK } }}
               notices={[]}
               onDecide={() => {}}
             />

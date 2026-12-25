@@ -17,6 +17,7 @@
 pub mod device;
 #[cfg(test)]
 pub mod fake;
+pub mod google;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod web;

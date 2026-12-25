@@ -49,6 +49,14 @@ const WEB: Record<WebAppId, { line: string; tries: string[] }> = {
     line: "See your issues, pull requests and checks, file issues, and write reviews.",
     tries: ["Which pull requests are waiting for me on GitHub?", "What are my open issues on GitHub?"],
   },
+  gmail: {
+    line: "Find and sum up email, write drafts and replies, and tidy your inbox.",
+    tries: ["What unread email in Gmail needs an answer?", "What did I get in Gmail today?"],
+  },
+  drive: {
+    line: "Find and read your docs, sheets, slides and PDFs, and make new docs.",
+    tries: ["Which files in Google Drive changed this week?", "What was shared with me in Google Drive lately?"],
+  },
   todoist: {
     line: "See your tasks, add new ones, and tick them off.",
     tries: ["What's due today in Todoist?", "What's overdue in Todoist?"],
@@ -248,7 +256,7 @@ function WebCard({
   const mark = (
     <Box aria-hidden sx={SQUARE}>
       <Typography component="span" className="oh-display" sx={{ fontSize: 24, lineHeight: 1 }}>
-        {view.name[0]}
+        {view.name.split(" ").pop()![0]}
       </Typography>
     </Box>
   );
