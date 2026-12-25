@@ -141,6 +141,9 @@ pub struct StepResponse {
     pub eval_duration: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_reason: Option<String>,
+    /// Dollars, when a cloud provider charged for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<f64>,
     pub content: String,
     /// Compact token probabilities, when this step asked for them or the server sent them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1254,6 +1257,7 @@ fn response_from(answer: &str, stats: &TurnStats) -> StepResponse {
         eval_count: stats.eval_count,
         eval_duration: stats.eval_duration,
         done_reason: stats.done_reason.clone(),
+        cost: stats.cost,
         content: answer.to_string(),
         tokens: Some(crate::tokens::build_lens(
             &stats.wire_logprobs,
@@ -1396,6 +1400,7 @@ mod tests {
                 eval_count: Some(reply),
                 eval_duration: None,
                 done_reason: None,
+                cost: None,
                 content: String::new(),
                 tokens: None,
             }),

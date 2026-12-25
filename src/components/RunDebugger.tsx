@@ -20,6 +20,7 @@ import { RunLand } from "./RunLand";
 import { FailureAtlas } from "./FailureAtlas";
 import { TokenToggle, TokenView } from "./TokenView";
 import { MarkdownText } from "./MessageBubble";
+import { dollars } from "../ui/dollars";
 import { fillPercent, promptWasTruncated } from "../ui/contextFill";
 
 const SPEEDS = [0.5, 1, 2, 4] as const;
@@ -666,7 +667,7 @@ function ReplyView({
 }: {
   content: string;
   reason?: string | null;
-  stats: { promptEvalDuration?: number | null; evalDuration?: number | null; loadDuration?: number | null; evalCount?: number | null };
+  stats: { promptEvalDuration?: number | null; evalDuration?: number | null; loadDuration?: number | null; evalCount?: number | null; cost?: number | null };
   tokens?: TokenLens | null;
 }) {
   const [showTokens, setShowTokens] = useState(false);
@@ -697,6 +698,7 @@ function ReplyView({
             : reason
               ? `The server finished with ${reason}.`
               : "No finish reason was recorded."}
+        {stats.cost ? ` It cost ${dollars(stats.cost)}.` : ""}
         {showTimes && times.length > 0 ? ` ${times.join(" · ")}.` : ""}
       </Typography>
     </Box>

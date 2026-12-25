@@ -51,6 +51,9 @@ pub struct BackendConfig {
     /// this Mac: Auto may pick it, and work nobody is watching may use it.
     #[serde(default)]
     pub auto: bool,
+    /// Set for a cloud provider the person connected (hosted.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hosted: Option<crate::hosted::Hosted>,
 }
 
 impl BackendConfig {
@@ -59,7 +62,13 @@ impl BackendConfig {
         place::of_server(self) == Place::ThisMac
     }
 
-    fn key(&self) -> Option<String> {
+    /// Whether Outrein may use this server without being asked each time.
+    /// Never a provider that charges for it.
+    fn may_use_by_itself(&self) -> bool {
+        self.is_on_this_mac() || (self.auto && self.hosted.is_none())
+    }
+
+    pub(crate) fn key(&self) -> Option<String> {
         let typed = self.api_key.clone().filter(|k| !k.trim().is_empty());
         typed.or_else(|| crate::secrets::get(self.key_ref.as_deref()?))
     }
@@ -78,7 +87,7 @@ pub enum Away {
 fn away(cfg: &BackendConfig, model: &ollama::ModelInfo) -> Option<Away> {
     if model.cloud || ollama::named_as_cloud(&model.name) {
         Some(Away::Cloud)
-    } else if cfg.auto || cfg.is_on_this_mac() {
+    } else if cfg.may_use_by_itself() {
         None
     } else {
         Some(Away::Server)
@@ -96,6 +105,7 @@ fn omlx_preset() -> BackendConfig {
         enabled: false,
         builtin: true,
         auto: false,
+        hosted: None,
     }
 }
 
@@ -110,6 +120,7 @@ fn engine_preset() -> BackendConfig {
         enabled: true,
         builtin: true,
         auto: false,
+        hosted: None,
     }
 }
 
@@ -126,6 +137,7 @@ fn defaults(ollama_url: Option<String>) -> Vec<BackendConfig> {
             enabled: true,
             builtin: true,
             auto: false,
+            hosted: None,
         },
         BackendConfig {
             id: "lmstudio".into(),
@@ -137,6 +149,7 @@ fn defaults(ollama_url: Option<String>) -> Vec<BackendConfig> {
             enabled: true,
             builtin: true,
             auto: false,
+            hosted: None,
         },
         BackendConfig {
             id: "mlx".into(),
@@ -148,6 +161,7 @@ fn defaults(ollama_url: Option<String>) -> Vec<BackendConfig> {
             enabled: true,
             builtin: true,
             auto: false,
+            hosted: None,
         },
         omlx_preset(),
     ]
@@ -245,7 +259,7 @@ impl Client {
     pub fn for_config(c: &BackendConfig) -> Self {
         match c.kind {
             Kind::Ollama => Client::Ollama(Ollama::new(&c.base_url)),
-            Kind::OpenAi => Client::OpenAi(OpenAiCompat::new(&c.base_url, c.key())),
+            Kind::OpenAi => Client::OpenAi(OpenAiCompat::new(&c.base_url, c.key()).hosted(c)),
             Kind::Omlx => Client::OpenAi(OpenAiCompat::omlx(&c.base_url, c.key())),
             Kind::Engine => Client::OpenAi(OpenAiCompat::engine()),
         }
@@ -548,6 +562,7 @@ mod tests {
             enabled: true,
             builtin: false,
             auto: false,
+            hosted: None,
         }])
         .await;
         assert!(list.models.is_empty());
@@ -710,6 +725,7 @@ mod tests {
             enabled: true,
             builtin: false,
             auto: false,
+            hosted: None,
         };
         let list = tokio::time::timeout(std::time::Duration::from_secs(15), list_all(vec![config]))
             .await

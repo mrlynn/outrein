@@ -22,6 +22,11 @@ pub struct OpenAiCompat {
     /// The built-in engine: the address and key come from `llamaengine`,
     /// which starts the router on first use.
     engine: bool,
+    /// Ask for hosts that keep nothing of what they are sent.
+    private: bool,
+    /// A cloud provider the person connected, and the Keychain account of its
+    /// key, which its spending is counted under.
+    hosted: Option<(crate::hosted::Hosted, String)>,
 }
 
 #[derive(Deserialize)]
@@ -200,6 +205,9 @@ struct Delta {
     /// The model's thinking, from servers that keep it apart (llama.cpp does).
     #[serde(default)]
     reasoning_content: Option<String>,
+    /// What OpenRouter and vLLM call it.
+    #[serde(default)]
+    reasoning: Option<String>,
     #[serde(default)]
     tool_calls: Option<Vec<DeltaToolCall>>,
 }
@@ -228,6 +236,22 @@ struct Usage {
     completion_tokens: Option<u64>,
     #[serde(default)]
     prompt_tokens: Option<u64>,
+    /// Dollars, from providers that charge.
+    #[serde(default)]
+    cost: Option<f64>,
+}
+
+/// Settles what a request cost, however it ended. One that broke off has no
+/// cost, and then the provider is asked before the next.
+struct Bill<'a> {
+    account: &'a str,
+    cost: Option<f64>,
+}
+
+impl Drop for Bill<'_> {
+    fn drop(&mut self) {
+        crate::hosted::add_cost(self.account, self.cost);
+    }
 }
 
 #[derive(Default)]
@@ -354,7 +378,16 @@ impl OpenAiCompat {
             http: reqwest::Client::new(),
             omlx: false,
             engine: false,
+            private: false,
+            hosted: None,
         }
+    }
+
+    /// Adds the rules for a cloud provider, when that is what `cfg` is.
+    pub(crate) fn hosted(mut self, cfg: &crate::backend::BackendConfig) -> Self {
+        self.private = cfg.hosted.is_some() || crate::hosted::known_address(&cfg.base_url);
+        self.hosted = cfg.hosted.clone().zip(cfg.key_ref.clone());
+        self
     }
 
     /// The built-in llama.cpp engine (see llamaengine.rs).
@@ -416,6 +449,18 @@ impl OpenAiCompat {
     /// Ordinary OpenAI servers need only /models. OMLX metadata is optional:
     /// /models (identity) -> /models/status (type + effective limits) -> chat catalog.
     pub async fn list_models(&self) -> AppResult<(Vec<ModelInfo>, Vec<String>)> {
+        // The person chose these when they connected it, so listing them doesn't
+        // go online.
+        if let Some((hosted, _)) = &self.hosted {
+            return Ok((
+                hosted
+                    .models
+                    .iter()
+                    .map(crate::hosted::Model::info)
+                    .collect(),
+                Vec::new(),
+            ));
+        }
         // The engine with nothing downloaded has nothing to list: don't start it.
         let local = if self.engine {
             let engine = crate::llamaengine::get()
@@ -558,6 +603,7 @@ impl OpenAiCompat {
         let mut use_logprobs = params.logprobs;
         let mut allow_retry = params.logprobs;
         let mut response_format = params.format.as_ref().and_then(response_format);
+        let mut send_think = true;
         let started = Instant::now();
         let wire_names = tool_wire_names(self.omlx, model, tools);
         let check_protocol = self.omlx
@@ -594,6 +640,24 @@ impl OpenAiCompat {
                     params.num_ctx,
                     input_tokens,
                 ));
+        // Tells a stop halfway from a reply whose cost is known.
+        let mut bill = None;
+        if let Some((hosted, account)) = &self.hosted {
+            let key = self.api_key.as_deref().ok_or_else(|| {
+                AppError::Other(
+                    "Outrein has no key for this provider on this Mac. Connect it again in Settings › Models.".into(),
+                )
+            })?;
+            tokio::select! {
+                biased;
+                _ = ollama::wait_cancelled(cancel) => return Err(ollama::cancelled()),
+                ok = crate::hosted::allow(&self.base_url, key, account, hosted) => ok?,
+            }
+            bill = Some(Bill {
+                account,
+                cost: None,
+            });
+        }
         let res = loop {
             let mut body = json!({
                 "model": model,
@@ -615,8 +679,15 @@ impl OpenAiCompat {
                 body["seed"] = json!(seed);
             }
             // llama.cpp and MLX read this; servers that ignore unknown fields leave thinking alone.
-            if let Some(think) = params.think {
-                body["chat_template_kwargs"] = json!({ "enable_thinking": think });
+            if let Some(think) = params.think.filter(|_| send_think) {
+                if self.private {
+                    body["reasoning"] = json!({ "enabled": think });
+                } else {
+                    body["chat_template_kwargs"] = json!({ "enable_thinking": think });
+                }
+            }
+            if self.private {
+                body["provider"] = crate::hosted::privacy();
             }
             if use_logprobs {
                 body["logprobs"] = json!(true);
@@ -660,7 +731,7 @@ impl OpenAiCompat {
                 }
                 // A server without structured output still answers; the
                 // caller reads JSON out of free text.
-                if response_format.is_some() && status.is_client_error() {
+                if response_format.is_some() && matches!(status.as_u16(), 400 | 404 | 422) {
                     response_format = None;
                     continue;
                 }
@@ -670,6 +741,20 @@ impl OpenAiCompat {
                 {
                     let name = body["model"].as_str().unwrap_or_default();
                     return Err(AppError::Other(engine.explain_failed_load(name)));
+                }
+                // Some models always think, and refuse to be told not to.
+                if self.private
+                    && status.as_u16() == 400
+                    && body.get("reasoning").is_some()
+                    && text.to_lowercase().contains("reasoning")
+                {
+                    send_think = false;
+                    continue;
+                }
+                if let Some((hosted, _)) = &self.hosted
+                    && let Some(e) = crate::hosted::explain(hosted.name(), status.as_u16(), &text)
+                {
+                    return Err(e);
                 }
                 if let Some(e) = unreadable_reply(&text) {
                     return Err(e);
@@ -683,6 +768,7 @@ impl OpenAiCompat {
         let mut response_text = String::new();
         let mut completion_tokens = None;
         let mut prompt_tokens = None;
+        let mut cost = None;
         let mut timings: Option<Timings> = None;
         let mut first_word = None;
         let mut done_reason = None;
@@ -723,9 +809,14 @@ impl OpenAiCompat {
                 if let Some(u) = chunk.usage {
                     completion_tokens = u.completion_tokens.or(completion_tokens);
                     prompt_tokens = u.prompt_tokens.or(prompt_tokens);
+                    cost = u.cost.or(cost);
                 }
                 for choice in chunk.choices {
-                    if let Some(thinking) = choice.delta.reasoning_content.filter(|t| !t.is_empty())
+                    if let Some(thinking) = choice
+                        .delta
+                        .reasoning_content
+                        .or(choice.delta.reasoning)
+                        .filter(|t| !t.is_empty())
                     {
                         on_chunk(ChatChunk {
                             message: Some(ChatMessage {
@@ -837,6 +928,9 @@ impl OpenAiCompat {
             tool_calls.clear();
             done_reason = Some("tool_protocol_error".into());
         }
+        if let Some(bill) = &mut bill {
+            bill.cost = cost;
+        }
         let elapsed = started.elapsed();
         let prompt_eval_duration = nanos(timings.and_then(|t| t.prompt_ms));
         let wrote = nanos(timings.and_then(|t| t.predicted_ms)).filter(|ns| *ns > 0);
@@ -854,6 +948,7 @@ impl OpenAiCompat {
             load_duration: load_time(first_word, prompt_eval_duration),
             prompt_eval_count: prompt_tokens,
             done_reason,
+            cost,
             ..Default::default()
         })?;
         if let Some(reason) = protocol_problem {
@@ -1490,6 +1585,7 @@ mod tests {
             enabled: true,
             builtin: true,
             auto: false,
+            hosted: None,
         }])
         .await;
         task.await.unwrap();

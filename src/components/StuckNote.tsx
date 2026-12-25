@@ -2,7 +2,9 @@ import { useState } from "react";
 import { Box, Button, Menu, MenuItem, Typography } from "@mui/material";
 import { formatBytes, type Handoff, type ModelEntry, type Stuck } from "../api";
 import { cssVar, space, typeScale } from "../design/tokens";
+import { CloudTerms } from "./CloudTerms";
 import { Card } from "./design";
+import { bigger } from "./HandoffNote";
 
 export interface StuckActions {
   /** Starts a hint in the composer. Nothing is sent until the person sends it. */
@@ -22,14 +24,19 @@ export function StuckNote({
   actions,
   handoff,
   onHandoff,
+  onCloud,
 }: {
   stuck: Stuck;
   actions: StuckActions;
   /** The bigger model to suggest by name. It takes the place of the menu. */
   handoff?: Handoff | null;
   onHandoff?: () => void;
+  /** Sends this one job to the cloud model the handoff offers. */
+  onCloud?: () => void;
 }) {
   const suggested = handoff && onHandoff ? handoff : null;
+  const here = suggested && bigger(suggested);
+  const cloud = onCloud ? suggested?.cloud : null;
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   return (
     <Card sx={{ mb: `${space[4]}px` }}>
@@ -40,13 +47,19 @@ export function StuckNote({
         <Typography sx={{ fontSize: typeScale.small, color: cssVar.label2, mt: `${space[1]}px` }}>
           The work so far is still here. {suggested ? `${suggested.detail} ` : ""}How would you like to go on?
         </Typography>
+        {cloud && <CloudTerms offer={cloud} />}
         <Box sx={{ display: "flex", flexWrap: "wrap", gap: `${space[2]}px`, mt: `${space[3]}px` }}>
-          {suggested && (
+          {here && (
             <Button size="small" variant="contained" disableElevation onClick={onHandoff}>
-              Continue with {suggested.toName}
+              Continue with {here}
             </Button>
           )}
-          <Button size="small" variant={suggested ? "outlined" : "contained"} disableElevation onClick={actions.onHint}>
+          {cloud && (
+            <Button size="small" variant="outlined" onClick={onCloud}>
+              Send this one to {cloud.toName}
+            </Button>
+          )}
+          <Button size="small" variant={here ? "outlined" : "contained"} disableElevation onClick={actions.onHint}>
             Try again with a hint
           </Button>
           {!suggested && actions.stronger.length > 0 && (

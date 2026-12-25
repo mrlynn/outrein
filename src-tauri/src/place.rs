@@ -70,6 +70,7 @@ fn of_ip(ip: IpAddr) -> Place {
 
 pub fn of_server(cfg: &BackendConfig) -> Place {
     match cfg.kind {
+        _ if cfg.hosted.is_some() => Place::Cloud,
         Kind::Engine => Place::ThisMac,
         _ => of_address(&cfg.base_url),
     }
@@ -107,7 +108,8 @@ pub fn check(cfg: &BackendConfig, name: &str) -> AppResult<()> {
         return Ok(());
     }
     // The switch is about the server. Ollama's cloud is behind another one.
-    if cfg.auto && of_server(cfg) == Place::Cloud {
+    // A provider that charges for each reply has no switch.
+    if cfg.auto && cfg.hosted.is_none() && of_server(cfg) == Place::Cloud {
         return Ok(());
     }
     Err(AppError::Other(format!(
@@ -130,6 +132,7 @@ mod tests {
             enabled: true,
             builtin: false,
             auto: false,
+            hosted: None,
         }
     }
 

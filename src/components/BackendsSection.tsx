@@ -88,7 +88,7 @@ export function BackendsSection({ backends, onChange }: Props) {
         OpenAI-compatible API; so does anything you add here, such as llama.cpp or vLLM. API keys are kept in the Keychain.
       </Typography>
       <Stack spacing={1.5}>
-        {backends.map((b, i) => b.kind === "engine" ? (
+        {backends.map((b, i) => b.hosted ? null : b.kind === "engine" ? (
           <Box key={b.id} component="section" aria-label={`${b.name} server`}>
             <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
               <Switch

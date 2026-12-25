@@ -162,6 +162,7 @@ import { useAgentRun } from "./useAgentRun";
 import { useUpdater } from "./updater/useUpdater";
 import { useStickToBottom } from "./useStickToBottom";
 import { rankVisionCandidates } from "./ui/vision";
+import { dollars } from "./ui/dollars";
 import { HANDOFF_PROMPT, SMALLER_STEPS_PROMPT, STRONGER_PROMPT, hintDraft, strongerModels } from "./ui/stuck";
 import { firstAtHome, placeLabel, rememberPlaces } from "./ui/place";
 
@@ -2013,6 +2014,17 @@ export default function App() {
     scroll.pin();
     run.send(withModel, prompt, useTools).catch((e) => setError(String(e))).finally(loadConversations);
   };
+  /** One job for a cloud model, after a yes. The chat keeps its model, so the next message stays here. */
+  const sendToCloud = () => {
+    const cloud = run.handoff?.cloud;
+    if (!cloud || busy || !selectedId) return;
+    setError(null);
+    scroll.pin();
+    run
+      .send(cloud.to, run.stuck ? STRONGER_PROMPT : HANDOFF_PROMPT, useTools, undefined, [], [], undefined, undefined, true)
+      .catch((e) => setError(String(e)))
+      .finally(loadConversations);
+  };
   /** Notes come from the transcript alone, so no tools. */
   const writeNotes = () => {
     if (!model || busy || !selectedId) return;
@@ -3779,6 +3791,7 @@ export default function App() {
                     }
                     handoff={run.handoff}
                     onHandoff={() => run.handoff && sendAs(run.handoff.to, run.stuck ? STRONGER_PROMPT : HANDOFF_PROMPT)}
+                    onCloud={sendToCloud}
                     onDeclineHandoff={run.declineHandoff}
                     autoPicks={run.autoPicks}
                     onAnswerWith={(id, key) => resendTurn(id, undefined, key)}
@@ -3810,6 +3823,7 @@ export default function App() {
                         ? [
                             `${run.stats.seconds < 10 ? run.stats.seconds.toFixed(1) : Math.round(run.stats.seconds)}s`,
                             run.stats.tokensPerSecond ? `${Math.round(run.stats.tokensPerSecond)} tok/s` : null,
+                            run.stats.cost ? `cost ${dollars(run.stats.cost)}` : null,
                           ]
                             .filter(Boolean)
                             .join(" · ")

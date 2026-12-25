@@ -21,7 +21,11 @@ The second kind appears once for each model in a chat, and never in a recipe. A 
 
 The model must be installed on one of your servers, able to chat, at least 1.2 times bigger, and known to fit in this Mac's memory. Bigger means more parameters, or a bigger file when a server doesn't say. Among those, one that measured well at what the turn needed comes first, then the next size up.
 
-A model that itself measured as weak at the same thing is never named. For a weakness, the bigger model must have measured clearly better, or not have been measured. In that case the card says it may not do better. With nothing that qualifies, there is no card.
+A model that itself measured as weak at the same thing is never named. For a weakness, the bigger model must have measured clearly better, or not have been measured. In that case the card says it may not do better. With nothing that qualifies, there is no card, unless you connected a cloud provider.
+
+## The cloud, if you connected one
+
+With a provider connected in Settings › Models, the card can also offer to send this one job to a cloud model, with a guess at the cost and what gets sent. It stands beside a bigger model on this Mac, or alone when there is none. The chat keeps its own model. Goals, headless runs and other work without a person never see this offer. See [where models run](../where-models-run.md#bigger-models-from-your-own-cloud-account).
 
 ## Saying yes or no
 

@@ -47,6 +47,7 @@ mod guard;
 mod handoff;
 pub mod headless;
 mod hooks;
+mod hosted;
 mod huggingface;
 mod ignore;
 mod imageengine;
@@ -659,7 +660,7 @@ fn list_backends(state: State<'_, AppState>) -> AppResult<Vec<backend::BackendCo
 #[tauri::command]
 fn save_backends(
     state: State<'_, AppState>,
-    backends: Vec<backend::BackendConfig>,
+    mut backends: Vec<backend::BackendConfig>,
 ) -> AppResult<()> {
     let mut seen = std::collections::HashSet::new();
     for b in &backends {
@@ -670,7 +671,11 @@ fn save_backends(
             )));
         }
     }
-    backend::save(&state.db.lock().unwrap(), &backends)?;
+    {
+        let conn = state.db.lock().unwrap();
+        hosted::keep(&backend::load(&conn)?, &mut backends);
+        backend::save(&conn, &backends)?;
+    }
     state.ctx_windows.lock().unwrap().clear();
     state.vision_caps.lock().unwrap().clear();
     Ok(())
@@ -5503,6 +5508,8 @@ async fn send_message(
     // True lets Pip pick the model and puts the chat on Auto. False takes it
     // off. Absent, `model` answers this once and the chat stays as it was.
     auto: Option<bool>,
+    // True sends this one message to `model`, and the chat keeps its own.
+    one_job: Option<bool>,
     on_event: Channel<ChatEvent>,
 ) -> AppResult<()> {
     let chat = conversation_id.clone();
@@ -5518,7 +5525,8 @@ async fn send_message(
         if let Some(on) = auto {
             db::set_auto_model(&state.db.lock().unwrap(), &chat, on)?;
         }
-        place::asked(auto::run(&state, args, auto, &on_event)).await
+        let turn = auto::run(&state, args, auto, &on_event);
+        place::asked(hosted::one_job(one_job.unwrap_or(false), turn)).await
     });
     match guest {
         Some(assistant) => profiles::with_guest(&chat, &assistant, run).await,
@@ -7732,6 +7740,12 @@ pub fn run() {
             get_handoff_settings,
             set_handoff_settings,
             decline_handoff,
+            hosted::hosted_status,
+            hosted::hosted_connect,
+            hosted::hosted_cancel,
+            hosted::hosted_catalog,
+            hosted::hosted_change,
+            hosted::hosted_disconnect,
             get_scratch_settings,
             set_scratch_settings,
             set_workspace,

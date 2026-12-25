@@ -11,6 +11,30 @@ export const HANDOFF: Handoff = {
   detail: "qwen4:14b is installed and fits in memory. It did well with code in its probes.",
 };
 
+const CLOUD = {
+  to: "openrouter::z-ai/glm-5.3-flash",
+  toName: "GLM 5.3 Flash",
+  provider: "OpenRouter",
+  estimate: 0.012,
+  messages: 6,
+  memories: false,
+};
+
+/** Nothing bigger on this Mac, so only the cloud is left. */
+export const CLOUD_HANDOFF: Handoff = {
+  ...HANDOFF,
+  id: "h3",
+  cause: "stuck",
+  to: CLOUD.to,
+  toName: CLOUD.toName,
+  reason: "qwen4:latest got stuck on this.",
+  detail: "No bigger model on this Mac fits the job. A cloud model might do better.",
+  cloud: CLOUD,
+};
+
+/** A bigger model here, and the cloud beside it. */
+export const EITHER_HANDOFF: Handoff = { ...HANDOFF, id: "h4", cloud: CLOUD };
+
 export const STUCK_HANDOFF: Handoff = {
   ...HANDOFF,
   id: "h2",
