@@ -2028,6 +2028,27 @@ export default function App() {
     }
   };
 
+  /**
+   * Asks a question in a new chat, as if it were typed there and sent. The new
+   * chat has to be on screen first: sending reads its model and settings. With
+   * no model to ask, the question waits in the box.
+   */
+  const asking = useRef(false);
+  const askInNewChat = (question: string) => {
+    newChat();
+    setGoalMode(false);
+    setUseTools(true);
+    setDraftImages([]);
+    setDraftFiles([]);
+    setDraft(question);
+    asking.current = true;
+  };
+  useEffect(() => {
+    if (!asking.current) return;
+    asking.current = false;
+    void send();
+  });
+
   /** After a turn stops at its tool-step limit: let the agent carry on from there. */
   const sendAs = (withModel: string, prompt: string) => {
     if (!withModel || busy || !selectedId) return;
@@ -3563,10 +3584,7 @@ export default function App() {
               <MemoryView highlightId={memoryFocus} />
             ) : connectOpen ? (
               <ConnectView
-                onTry={(prompt) => {
-                  newChat();
-                  setDraft(prompt);
-                }}
+                onTry={askInNewChat}
                 onOpenPlugins={() => openSettings("plugins")}
               />
             ) : journal ? (
