@@ -7,7 +7,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use rmcp::model::{
-    CallToolRequestParams, ClientCapabilities, ClientConfig, Implementation, ProtocolVersion,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ClientCapabilities, ClientConfig,
+    ElicitationCapability, FormElicitationCapability, Implementation, ProtocolVersion,
     RootsCapabilities, Tool,
 };
 use rmcp::service::{RequestContext, RunningService};
@@ -20,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
+use crate::connect::google::Question;
 use crate::error::{AppError, AppResult};
 
 /// Separates server and tool in the names the model sees, e.g. `github__create_issue`.
@@ -277,7 +279,7 @@ impl McpManager {
         E: std::error::Error + Send + Sync + 'static,
     {
         let client = HarnessClient {
-            info: client_config(),
+            info: client_config(crate::connect::web::may_ask(&cfg.id)),
             root: self.root.clone(),
         };
         let lifecycle = ClientLifecycleMode::Auto {
@@ -297,6 +299,7 @@ impl McpManager {
             .await
             .map_err(|e| AppError::Other(format!("tools/list failed: {e}")))?;
         let tools = listed.into_iter().map(|t| to_mcp_tool(cfg, t)).collect();
+        let tools = crate::connect::web::fit(&cfg.id, tools);
         Ok(Connection { service, tools })
     }
 
@@ -337,32 +340,101 @@ impl McpManager {
             Some(c) => c.clone(),
             None => return Err(format!("MCP server `{}` is not running.", tool.server_name)),
         };
-        let mut params = CallToolRequestParams::new(tool.tool_name.clone());
-        if let Value::Object(map) = args {
-            params = params.with_arguments(map.clone());
-        }
-        match conn.service.call_tool(params).await {
-            Ok(res) => {
-                let mut parts: Vec<String> = res
-                    .content
-                    .iter()
-                    .map(|c| match c.as_text() {
-                        Some(t) => t.text.clone(),
-                        None => "[non-text content omitted]".to_string(),
-                    })
-                    .collect();
-                if parts.is_empty()
-                    && let Some(s) = &res.structured_content
-                {
-                    parts.push(s.to_string());
-                }
-                let ok = !res.is_error.unwrap_or(false);
-                Ok((ok, truncate(parts.join("\n"))))
-            }
+        match conn.service.call_tool(request(&tool.tool_name, args)).await {
+            Ok(res) => Ok(flat(&tool.server_id, &res)),
             Err(e @ rmcp::ServiceError::McpError(_)) => Ok((false, format!("Error: {e}"))),
             Err(e) => Err(e.to_string()),
         }
     }
+
+    /// Like [`Self::try_call`], for a server that may want the person's word
+    /// before it goes on. `answer` is what they said to its question.
+    pub async fn call_step(
+        &self,
+        tool: &McpTool,
+        args: &Value,
+        answer: Option<(&Question, bool)>,
+    ) -> Result<Told, String> {
+        if !crate::connect::web::may_ask(&tool.server_id) {
+            let (ok, out) = self.try_call(tool, args).await?;
+            return Ok(Told::Done(ok, out));
+        }
+        let conn = self.connections.lock().await.get(&tool.server_id).cloned();
+        let conn = conn.ok_or_else(|| format!("{} is not connected.", tool.server_name))?;
+        let mut call = request(&tool.tool_name, args);
+        if let Some((question, yes)) = answer {
+            call = question.answer(call, yes);
+        }
+        let done = |(ok, out)| Ok(Told::Done(ok, out));
+        match conn.service.call_tool_once(call).await {
+            Ok(CallToolResponse::Complete(res)) => done(flat(&tool.server_id, &res)),
+            Ok(CallToolResponse::InputRequired(asked)) => match Question::read(asked) {
+                Some(question) => Ok(Told::Asks(question)),
+                None => done((
+                    false,
+                    format!(
+                        "Error: {} asked something Outrein can't show, so this was not done.",
+                        tool.server_name
+                    ),
+                )),
+            },
+            Ok(_) => done((false, "Error: an answer Outrein doesn't know.".into())),
+            Err(e @ rmcp::ServiceError::McpError(_)) => done((false, format!("Error: {e}"))),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    /// Looks something up for Outrein itself, not for a model.
+    pub async fn look(&self, server_id: &str, tool: &str, args: Value) -> Result<Value, String> {
+        let conn = self.connections.lock().await.get(server_id).cloned();
+        let conn = conn.ok_or("the app is not connected.")?;
+        let answer = conn.service.call_tool_once(request(tool, &args)).await;
+        let Ok(CallToolResponse::Complete(res)) = answer else {
+            return Err("the app didn't answer a question about this. Try again.".into());
+        };
+        if res.is_error == Some(true) {
+            return Err(flat(server_id, &res).1);
+        }
+        if let Some(value) = res.structured_content {
+            return Ok(value);
+        }
+        let text = res.content.iter().find_map(|c| c.as_text());
+        text.and_then(|t| serde_json::from_str(&t.text).ok())
+            .ok_or_else(|| "the app gave an answer Outrein doesn't know.".into())
+    }
+}
+
+/// What came of a call to a server that may ask the person something.
+pub enum Told {
+    Done(bool, String),
+    Asks(Question),
+}
+
+fn request(tool: &str, args: &Value) -> CallToolRequestParams {
+    let call = CallToolRequestParams::new(tool.to_string());
+    match args {
+        Value::Object(map) => call.with_arguments(map.clone()),
+        _ => call,
+    }
+}
+
+/// A result as text for the model, and whether it went well.
+fn flat(server_id: &str, res: &CallToolResult) -> (bool, String) {
+    let mut parts: Vec<String> = res
+        .content
+        .iter()
+        .map(|c| match c.as_text() {
+            Some(t) => t.text.clone(),
+            None => "[non-text content omitted]".to_string(),
+        })
+        .collect();
+    if parts.is_empty()
+        && let Some(s) = &res.structured_content
+    {
+        parts.push(s.to_string());
+    }
+    let text = crate::connect::web::tidy(server_id, parts.join("\n"));
+    (!res.is_error.unwrap_or(false), truncate(text))
 }
 
 fn to_mcp_tool(cfg: &ServerConfig, t: Tool) -> McpTool {
@@ -446,11 +518,15 @@ impl ClientHandler for HarnessClient {
 }
 
 #[allow(deprecated)]
-fn client_config() -> ClientConfig {
+fn client_config(may_ask: bool) -> ClientConfig {
     let mut capabilities = ClientCapabilities::default();
     let mut roots = RootsCapabilities::default();
     roots.list_changed = Some(true);
     capabilities.roots = Some(roots);
+    if may_ask {
+        capabilities.elicitation =
+            Some(ElicitationCapability::new().with_form(FormElicitationCapability::default()));
+    }
     ClientConfig::new(
         capabilities,
         Implementation::new("Outrein", env!("CARGO_PKG_VERSION")),

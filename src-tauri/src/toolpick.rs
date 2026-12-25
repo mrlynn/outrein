@@ -51,6 +51,8 @@ const SAME: &[&[&str]] = &[
     &["pull", "pr", "prs"],
     &["action", "workflow", "ci", "pipeline"],
     &["complete", "finish", "done", "close"],
+    &["email", "mail", "gmail", "inbox"],
+    &["file", "drive", "spreadsheet", "sheet", "slide", "pdf"],
 ];
 
 const EMPTY: &[&str] = &[

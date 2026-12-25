@@ -1,0 +1,1 @@
+- **Connect Gmail and Google Drive.** On the Connect apps page, press **Connect** and sign in with your Google account. Pip can then sum up what is waiting in your inbox, write drafts and replies, and find and read your docs. Every email shows you who gets it before it is sent. See [docs/connect-apps.md](docs/connect-apps.md#gmail-and-google-drive).

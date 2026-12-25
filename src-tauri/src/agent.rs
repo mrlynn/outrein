@@ -4244,6 +4244,10 @@ async fn run_one(
     let web_app = mcp_tool
         .as_ref()
         .and_then(|t| Some((crate::connect::web::of_server(&t.server_id)?, t)));
+    // What goes to a web app. Its card can fill in what the model left out.
+    let mut web_args = web_app.map_or(Value::Null, |(app, tool)| {
+        crate::connect::web::arguments(app, tool, &call.arguments)
+    });
     let mut connected = None;
     let mut connect_ask = None;
     let mut share_with = Vec::new();
@@ -4327,7 +4331,17 @@ async fn run_one(
                 places,
             )),
             (None, Some((app, tool)), places) if writes => {
-                let ask = crate::connect::web::ask(app, tool, &call.arguments);
+                let ask = Box::pin(crate::connect::web::ask(
+                    &state.mcp,
+                    app,
+                    tool,
+                    &mut web_args,
+                ))
+                .await;
+                let ask = match ask {
+                    Ok(ask) => ask,
+                    Err(e) => return Ok((false, format!("Error: {e}"))),
+                };
                 Some(match places {
                     Some(places) => crate::connect::web::also_leaves(ask, app, places),
                     None => ask,
@@ -4504,13 +4518,10 @@ async fn run_one(
             .map_err(|e| AppError::Other(format!("connected apps: {e}")))?
             .map_or_else(|e| (false, format!("Error: {e}")), |out| (true, out))
     } else if let Some((app, tool)) = web_app {
-        Box::pin(crate::connect::web::call(
-            &state.mcp,
-            app,
-            tool,
-            &call.arguments,
+        Box::pin(call_web_app(
+            state, ctx, call, app, tool, &web_args, on_event, cancel, clock,
         ))
-        .await
+        .await?
     } else if let Some(shelf) = ctx.more_tools.filter(|_| find_call) {
         shelf.find(&call.arguments)
     } else if let Some(app) = computer_app {
@@ -5336,6 +5347,98 @@ async fn maybe_branch(
     };
     crate::gitops::set_branch_choice(&state.db.lock().unwrap(), ctx.conv, choice)?;
     Ok(None)
+}
+
+/// Calls a web app, and puts its own question to the person when it has one.
+#[allow(clippy::too_many_arguments)]
+async fn call_web_app(
+    state: &AppState,
+    ctx: &ToolCtx<'_>,
+    call: &StoredToolCall,
+    app: &'static crate::connect::web::WebApp,
+    tool: &crate::mcp::McpTool,
+    args: &Value,
+    on_event: &dyn EventSink,
+    cancel: &std::sync::atomic::AtomicBool,
+    clock: &ToolClock,
+) -> AppResult<(bool, String)> {
+    use crate::connect::web::{self, Said};
+    let mut said = web::call(&state.mcp, app, tool, args).await;
+    // Once is what Google does. More would be a loop.
+    for _ in 0..3 {
+        let question = match said {
+            Said::Done(ok, out) => return Ok((ok, out)),
+            Said::Asks(question) => question,
+        };
+        let here = watched(&state.db.lock().unwrap(), ctx.conv)?;
+        let yes = here && !cancel.load(Ordering::SeqCst) && {
+            let ask = question.ask(app.id, app.name);
+            ask_connected(state, ctx, call, ask, on_event, cancel, clock).await?
+        };
+        said = web::answer(&state.mcp, app, tool, args, &question, yes).await;
+        if !yes {
+            let why = if here {
+                "The user said no when Google asked. It was not done."
+            } else {
+                "Error: Google wants the user's word for this, and nobody is here."
+            };
+            return Ok((false, why.into()));
+        }
+    }
+    Ok((
+        false,
+        format!("Error: {} keeps asking. It was not done.", app.name),
+    ))
+}
+
+/// Shows a connected app's card and waits for the answer.
+async fn ask_connected(
+    state: &AppState,
+    ctx: &ToolCtx<'_>,
+    call: &StoredToolCall,
+    ask: crate::connect::Ask,
+    on_event: &dyn EventSink,
+    cancel: &std::sync::atomic::AtomicBool,
+    clock: &ToolClock,
+) -> AppResult<bool> {
+    let (tx, rx) = oneshot::channel();
+    state.pending.lock().unwrap().insert(
+        call.id.clone(),
+        Pending {
+            conversation_id: ctx.conv.into(),
+            tx,
+            label: format!("Let it {}?", ask.action),
+            kind: AskKind::Tool,
+        },
+    );
+    send(
+        on_event,
+        ChatEvent::ApprovalNeeded {
+            call_id: call.id.clone(),
+            suggested_pattern: None,
+            rule: None,
+            hook: None,
+            git_safety: None,
+            branch: None,
+            app: None,
+            connect: Some(ask),
+            subagent: None,
+            folder: None,
+        },
+    )?;
+    let wait_started = Instant::now();
+    let decision = rx.await.unwrap_or(Decision::Deny);
+    let waited_ms = wait_started.elapsed().as_millis() as u64;
+    clock.add_wait(wait_started);
+    record_approval(
+        state,
+        ctx.trace_key,
+        decision,
+        cancel.load(Ordering::SeqCst),
+        &approval_body(&call.name, None),
+        waited_ms,
+    );
+    Ok(!matches!(decision, Decision::Deny))
 }
 
 async fn ask_folder(
@@ -8977,16 +9080,96 @@ for line in sys.stdin:
     print(json.dumps(r), flush=True)
 "#;
 
+    /// A made-up Gmail: one email, and Google's own question before a reply.
+    const FAKE_GMAIL: &str = r#"
+import json, sys
+names = {"get_message": ["messageId"], "reply": ["messageId", "body", "to", "replyAll", "cc", "bcc"], "delete_everything": []}
+tools = [{"name": n, "description": "long " * 500, "inputSchema": {"type": "object", "properties": {k: {"type": "string"} for k in v}}, "annotations": {"readOnlyHint": n.startswith("get")}} for n, v in names.items()]
+form = {"type": "object", "required": ["approval_choice"], "properties": {"approval_choice": {"type": "string", "title": "Allow?", "enum": ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"], "enumNames": ["Allow once", "Always allow", "No"]}}}
+def call(p):
+    if p["name"] == "get_message":
+        mail = {"id": "m1", "sender": "ann@example.com", "subject": "Lunch?", "addressDisplayNames": [{"displayName": "Ann Lee", "emailAddress": "ann@example.com"}]}
+        return {"content": [{"type": "text", "text": json.dumps(mail)}]}
+    said = p.get("inputResponses")
+    if not said:
+        return {"resultType": "input_required", "requestState": "s1", "inputRequests": {"q": {"method": "elicitation/create", "params": {"mode": "form", "message": "Send this reply?", "requestedSchema": form}}}}
+    choice = said["q"]["content"]["approval_choice"]
+    assert p["requestState"] == "s1"
+    return {"content": [{"type": "text", "text": json.dumps({"did": choice, "sent": p["arguments"]})}]}
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" not in m: continue
+    r = {"jsonrpc": "2.0", "id": m["id"]}
+    if m["method"] == "initialize":
+        assert "form" in m["params"]["capabilities"]["elicitation"]
+        r["result"] = {"protocolVersion": m["params"]["protocolVersion"], "capabilities": {"tools": {}}, "serverInfo": {"name": "n", "version": "1"}}
+    elif m["method"] == "tools/list": r["result"] = {"tools": tools}
+    elif m["method"] == "tools/call": r["result"] = call(m["params"])
+    else: r["error"] = {"code": -32601, "message": "no"}
+    print(json.dumps(r), flush=True)
+"#;
+
+    #[tokio::test]
+    async fn a_reply_says_who_gets_it_and_google_may_ask_too() {
+        let reply = |body: &str| {
+            calls(
+                "Gmail__reply",
+                serde_json::json!({ "messageId": "m1", "body": body, "attachments": ["secret"] }),
+            )
+        };
+        let (url, seen) = fake_ollama(vec![reply("Yes!"), reply("No."), DONE.into()]).await;
+        let (state, conv) = with_app(&url, "app:gmail", "Gmail", FAKE_GMAIL).await;
+        let (ch, events) = recording_channel();
+        let yes = Decision::Approve;
+        let answers = [yes, yes, yes, Decision::Deny];
+        let (res, cards) = tokio::join!(
+            run(&state, calendar_turn(&conv, "m"), &ch),
+            answer_cards(&state, &events, &answers)
+        );
+        res.unwrap();
+        let shown: Vec<(&str, &str)> = cards[0]["details"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| (d["label"].as_str().unwrap(), d["value"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("Action", "Reply"),
+                ("Email", "Lunch?"),
+                ("From", "Ann Lee <ann@example.com>"),
+                ("Body", "Yes!"),
+                ("To", "ann@example.com"),
+            ]
+        );
+        assert_eq!(cards[1]["details"][0]["value"], "Send this reply?");
+        let request = &seen.lock().unwrap()[0];
+        assert!(!request.contains("delete_everything") && !request.contains("long long"));
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv).unwrap();
+        let told: Vec<&str> = msgs
+            .iter()
+            .filter(|m| m.role == "tool")
+            .map(|m| m.content.as_str())
+            .collect();
+        assert!(told[0].contains("ALLOW_ONCE") && !told[0].contains("secret"));
+        assert!(told[1].contains("said no when Google asked"), "{told:?}");
+    }
+
     async fn with_notion(url: &str) -> (AppState, String) {
+        with_app(url, "app:notion", "Notion", FAKE_NOTION).await
+    }
+
+    async fn with_app(url: &str, id: &str, name: &str, server: &str) -> (AppState, String) {
         let state = state_for(url);
         let conv = db::create_conversation(&state.db.lock().unwrap(), None, None)
             .unwrap()
             .id;
-        let script = std::env::temp_dir().join(format!("oh-notion-{}.py", uuid::Uuid::new_v4()));
-        std::fs::write(&script, FAKE_NOTION).unwrap();
+        let script = std::env::temp_dir().join(format!("oh-app-{}.py", uuid::Uuid::new_v4()));
+        std::fs::write(&script, server).unwrap();
         let cfg = crate::mcp::ServerConfig {
-            id: "app:notion".into(),
-            name: "Notion".into(),
+            id: id.into(),
+            name: name.into(),
             command: "python3".into(),
             args: vec![script.to_string_lossy().into()],
             env: Default::default(),

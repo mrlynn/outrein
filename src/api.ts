@@ -844,7 +844,7 @@ export interface ConnectedApp {
   places: { name: string; account: string; writable: boolean }[];
 }
 
-export type WebAppId = "notion" | "linear" | "todoist" | "github";
+export type WebAppId = "notion" | "linear" | "todoist" | "github" | "gmail" | "drive";
 
 /** A web app the person signs in to with their browser. */
 export interface WebApp {

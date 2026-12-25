@@ -1,9 +1,10 @@
 //! Web apps the person signs in to with their own browser: Notion, Linear,
-//! Todoist and GitHub. Each runs an MCP server for its users. The first three
-//! let an app like Outrein register itself while signing in (OAuth 2.1 with
-//! PKCE). GitHub doesn't: Outrein is registered there once, and the person
-//! types a code ([`super::device`]). Either way there is no key to paste and no
-//! Outrein server in between.
+//! Todoist, GitHub, Gmail and Google Drive. Each runs an MCP server for its
+//! users. The first three let an app like Outrein register itself while signing
+//! in (OAuth 2.1 with PKCE). GitHub and Google don't: Outrein is registered
+//! there once. At GitHub the person then types a code ([`super::device`]), at
+//! Google they sign in as usual ([`super::google`]). Either way there is no key
+//! to paste and no Outrein server in between.
 //!
 //! What the sign-in hands out lives in the Keychain and is renewed as needed.
 //! The rules are those of the other connected apps, held in agent.rs: reading
@@ -23,12 +24,13 @@ use serde_json::Value;
 use tokio::net::TcpListener;
 
 use super::device::{self, Code, Device};
+use super::google::{self, Known, Question, Slim};
 use super::{Ask, Detail, detail, leaves};
 use crate::AppState;
 use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::loopback;
-use crate::mcp::{McpManager, McpTool, ServerConfig, ServerStatus};
+use crate::mcp::{McpManager, McpTool, ServerConfig, ServerStatus, Told};
 use crate::secrets;
 
 pub struct WebApp {
@@ -37,6 +39,10 @@ pub struct WebApp {
     url: &'static str,
     /// Signs in with a code, not by coming back from the browser.
     device: Option<Device>,
+    /// Outrein is registered there by hand, instead of while signing in.
+    known: Option<Known>,
+    /// The tools to offer, in few words. Empty means as the app has them.
+    slim: &'static [Slim],
     /// The tools to ask the app for. Empty means all it has.
     tools: &'static [&'static str],
     /// The app has a page where the person chooses what Outrein may see.
@@ -55,6 +61,8 @@ pub const WEB_APPS: &[WebApp] = &[
         name: "Notion",
         url: "https://mcp.notion.com/mcp",
         device: None,
+        known: None,
+        slim: &[],
         tools: &[],
         choose: None,
     },
@@ -63,6 +71,8 @@ pub const WEB_APPS: &[WebApp] = &[
         name: "Linear",
         url: "https://mcp.linear.app/mcp",
         device: None,
+        known: None,
+        slim: &[],
         tools: &[],
         choose: None,
     },
@@ -71,6 +81,8 @@ pub const WEB_APPS: &[WebApp] = &[
         name: "Todoist",
         url: "https://ai.todoist.net/mcp",
         device: None,
+        known: None,
+        slim: &[],
         tools: &[],
         choose: None,
     },
@@ -83,11 +95,33 @@ pub const WEB_APPS: &[WebApp] = &[
             code_url: "https://github.com/login/device/code",
             key_url: "https://github.com/login/oauth/access_token",
         }),
+        known: None,
+        slim: &[],
         tools: GITHUB_TOOLS,
         choose: Some(Choose {
             page: "https://github.com/apps/outrein/installations/new",
             count: "https://api.github.com/user/installations?per_page=1",
         }),
+    },
+    WebApp {
+        id: "gmail",
+        name: "Gmail",
+        url: "https://gmailmcp.googleapis.com/mcp/v1",
+        device: None,
+        known: Some(google::GMAIL),
+        slim: google::GMAIL_TOOLS,
+        tools: &[],
+        choose: None,
+    },
+    WebApp {
+        id: "drive",
+        name: "Google Drive",
+        url: "https://drivemcp.googleapis.com/mcp/v1",
+        device: None,
+        known: Some(google::DRIVE),
+        slim: google::DRIVE_TOOLS,
+        tools: &[],
+        choose: None,
     },
 ];
 
@@ -137,7 +171,7 @@ impl WebApp {
         format!("{PREFIX}{}", self.id)
     }
 
-    fn server(&self) -> ServerConfig {
+    pub(super) fn server(&self) -> ServerConfig {
         let mut headers = HashMap::new();
         if !self.tools.is_empty() {
             headers.insert("X-MCP-Tools".into(), self.tools.join(","));
@@ -221,14 +255,64 @@ fn label(key: &str) -> String {
     }
 }
 
-/// The card for a change, with everything that will be sent.
-pub fn ask(app: &'static WebApp, tool: &McpTool, args: &Value) -> Ask {
+/// The tools an app has for a model.
+pub fn fit(server_id: &str, tools: Vec<McpTool>) -> Vec<McpTool> {
+    match of_server(server_id) {
+        Some(app) if !app.slim.is_empty() => google::fit(app.slim, tools),
+        _ => tools,
+    }
+}
+
+/// An app's answer, without what only takes room.
+pub fn tidy(server_id: &str, answer: String) -> String {
+    match of_server(server_id) {
+        Some(app) if !app.slim.is_empty() => google::tidy(answer),
+        _ => answer,
+    }
+}
+
+/// Whether the app may ask the person something before it does what was asked.
+pub fn may_ask(server_id: &str) -> bool {
+    of_server(server_id).is_some_and(|app| app.known.is_some())
+}
+
+/// What will be sent for a call.
+pub fn arguments(app: &WebApp, tool: &McpTool, args: &Value) -> Value {
+    google::arguments(app.slim, &tool.tool_name, args)
+}
+
+/// The card for a change, with everything that will be sent. It may fill in
+/// `args`, so that what it says is what happens.
+pub async fn ask(
+    mcp: &McpManager,
+    app: &'static WebApp,
+    tool: &McpTool,
+    args: &mut Value,
+) -> Result<Ask, String> {
+    let about = if app.slim.is_empty() {
+        Vec::new()
+    } else {
+        google::about(mcp, &tool.server_id, &tool.tool_name, args).await?
+    };
+    Ok(card(app, tool, args, about))
+}
+
+fn card(app: &'static WebApp, tool: &McpTool, args: &Value, about: Vec<Detail>) -> Ask {
     let mut cut = false;
     let mut details: Vec<Detail> = vec![detail("Action", plain_name(tool))];
+    details.extend(about);
     for (key, value) in args.as_object().into_iter().flatten() {
+        if !app.slim.is_empty() && google::unsaid(app.slim, &tool.tool_name, key) {
+            continue;
+        }
         let text = match value {
             Value::Null => continue,
             Value::String(s) => s.clone(),
+            Value::Array(all) if !app.slim.is_empty() => all
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", "),
             Value::Array(_) | Value::Object(_) => {
                 serde_json::to_string_pretty(value).unwrap_or_default()
             }
@@ -244,6 +328,9 @@ pub fn ask(app: &'static WebApp, tool: &McpTool, args: &Value) -> Ask {
         details.push(detail(label(key), shown));
     }
     let mut caution = Vec::new();
+    if !app.slim.is_empty() && google::sends(&tool.tool_name) {
+        caution.push("This is sent as soon as you allow it.".to_string());
+    }
     if tool.hints.destructive_hint == Some(true) {
         caution.push(format!(
             "{} says this can replace or delete what is there.",
@@ -279,19 +366,14 @@ pub fn also_leaves(mut ask: Ask, app: &WebApp, place: &str) -> Ask {
 
 /// Runs a call that was allowed. A server that dropped the line is connected
 /// again: a look is repeated, a change is not, since it may have gone through.
-pub async fn call(
-    mcp: &McpManager,
-    app: &'static WebApp,
-    tool: &McpTool,
-    args: &Value,
-) -> (bool, String) {
-    let mut got = mcp.try_call(tool, args).await;
+pub async fn call(mcp: &McpManager, app: &'static WebApp, tool: &McpTool, args: &Value) -> Said {
+    let mut got = mcp.call_step(tool, args, None).await;
     if got.is_err() {
         if let Err(e) = mcp.start(&app.server()).await {
-            return (false, format!("Error: {e} Tell the user."));
+            return Said::Done(false, format!("Error: {e} Tell the user."));
         }
         got = if reads(tool) {
-            mcp.try_call(tool, args).await
+            mcp.call_step(tool, args, None).await
         } else {
             Err(format!(
                 "the line to {} dropped, so this may or may not have been done. Look before you try again.",
@@ -299,9 +381,33 @@ pub async fn call(
             ))
         };
     }
+    said(app, got)
+}
+
+/// Goes on with a call after the person answered the app's own question.
+pub async fn answer(
+    mcp: &McpManager,
+    app: &'static WebApp,
+    tool: &McpTool,
+    args: &Value,
+    question: &Question,
+    yes: bool,
+) -> Said {
+    said(app, mcp.call_step(tool, args, Some((question, yes))).await)
+}
+
+/// What came of a call.
+pub enum Said {
+    Done(bool, String),
+    /// The app wants the person's word first.
+    Asks(Question),
+}
+
+fn said(app: &WebApp, got: Result<Told, String>) -> Said {
     match got {
-        Ok((ok, out)) => (ok, format!("{}{out}", app.header())),
-        Err(e) => (false, format!("Error: {e}")),
+        Ok(Told::Done(ok, out)) => Said::Done(ok, format!("{}{out}", app.header())),
+        Ok(Told::Asks(question)) => Said::Asks(question),
+        Err(e) => Said::Done(false, format!("Error: {e}")),
     }
 }
 
@@ -438,7 +544,7 @@ pub async fn connect(
     let id = app.server_id();
     let done = match &app.device {
         Some(device) => sign_in_with_code(&id, app.id, app.name, device, show).await?,
-        None => sign_in(&id, app.name, app.url, open).await?,
+        None => sign_in(&id, app.name, app.url, app.known.as_ref(), open).await?,
     };
     if !done {
         return Ok(false);
@@ -573,6 +679,7 @@ async fn sign_in(
     server_id: &str,
     name: &str,
     url: &str,
+    known: Option<&Known>,
     open: impl FnOnce(&str) -> AppResult<()>,
 ) -> AppResult<bool> {
     let failed = |e: AuthError| AppError::Other(format!("The {name} sign-in didn't work: {e}"));
@@ -584,14 +691,23 @@ async fn sign_in(
     let mut manager = manager(server_id, url).await.map_err(failed)?;
     let found = manager.resolve_metadata().await.map_err(failed)?;
     manager.set_metadata(found.metadata);
-    let request = AuthorizationRequest::new(&back)
-        .with_client_name("Outrein")
-        .with_initial_scope_selection();
+    let request = AuthorizationRequest::new(&back).with_client_name("Outrein");
+    let request = match known {
+        Some(known) => request
+            .with_preregistered_client(known.client_id)
+            .with_scopes(known.scopes.iter().copied()),
+        None => request.with_initial_scope_selection(),
+    };
     let session = AuthorizationSession::new(manager, request)
         .await
         .map_err(|(_, e)| failed(e))?;
 
-    let page = session.get_authorization_url().to_string();
+    let mut page = session.get_authorization_url().to_string();
+    if known.is_some() {
+        // Which account, every time: the browser may be in another one. And a
+        // key that can be renewed, also when Google said yes before.
+        page.push_str("&access_type=offline&prompt=select_account%20consent");
+    }
     let state = reqwest::Url::parse(&page)
         .ok()
         .and_then(|u| loopback::value(&u, "state"))
@@ -612,6 +728,22 @@ async fn sign_in(
         Some(Err(why)) => Err(failed(AuthError::AuthorizationFailed(why))),
         Some(Ok(answer)) => {
             session.handle_callback_url(&answer).await.map_err(failed)?;
+            // Google lets the person untick what an app asks for.
+            let keychain = Keychain::of(server_id);
+            let granted = keychain
+                .load()
+                .await
+                .map_err(failed)?
+                .map(|c| c.granted_scopes)
+                .unwrap_or_default();
+            let missing =
+                |known: &Known| known.scopes.iter().any(|s| !granted.iter().any(|g| g == s));
+            if known.is_some_and(missing) {
+                keychain.forget();
+                return Err(AppError::Other(format!(
+                    "{name} needs every box on Google's page ticked. Connect again and tick them all."
+                )));
+            }
             Ok(true)
         }
     }
@@ -640,6 +772,8 @@ mod tests {
         revoked: bool,
         /// Repositories the person chose.
         chosen: u32,
+        /// What the person ticked, when that is not all of it.
+        ticked: Option<&'static str>,
         /// Where keys come from.
         key_path: &'static str,
     }
@@ -701,12 +835,16 @@ mod tests {
                 "/token" if self.revoked => (400, r#"{"error":"invalid_grant"}"#.into()),
                 "/token" => {
                     self.keys += 1;
-                    ok(json!({
+                    let mut key = json!({
                         "access_token": format!("key-{}", self.keys),
                         "refresh_token": format!("more-{}", self.keys),
                         "token_type": "bearer",
                         "expires_in": self.lasts,
-                    }))
+                    });
+                    if let Some(ticked) = self.ticked {
+                        key["scope"] = json!(ticked);
+                    }
+                    ok(key)
                 }
                 "/mcp" if self.revoked || bearer != format!("Bearer key-{}", self.keys) => {
                     (401, String::new())
@@ -836,6 +974,39 @@ mod tests {
     static SIGNING_IN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     #[tokio::test]
+    async fn an_app_outrein_is_registered_with_needs_every_box_ticked() {
+        let _guard = SIGNING_IN.lock().await;
+        let (base, app) = fake(3600).await;
+        let url = format!("{base}/mcp");
+        let known = Known {
+            client_id: "outrein-1",
+            scopes: &["default"],
+        };
+        let account = secrets::mcp_account("test:known");
+        let go = || {
+            sign_in(
+                "test:known",
+                "Gmail",
+                &url,
+                Some(&known),
+                browser("code=abc"),
+            )
+        };
+
+        app.lock().unwrap().ticked = Some("other");
+        let e = go().await.unwrap_err().to_string();
+        assert!(e.contains("tick them all"), "{e}");
+        assert_eq!(secrets::get(&account), None);
+
+        app.lock().unwrap().ticked = Some("default other");
+        assert!(go().await.unwrap());
+        let seen = app.lock().unwrap().seen.join("\n");
+        assert!(!seen.contains("/register"), "{seen}");
+        assert!(secrets::get(&account).unwrap().contains("outrein-1"));
+        secrets::delete(&account);
+    }
+
+    #[tokio::test]
     async fn signs_in_renews_and_says_when_to_sign_in_again() {
         let _guard = SIGNING_IN.lock().await;
         let (base, app) = fake(3600).await;
@@ -846,18 +1017,18 @@ mod tests {
         let mcp = McpManager::default();
 
         // Saying no on the app's page is a no, not an error.
-        let no = sign_in(&id, "Notion", &url, browser("error=access_denied")).await;
+        let no = sign_in(&id, "Notion", &url, None, browser("error=access_denied")).await;
         assert!(!no.unwrap());
         assert_eq!(secrets::get(&account), None);
         // So is stopping it in Outrein.
-        let stopped = sign_in(&id, "Notion", &url, |_| {
+        let stopped = sign_in(&id, "Notion", &url, None, |_| {
             loopback::cancel();
             Ok(())
         });
         assert!(!stopped.await.unwrap());
 
         assert!(
-            sign_in(&id, "Notion", &url, browser("code=abc"))
+            sign_in(&id, "Notion", &url, None, browser("code=abc"))
                 .await
                 .unwrap()
         );
@@ -865,7 +1036,10 @@ mod tests {
         let tools = mcp.tools().await;
         assert_eq!(tools[1].exposed_name, "Notion__notion-search");
         assert!(reads(&tools[1]) && !reads(&tools[0]));
-        let (ok, says) = call(&mcp, &WEB_APPS[0], &tools[1], &json!({ "query": "q" })).await;
+        let said = call(&mcp, &WEB_APPS[0], &tools[1], &json!({ "query": "q" })).await;
+        let Said::Done(ok, says) = said else {
+            panic!("asked")
+        };
         assert!(ok && says.ends_with("\n\nRoadmap"), "{says}");
         assert_eq!(of_result(&says).unwrap().id, "notion");
         {
@@ -982,7 +1156,7 @@ mod tests {
     fn the_card_shows_what_will_be_sent() {
         let t = tool("linear-save_issue", json!({ "destructiveHint": true }));
         let args = json!({ "title": "Fix it", "team_id": 4, "labels": ["a"], "due": null, "body": "x".repeat(3000) });
-        let card = ask(&WEB_APPS[1], &t, &args);
+        let card = card(&WEB_APPS[1], &t, &args, Vec::new());
         assert_eq!(card.action, "make a change in Linear");
         let shown: Vec<&str> = card.details.iter().map(|d| d.label.as_str()).collect();
         assert_eq!(shown, ["Action", "Body", "Labels", "Team id", "Title"]);
@@ -999,9 +1173,11 @@ mod tests {
             set(&conn, app, true).unwrap();
         }
         set(&conn, &WEB_APPS[1], false).unwrap();
-        assert_eq!(load(&conn).unwrap(), ["notion", "todoist", "github"]);
+        let on = load(&conn).unwrap();
+        assert!(!on.contains(&"linear".to_string()), "{on:?}");
+        assert_eq!(on.len(), WEB_APPS.len() - 1);
         let all = view(&conn, &McpManager::default()).unwrap();
-        assert_eq!(all.iter().filter(|a| a.on).count(), 3);
+        assert_eq!(all.iter().filter(|a| a.on).count(), on.len());
         assert!(all.iter().all(|a| !a.ready && !a.signed_out));
     }
 
@@ -1015,7 +1191,14 @@ mod tests {
                 page = url.to_string();
                 Err(AppError::Other("stop here".into()))
             };
-            let end = sign_in(&format!("test:{}", app.id), app.name, app.url, stop).await;
+            let end = sign_in(
+                &format!("test:{}", app.id),
+                app.name,
+                app.url,
+                app.known.as_ref(),
+                stop,
+            )
+            .await;
             assert!(page.starts_with("https://"), "{}: {end:?}", app.name);
             let answer = reqwest::get(&page).await.unwrap();
             println!(
