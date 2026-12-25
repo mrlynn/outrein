@@ -269,7 +269,7 @@ export const GLOSSARY: Term[] = [
     term: "Model Lab",
     kind: "outrein",
     definition:
-      "The sidebar fold with Models, Compare, Test, Runs and Lessons. It shows when Settings › General › Show Lab and learning is on. Turning it off hides those screens and keeps what they saved. See [the Model Lab](/docs/model-lab).",
+      "The sidebar fold with Compare, Test, Runs and Lessons. It shows when Settings › General › Show Lab and learning is on. Turning it off hides those screens and keeps what they saved. See [the Model Lab](/docs/model-lab).",
   },
   {
     id: "morning-review",

@@ -4,6 +4,7 @@
  * captions in step with CHAPTERS in src/components/Demo.tsx.
  *
  * A scene may set `query` for extra preview params, such as `who=1`.
+ * Lab stays off unless a scene is a Lab screen and sets `query: "lab=1"`.
  */
 export const SCENE_SECONDS = 6;
 export const SCENES = [
@@ -20,10 +21,10 @@ export const SCENES = [
   { view: "activity", caption: "Long work, in one list" },
   { view: "journal", caption: "Overnight, dreaming files what it learned" },
   { view: "self-check", caption: "The harness checks and adapts" },
-  { view: "prove-score", caption: "Before and after, in a plain sentence" },
+  { view: "prove-score", query: "lab=1", caption: "Before and after, in a plain sentence" },
   { view: "recipes", caption: "Recipes, with starters to begin" },
   { view: "recipe-builder-filled", caption: "Make a recipe in the app" },
   { view: "recipe-shared", caption: "Browse shared recipes" },
   { view: "recipe-import-preview", caption: "Import a recipe from a file" },
-  { view: "runs-read", caption: "Runs, drawn as a landscape" },
+  { view: "runs-read", query: "lab=1", caption: "Runs, drawn as a landscape" },
 ];

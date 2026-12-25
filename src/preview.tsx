@@ -3412,13 +3412,13 @@ function HomeScreen() {
   );
 }
 
-/** The preview shows Lab and learning unless the URL says `lab=0`. */
+/** The preview matches the app: Lab and learning stay off unless the URL says `lab=1`. `lab=0` also keeps them off. */
 const PreviewAbout = lazyPreview(() => import("./components/AboutOutrein"));
 
 export function PreviewApp() {
   if (window.location.hash === "#about") return <PreviewBoundary fallback={null}><PreviewAbout close={() => window.location.replace("?preview=1")} /></PreviewBoundary>;
   primePreviewReleases();
-  const lab = new URLSearchParams(window.location.search).get("lab") !== "0";
+  const lab = new URLSearchParams(window.location.search).get("lab") === "1";
   return (
     <StaticFeatures lab={lab}>
       <PreviewScreens />

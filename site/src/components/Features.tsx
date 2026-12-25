@@ -206,7 +206,7 @@ const MORE: [string, string][] = [
   ["MCP servers and plugins", "Add stdio or remote MCP servers, or paste the JSON you use in Claude Desktop, Cursor or VS Code."],
   ["Skills and slash commands", "Drop in a SKILL.md folder, or install a pack from GitHub. /name loads one for a message."],
   ["Projects", "A brief every chat reads first, a wiki the model maintains, and threads on their own branch."],
-  ["Model Lab", "Fingerprint a model, compare two to four, and A/B a harness change with the noise shown."],
+  ["Model Lab", "Turn on Show Lab and learning to compare two to four models and A/B a harness change with the noise shown."],
   ["Computer use", "With your say-so, the agent can read and press other Mac apps. Esc anywhere stops it."],
   ["Job kits", "Twelve real jobs for engineering, writing, knowledge work, science or video, with automatic checks."],
   ["Design system", "One shared look: spacing, type, radii, colour and motion, in light and dark."],

@@ -19,7 +19,7 @@ const VIEWS = [
   ["welcome-download", "Downloading Qwen3.5 9B"],
   ["welcome-fail-network", "No network"],
   ["welcome-fail-disk", "Not enough free disk"],
-  ["welcome-fail-interrupted", "Download interrupted"],
+  ["welcome-fail-interrupted", "Paused."],
   ["welcome-fail-engine", "The built-in engine didn't start"],
   ["welcome-chat", "Try one of these"],
   ["welcome-setup", "Set up later"],
