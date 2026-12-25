@@ -3029,7 +3029,7 @@ export default function App() {
       />
     ) : null;
   const homeActions: QuickAction[] = [
-    { id: "compare", label: "Compare models", icon: <BalanceIcon />, onClick: newComparison },
+    ...(lab ? [{ id: "compare", label: "Compare models", icon: <BalanceIcon />, onClick: newComparison }] : []),
     { id: "listen", label: call ? "Show the call" : "Listen to a call", icon: <WaveIcon />, onClick: openListen },
     ...(reviewThread
       ? [{ id: "review", label: "Review changes", icon: <ForkIcon />, onClick: () => openProject(reviewThread.projectId) }]
