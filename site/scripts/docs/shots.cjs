@@ -8,6 +8,9 @@
  * Each view is loaded fresh with its own query string, because the preview reads
  * the hash only when the page loads. A view may be `name` or `name?query`, so
  * `modes?who=1` is saved as modes-who.
+ *
+ * The preview matches a new install: Lab and learning stay off. Views of Lab
+ * screens pass `lab=1` so Model Lab is in the sidebar for those shots only.
  */
 const { chromium } = require("playwright");
 const { execFileSync } = require("node:child_process");
@@ -44,6 +47,12 @@ const SLOW = new Set([
   "activity", "recipe-builder-filled",
 ]);
 
+/** Lab screens: turn Lab on for these shots only. */
+const LAB_VIEWS = new Set([
+  "board", "lab-score", "compare", "runs", "runs-fork", "runs-read",
+  "prove-setup", "prove-score",
+]);
+
 function parseView(raw) {
   const q = raw.indexOf("?");
   if (q === -1) return { name: raw, view: raw, extra: "" };
@@ -74,7 +83,8 @@ function parseView(raw) {
           }
         });
       }
-      await page.goto(`${BASE}/?preview=1&scheme=${scheme}&view=${v.view}${extra}#${v.view}`);
+      const lab = LAB_VIEWS.has(v.view) ? "&lab=1" : "";
+      await page.goto(`${BASE}/?preview=1&scheme=${scheme}&view=${v.view}${extra}${lab}#${v.view}`);
       await page.waitForTimeout(SLOW.has(v.view) ? 3000 : 1500);
       if (v.view !== "welcome-download") {
         // Exact name only. Project starters are "Dismiss <title>" and opening one leaves the screen.

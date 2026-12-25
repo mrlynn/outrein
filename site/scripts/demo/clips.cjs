@@ -23,9 +23,9 @@ const CLIPS = [
   { name: "listen", view: "listen-live" },
   { name: "dreaming", view: "journal" },
   { name: "harness", view: "self-check" },
-  { name: "proof", view: "prove-score" },
+  { name: "proof", view: "prove-score", query: "lab=1" },
   { name: "recipes", view: "recipes" },
-  { name: "runs", view: "runs-read" },
+  { name: "runs", view: "runs-read", query: "lab=1" },
   { name: "running", view: "running" },
 ];
 
