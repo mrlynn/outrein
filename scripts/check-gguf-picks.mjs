@@ -24,7 +24,7 @@ for (const m of models) {
     else if (!s.lfs?.sha256) problems.push(`${f} has no SHA-256`);
     else {
       total += s.size ?? s.lfs.size;
-      if (m.files.length === 1 && m.proof && s.lfs.sha256 !== m.proof.sha256) problems.push("the file has changed since it passed the gate; run it again (docs/starter-models.md)");
+      if (f === m.files[0] && m.proof && s.lfs.sha256 !== m.proof.sha256) problems.push("the file has changed since it passed the gate; run it again (docs/starter-models.md)");
     }
   }
   if (!problems.length && total !== m.bytes) problems.push(`real size ${total}, the list says ${m.bytes}`);
