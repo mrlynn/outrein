@@ -118,6 +118,8 @@ import type { GalleryFetch } from "./recipes/gallery";
 import { blankDocument, previewValidate } from "./recipes/document";
 import { RecipeRunsView } from "./components/RecipeRunsView";
 import { RecipeRunWorkspace } from "./components/RecipeRunWorkspace";
+import { DeleteRecipeDialog } from "./components/DeleteRecipeDialog";
+import { DeleteRecipeRunDialog } from "./components/DeleteRecipeRunDialog";
 import { SAMPLE_APPROVAL_VIEW, SAMPLE_COPY, SAMPLE_GALLERY_RECIPES, SAMPLE_INTENT_VIEW, SAMPLE_LEARN_VIEW, SAMPLE_LETTER_VIEW, SAMPLE_MEETING, SAMPLE_MEETING_VIEW, SAMPLE_RECIPES, SAMPLE_RESUME_RUN, SAMPLE_RESUME_VIEW, SAMPLE_REVIEW_VIEW, SAMPLE_RUN, SAMPLE_RUN_VIEW } from "./recipes/fixture";
 import { isApprovePhrase } from "./recipes/guide";
 import { hungPoetryMessages, hungView, loopPoetryMessages, loopView, LOOP_STOP_NOTICE } from "./recipes/hang-fixture";
@@ -2005,6 +2007,9 @@ type Screen =
   | "meeting-run"
   | "review-run"
   | "letter-run"
+  | "recipe-run-delete"
+  | "recipe-delete"
+  | "recipes-hidden"
   | "welcome"
   | "welcome-empty"
   | "welcome-choose"
@@ -2182,6 +2187,9 @@ function screenFromHash(): Screen {
     case "meeting-run":
     case "review-run":
     case "letter-run":
+    case "recipe-run-delete":
+    case "recipe-delete":
+    case "recipes-hidden":
     case "lessons":
     case "lesson":
     case "chat":
@@ -2439,7 +2447,11 @@ function sectionFor(screen: Screen): Section {
     case "recipe-shared":
     case "recipe-shared-import":
     case "recipe-share-sheet":
+    case "recipe-delete":
+    case "recipes-hidden":
       return "recipes";
+    case "recipe-run-delete":
+      return "chat";
     case "poetry-run":
     case "poetry-map":
     case "poetry-intent":
@@ -3624,7 +3636,26 @@ function PreviewScreens() {
           </>
         )}
         {screen === "recipes" && (
-          <RecipesGallery recipes={SAMPLE_GALLERY_RECIPES} runs={[SAMPLE_RESUME_RUN]} onOpen={() => setScreen("recipe-overview")} onResume={() => setScreen("poetry-resume")} onDuplicate={() => setScreen("recipe-duplicate")} onDelete={() => {}} onOpenFolder={() => {}} onNew={() => setScreen("recipe-builder")} onEdit={() => setScreen("recipe-builder-filled")} onExport={() => {}} onImport={() => setScreen("recipe-import-preview")} />
+          <RecipesGallery recipes={SAMPLE_GALLERY_RECIPES} runs={[SAMPLE_RESUME_RUN]} onOpen={() => setScreen("recipe-overview")} onResume={() => setScreen("poetry-resume")} onDuplicate={() => setScreen("recipe-duplicate")} onDelete={() => {}} onOpenFolder={() => {}} onNew={() => setScreen("recipe-builder")} onEdit={() => setScreen("recipe-builder-filled")} onExport={() => {}} onImport={() => setScreen("recipe-import-preview")} onDeleteRun={() => setScreen("recipe-run-delete")} onHide={() => setScreen("recipes-hidden")} />
+        )}
+        {screen === "recipes-hidden" && (
+          <RecipesGallery recipes={SAMPLE_GALLERY_RECIPES} runs={[SAMPLE_RESUME_RUN]} hiddenIds={["builtin.poetry-assistant"]} onOpen={() => setScreen("recipe-overview")} onResume={() => setScreen("poetry-resume")} onDuplicate={() => setScreen("recipe-duplicate")} onDelete={() => {}} onOpenFolder={() => {}} onNew={() => setScreen("recipe-builder")} onEdit={() => setScreen("recipe-builder-filled")} onExport={() => {}} onImport={() => {}} onDeleteRun={() => {}} onHide={() => {}} onUnhide={() => setScreen("recipes")} />
+        )}
+        {screen === "recipe-delete" && (
+          <>
+            <RecipesGallery recipes={SAMPLE_GALLERY_RECIPES} runs={[{ ...SAMPLE_RESUME_RUN, recipeId: SAMPLE_COPY.id, title: "Notes from Tuesday" }]} onOpen={() => {}} onResume={() => {}} onDuplicate={() => {}} onDelete={() => {}} onOpenFolder={() => {}} onNew={() => {}} onEdit={() => {}} onExport={() => {}} onImport={() => {}} onDeleteRun={() => {}} onHide={() => {}} />
+            <DeleteRecipeDialog recipe={SAMPLE_COPY} inProgressCount={1} onClose={() => setScreen("recipes")} onDelete={() => setScreen("recipes")} />
+          </>
+        )}
+        {screen === "recipe-run-delete" && (
+          <>
+            <RecipeRunWorkspace
+              view={SAMPLE_RESUME_VIEW}
+              onDelete={() => {}}
+              chat={<Box sx={{ p: 3 }}>The conversation stays in this run until you delete it.</Box>}
+            />
+            <DeleteRecipeRunDialog run={SAMPLE_RESUME_RUN} fileCount={1} onClose={() => setScreen("recipes")} onDelete={() => setScreen("recipes")} />
+          </>
         )}
         {screen === "recipe-export-menu" && (
           <RecipesGallery recipes={SAMPLE_GALLERY_RECIPES} runs={[SAMPLE_RESUME_RUN]} onOpen={() => setScreen("recipe-overview")} onResume={() => setScreen("poetry-resume")} onDuplicate={() => setScreen("recipe-duplicate")} onDelete={() => {}} onOpenFolder={() => {}} onNew={() => setScreen("recipe-builder")} onEdit={() => setScreen("recipe-builder-filled")} onExport={() => {}} onImport={() => {}} openMenuFor="builtin.poetry-assistant" />

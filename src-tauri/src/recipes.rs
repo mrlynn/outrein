@@ -15,7 +15,10 @@ use serde_json::{Value, json};
 
 use crate::db;
 use crate::error::{AppError, AppResult};
+use crate::scratch;
 use crate::tools;
+
+const SETTING_HIDDEN_RECIPES: &str = "hidden_recipe_ids";
 
 pub const SCHEMA_VERSION: u32 = 1;
 pub const POETRY_ID: &str = "builtin.poetry-assistant";
@@ -780,6 +783,43 @@ pub fn load(data_dir: &Path, workspace: Option<&Path>, id: &str) -> AppResult<Lo
         .ok_or_else(|| AppError::Other(format!("no recipe named `{id}`")))
 }
 
+/// Loads a recipe for an existing run. If the folder is gone, the copy saved
+/// in SQLite still opens the run so it stays readable.
+pub fn load_for_run(conn: &Connection, data_dir: &Path, id: &str) -> AppResult<LoadedRecipe> {
+    match load(data_dir, None, id) {
+        Ok(loaded) => Ok(loaded),
+        Err(_) => load_stored(conn, id),
+    }
+}
+
+fn load_stored(conn: &Connection, id: &str) -> AppResult<LoadedRecipe> {
+    let row: Option<(String, String, String)> = conn
+        .query_row(
+            "SELECT source, folder_path, manifest_json FROM recipes WHERE id = ?1",
+            params![id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let Some((source, folder_path, manifest_json)) = row else {
+        return Err(AppError::Other(format!("no recipe named `{id}`")));
+    };
+    let manifest = parse_manifest(&manifest_json).map_err(AppError::Other)?;
+    let folder = {
+        let path = PathBuf::from(&folder_path);
+        if path.is_dir() { Some(path) } else { None }
+    };
+    Ok(LoadedRecipe {
+        manifest,
+        source,
+        folder,
+        system_prompt: String::new(),
+        skills: Vec::new(),
+        problem: Some(
+            "This recipe's folder is gone. The run stays readable, but it cannot continue until the recipe is restored.".into(),
+        ),
+    })
+}
+
 fn plain_stage_label(label: &str) -> String {
     let trimmed = label.trim();
     if let Some((_, rest)) = trimmed.split_once('·') {
@@ -1315,7 +1355,7 @@ pub fn try_advance(conn: &Connection, data_dir: &Path, run_id: &str) -> AppResul
     if run.status == "waiting_approval" || run.status == "paused" || run.status == "completed" {
         return Ok(run);
     }
-    let loaded = load(data_dir, None, &run.recipe_id)?;
+    let loaded = load_for_run(conn, data_dir, &run.recipe_id)?;
     let Some(idx) = loaded
         .manifest
         .stages
@@ -1343,7 +1383,7 @@ pub fn try_advance(conn: &Connection, data_dir: &Path, run_id: &str) -> AppResul
 
 pub fn approve_stage(conn: &Connection, data_dir: &Path, run_id: &str) -> AppResult<RecipeRun> {
     let run = get_run(conn, run_id)?;
-    let loaded = load(data_dir, None, &run.recipe_id)?;
+    let loaded = load_for_run(conn, data_dir, &run.recipe_id)?;
     let Some(idx) = loaded
         .manifest
         .stages
@@ -1374,14 +1414,132 @@ pub fn resume_run(conn: &Connection, run_id: &str) -> AppResult<RecipeRun> {
     get_run(conn, run_id)
 }
 
-pub fn delete_run(conn: &Connection, run_id: &str) -> AppResult<()> {
-    conn.execute("DELETE FROM recipe_runs WHERE id = ?1", params![run_id])?;
+/// Files this run created in its workspace, from edit checkpoints.
+pub fn run_created_files(conn: &Connection, run_id: &str) -> AppResult<Vec<PathBuf>> {
+    let run = get_run(conn, run_id)?;
+    created_files_for_conversation(conn, &run.conversation_id)
+}
+
+fn created_files_for_conversation(
+    conn: &Connection,
+    conversation_id: &str,
+) -> AppResult<Vec<PathBuf>> {
+    let workspace = db::get_workspace(conn, conversation_id)?;
+    let Some(workspace) = workspace.filter(|w| !w.trim().is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let root = PathBuf::from(workspace);
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT path FROM checkpoints WHERE conversation_id = ?1 AND existed = 0 AND reverted = 0",
+    )?;
+    let rows = stmt.query_map(params![conversation_id], |r| r.get::<_, String>(0))?;
+    let mut files = Vec::new();
+    for rel in rows {
+        let rel = rel?;
+        if rel.contains("..") {
+            continue;
+        }
+        let path = root.join(&rel);
+        if path.is_file() {
+            files.push(path);
+        }
+    }
+    files.sort();
+    files.dedup();
+    Ok(files)
+}
+
+fn move_to_trash(path: &Path) -> AppResult<()> {
+    if !path.exists() {
+        return Ok(());
+    }
+    match trash_path(path) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            if path.is_dir() {
+                fs::remove_dir_all(path).map_err(|e| AppError::Other(e.to_string()))
+            } else {
+                fs::remove_file(path).map_err(|e| AppError::Other(e.to_string()))
+            }
+        }
+    }
+}
+
+fn trash_path(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        let mut ctx = trash::TrashContext::default();
+        ctx.set_delete_method(DeleteMethod::NsFileManager);
+        ctx.delete(path).map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        trash::delete(path).map_err(|e| e.to_string())
+    }
+}
+
+/// Removes a run, its conversation, messages, stage state, and traces in one
+/// transaction. Workspace files stay unless `trash_files` is set.
+pub fn delete_run(
+    conn: &Connection,
+    data_dir: Option<&Path>,
+    run_id: &str,
+    trash_files: bool,
+) -> AppResult<()> {
+    let run = get_run(conn, run_id)?;
+    let files = if trash_files {
+        created_files_for_conversation(conn, &run.conversation_id)?
+    } else {
+        Vec::new()
+    };
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "DELETE FROM harness_traces WHERE conversation_id = ?1",
+        params![run.conversation_id],
+    )?;
+    tx.execute(
+        "DELETE FROM usage WHERE conversation_id = ?1",
+        params![run.conversation_id],
+    )?;
+    tx.execute(
+        "DELETE FROM goals WHERE conversation_id = ?1",
+        params![run.conversation_id],
+    )?;
+    tx.execute(
+        "DELETE FROM sleep_chats WHERE chat_id = ?1",
+        params![run.conversation_id],
+    )?;
+    tx.execute(
+        "DELETE FROM changeset_files WHERE changeset_id IN (SELECT id FROM changesets WHERE conversation_id = ?1)",
+        params![run.conversation_id],
+    )?;
+    tx.execute(
+        "DELETE FROM changesets WHERE conversation_id = ?1",
+        params![run.conversation_id],
+    )?;
+    tx.execute(
+        "DELETE FROM activity_log WHERE chat_id = ?1",
+        params![run.conversation_id],
+    )?;
+    tx.execute("DELETE FROM recipe_runs WHERE id = ?1", params![run_id])?;
+    tx.execute(
+        "DELETE FROM conversations WHERE id = ?1",
+        params![run.conversation_id],
+    )?;
+    tx.commit()?;
+    if let Some(dir) = data_dir {
+        scratch::remove(dir, &run.conversation_id);
+    }
+    for path in files {
+        let _ = move_to_trash(&path);
+    }
     Ok(())
 }
 
 pub fn run_view(conn: &Connection, data_dir: &Path, run_id: &str) -> AppResult<RecipeRunView> {
     let run = get_run(conn, run_id)?;
-    let loaded = load(data_dir, None, &run.recipe_id)?;
+    let loaded = load_for_run(conn, data_dir, &run.recipe_id)?;
     let pending = artifact(conn, run_id, "PendingEdit")?;
     let recipe = info_of(&loaded);
     Ok(RecipeRunView {
@@ -1433,7 +1591,7 @@ pub fn bind_prompt(
     let Some(run) = run_for_conversation(conn, conversation_id)? else {
         return Ok(None);
     };
-    let loaded = load(data_dir, None, &run.recipe_id)?;
+    let loaded = load_for_run(conn, data_dir, &run.recipe_id)?;
     let stage = loaded
         .manifest
         .stages
@@ -1501,7 +1659,7 @@ pub fn allowed_tools(
     let Some(run) = run_for_conversation(conn, conversation_id)? else {
         return Ok(None);
     };
-    let loaded = load(data_dir, None, &run.recipe_id)?;
+    let loaded = load_for_run(conn, data_dir, &run.recipe_id)?;
     let mut allow = loaded.manifest.tools.allow.clone();
     if !allow.iter().any(|t| t == "load_skill") {
         allow.push("load_skill".into());
@@ -1519,7 +1677,7 @@ pub fn tool_asks(conn: &Connection, data_dir: &Path, conversation_id: &str, tool
     let Ok(Some(run)) = run_for_conversation(conn, conversation_id) else {
         return false;
     };
-    load(data_dir, None, &run.recipe_id)
+    load_for_run(conn, data_dir, &run.recipe_id)
         .ok()
         .is_some_and(|r| r.manifest.tools.ask.iter().any(|t| t == tool))
 }
@@ -1591,7 +1749,7 @@ fn save_stage_result_for_run(
             "this run is not waiting on a stage result".into(),
         ));
     }
-    let loaded = load(data_dir, None, &run.recipe_id)?;
+    let loaded = load_for_run(conn, data_dir, &run.recipe_id)?;
     let stage = loaded
         .manifest
         .stages
@@ -1654,7 +1812,7 @@ fn skip_stage_for_run(
             "this stage cannot be skipped right now".into(),
         ));
     }
-    let loaded = load(data_dir, None, &run.recipe_id)?;
+    let loaded = load_for_run(conn, data_dir, &run.recipe_id)?;
     let target = args
         .get("to")
         .and_then(|v| v.as_str())
@@ -1720,7 +1878,7 @@ pub fn complete_stage(
         return run_view(conn, data_dir, run_id);
     }
     if artifact(conn, run_id, &{
-        let loaded = load(data_dir, None, &run.recipe_id)?;
+        let loaded = load_for_run(conn, data_dir, &run.recipe_id)?;
         loaded
             .manifest
             .stages
@@ -1835,32 +1993,93 @@ pub fn duplicate_recipe(
     Ok(info_of(&copy))
 }
 
-pub fn delete_user_recipe(conn: &Connection, data_dir: &Path, id: &str) -> AppResult<()> {
-    let loaded = load(data_dir, None, id)?;
+fn owned_recipe(
+    conn: &Connection,
+    data_dir: &Path,
+    workspace: Option<&Path>,
+    id: &str,
+) -> AppResult<LoadedRecipe> {
+    let loaded = match load(data_dir, workspace, id) {
+        Ok(loaded) => loaded,
+        Err(_) => load_stored(conn, id)?,
+    };
     match loaded.source.as_str() {
-        "builtin" => {
-            return Err(AppError::Other(
-                "Built-in recipes cannot be deleted.".into(),
-            ));
-        }
-        "project" => {
-            return Err(AppError::Other(
-                "Project recipes cannot be deleted from here.".into(),
-            ));
-        }
-        "user" => {}
-        other => {
-            return Err(AppError::Other(format!(
-                "Recipes from `{other}` cannot be deleted."
-            )));
-        }
+        "builtin" => Err(AppError::Other(
+            "Built-in recipes cannot be deleted.".into(),
+        )),
+        "project" => Err(AppError::Other(
+            "Project recipes cannot be deleted from here.".into(),
+        )),
+        "user" => Ok(loaded),
+        other => Err(AppError::Other(format!(
+            "Recipes from `{other}` cannot be deleted."
+        ))),
     }
+}
+
+/// Moves a user recipe folder to the Trash. In-progress runs are
+/// deleted only when `delete_runs` is true; kept runs stay readable from the
+/// saved manifest.
+pub fn delete_user_recipe(
+    conn: &Connection,
+    data_dir: &Path,
+    workspace: Option<&Path>,
+    id: &str,
+    delete_runs: bool,
+) -> AppResult<()> {
+    let loaded = owned_recipe(conn, data_dir, workspace, id)?;
     let folder = loaded
         .folder
+        .clone()
         .ok_or_else(|| AppError::Other("this recipe has no folder to delete".into()))?;
-    fs::remove_dir_all(&folder).map_err(|e| AppError::Other(e.to_string()))?;
-    let _ = conn.execute("DELETE FROM recipes WHERE id = ?1", params![id]);
+    let run_ids: Vec<String> = list_runs(conn, Some(id))?
+        .into_iter()
+        .map(|r| r.id)
+        .collect();
+    if delete_runs {
+        for run_id in &run_ids {
+            delete_run(conn, Some(data_dir), run_id, false)?;
+        }
+        let _ = conn.execute("DELETE FROM recipes WHERE id = ?1", params![id]);
+    } else if !run_ids.is_empty() {
+        upsert_recipe(conn, &loaded)?;
+    } else {
+        let _ = conn.execute("DELETE FROM recipes WHERE id = ?1", params![id]);
+    }
+    move_to_trash(&folder)?;
     Ok(())
+}
+
+pub fn hidden_recipe_ids(conn: &Connection) -> AppResult<Vec<String>> {
+    let raw = db::get_setting(conn, SETTING_HIDDEN_RECIPES)?.unwrap_or_else(|| "[]".into());
+    Ok(serde_json::from_str(&raw).unwrap_or_default())
+}
+
+fn save_hidden_recipe_ids(conn: &Connection, ids: &[String]) -> AppResult<()> {
+    let json = serde_json::to_string(ids).map_err(|e| AppError::Other(e.to_string()))?;
+    db::set_setting(conn, SETTING_HIDDEN_RECIPES, &json)
+}
+
+pub fn hide_recipe(conn: &Connection, id: &str) -> AppResult<Vec<String>> {
+    if !crate::recipe_builtins::is_builtin_id(id) {
+        return Err(AppError::Other(
+            "Only built-in recipes can be hidden.".into(),
+        ));
+    }
+    let mut ids = hidden_recipe_ids(conn)?;
+    if !ids.iter().any(|held| held == id) {
+        ids.push(id.to_string());
+        ids.sort();
+        save_hidden_recipe_ids(conn, &ids)?;
+    }
+    Ok(ids)
+}
+
+pub fn unhide_recipe(conn: &Connection, id: &str) -> AppResult<Vec<String>> {
+    let mut ids = hidden_recipe_ids(conn)?;
+    ids.retain(|held| held != id);
+    save_hidden_recipe_ids(conn, &ids)?;
+    Ok(ids)
 }
 
 pub fn rename_user_recipe(data_dir: &Path, id: &str, name: &str) -> AppResult<RecipeInfo> {
@@ -2208,10 +2427,10 @@ mod tests {
     fn delete_refuses_builtins() {
         let conn = conn();
         let dir = temp_data();
-        let err = delete_user_recipe(&conn, &dir, POETRY_ID).unwrap_err();
+        let err = delete_user_recipe(&conn, &dir, None, POETRY_ID, false).unwrap_err();
         assert!(err.to_string().contains("Built-in"));
         let copy = duplicate_recipe(&dir, None, POETRY_ID).unwrap();
-        delete_user_recipe(&conn, &dir, &copy.id).unwrap();
+        delete_user_recipe(&conn, &dir, None, &copy.id, false).unwrap();
         assert!(load(&dir, None, &copy.id).is_err());
         assert!(load(&dir, None, POETRY_ID).is_ok());
     }
@@ -2260,5 +2479,249 @@ mod tests {
                 .iter()
                 .any(|r| r.problem.as_deref().is_some_and(|p| p.contains("built-in")))
         );
+    }
+
+    fn count(conn: &Connection, sql: &str, id: &str) -> i64 {
+        conn.query_row(sql, params![id], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn delete_run_removes_conversation_stage_state_and_traces() {
+        let conn = conn();
+        let dir = temp_data();
+        let view = start_run(
+            &conn,
+            &dir,
+            POETRY_ID,
+            "preview",
+            json!({}),
+            Some("ollama::test".into()),
+            None,
+            None,
+        )
+        .unwrap();
+        let run_id = view.run.id.clone();
+        let conv = view.run.conversation_id.clone();
+        db::insert_message(&conn, &conv, "user", "A poem for a friend", None).unwrap();
+        save_artifact(
+            &conn,
+            &run_id,
+            "intent",
+            "PoemIntent",
+            &json!({ "summary": "for a friend" }),
+        )
+        .unwrap();
+        save_revision(
+            &conn,
+            &run_id,
+            "intent",
+            "note",
+            "kept",
+            &json!({}),
+            &json!({}),
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO harness_traces (id, conversation_id, source, title, model, created_at, steps)
+             VALUES ('tr1', ?1, 'chat', 'Poem', 'm', 't', '[]')",
+            params![conv],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO usage (conversation_id, model, wall_ms, created_at) VALUES (?1, 'm', 1, 't')",
+            params![conv],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO goals (id, conversation_id, body, created_at, updated_at) VALUES ('g1', ?1, '{}', 't', 't')",
+            params![conv],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO sleep_chats (chat_id, last_message_id, prefix_hash, summary, digested_at)
+             VALUES (?1, 'm1', 'h', '', 't')",
+            params![conv],
+        )
+        .unwrap();
+
+        delete_run(&conn, Some(&dir), &run_id, false).unwrap();
+
+        assert!(get_run(&conn, &run_id).is_err());
+        assert!(!db::conversation_exists(&conn, &conv).unwrap());
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT COUNT(*) FROM messages WHERE conversation_id = ?1",
+                &conv
+            ),
+            0
+        );
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT COUNT(*) FROM recipe_stage_artifacts WHERE run_id = ?1",
+                &run_id
+            ),
+            0
+        );
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT COUNT(*) FROM recipe_revisions WHERE run_id = ?1",
+                &run_id
+            ),
+            0
+        );
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT COUNT(*) FROM harness_traces WHERE conversation_id = ?1",
+                &conv
+            ),
+            0
+        );
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT COUNT(*) FROM usage WHERE conversation_id = ?1",
+                &conv
+            ),
+            0
+        );
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT COUNT(*) FROM goals WHERE conversation_id = ?1",
+                &conv
+            ),
+            0
+        );
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT COUNT(*) FROM sleep_chats WHERE chat_id = ?1",
+                &conv
+            ),
+            0
+        );
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT COUNT(*) FROM recipe_runs WHERE id = ?1",
+                &run_id
+            ),
+            0
+        );
+    }
+
+    #[test]
+    fn delete_run_leaves_workspace_files_unless_asked() {
+        let conn = conn();
+        let dir = temp_data();
+        let workspace = dir.join("ws");
+        fs::create_dir_all(&workspace).unwrap();
+        let written = workspace.join("notes.md");
+        fs::write(&written, "kept").unwrap();
+        let view = start_run(
+            &conn,
+            &dir,
+            "builtin.meeting-notes",
+            "full",
+            json!({}),
+            Some("ollama::test".into()),
+            None,
+            None,
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE conversations SET workspace = ?2 WHERE id = ?1",
+            params![view.run.conversation_id, workspace.to_string_lossy()],
+        )
+        .unwrap();
+        crate::checkpoint::save(
+            &conn,
+            &view.run.conversation_id,
+            "msg",
+            "call",
+            &crate::checkpoint::Snapshot {
+                relative: "notes.md".into(),
+                existed: false,
+                bytes: None,
+            },
+        )
+        .unwrap();
+
+        delete_run(&conn, Some(&dir), &view.run.id, false).unwrap();
+        assert!(written.is_file());
+
+        let view = start_run(
+            &conn,
+            &dir,
+            "builtin.meeting-notes",
+            "full",
+            json!({}),
+            Some("ollama::test".into()),
+            None,
+            None,
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE conversations SET workspace = ?2 WHERE id = ?1",
+            params![view.run.conversation_id, workspace.to_string_lossy()],
+        )
+        .unwrap();
+        crate::checkpoint::save(
+            &conn,
+            &view.run.conversation_id,
+            "msg",
+            "call",
+            &crate::checkpoint::Snapshot {
+                relative: "notes.md".into(),
+                existed: false,
+                bytes: None,
+            },
+        )
+        .unwrap();
+        delete_run(&conn, Some(&dir), &view.run.id, true).unwrap();
+        assert!(!written.exists());
+    }
+
+    #[test]
+    fn delete_recipe_can_keep_runs_readable() {
+        let conn = conn();
+        let dir = temp_data();
+        install_builtins(&conn).unwrap();
+        let copy = duplicate_recipe(&dir, None, POETRY_ID).unwrap();
+        let view = start_run(
+            &conn,
+            &dir,
+            &copy.id,
+            "full",
+            json!({}),
+            Some("ollama::test".into()),
+            None,
+            None,
+        )
+        .unwrap();
+        delete_user_recipe(&conn, &dir, None, &copy.id, false).unwrap();
+        assert!(load(&dir, None, &copy.id).is_err());
+        let kept = run_view(&conn, &dir, &view.run.id).unwrap();
+        assert_eq!(kept.run.id, view.run.id);
+        assert_eq!(kept.recipe.id, copy.id);
+        assert!(kept.recipe.problem.is_some());
+    }
+
+    #[test]
+    fn hide_builtin_recipes_persists() {
+        let conn = conn();
+        hide_recipe(&conn, POETRY_ID).unwrap();
+        assert_eq!(
+            hidden_recipe_ids(&conn).unwrap(),
+            vec![POETRY_ID.to_string()]
+        );
+        let err = hide_recipe(&conn, "user.nope").unwrap_err();
+        assert!(err.to_string().contains("built-in"));
+        unhide_recipe(&conn, POETRY_ID).unwrap();
+        assert!(hidden_recipe_ids(&conn).unwrap().is_empty());
     }
 }

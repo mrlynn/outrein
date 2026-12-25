@@ -4235,7 +4235,11 @@ export const api = {
   draftRecipeFromDescription: (description: string, model?: string | null) =>
     invoke<RecipeDocument>("draft_recipe_from_description", { description, model: model ?? null }),
   duplicateRecipe: (id: string) => invoke<RecipeInfo>("duplicate_recipe", { id }),
-  deleteUserRecipe: (id: string) => invoke<void>("delete_user_recipe", { id }),
+  deleteUserRecipe: (id: string, deleteRuns = false) => invoke<void>("delete_user_recipe", { id, deleteRuns }),
+  hideRecipe: (id: string) => invoke<string[]>("hide_recipe", { id }),
+  unhideRecipe: (id: string) => invoke<string[]>("unhide_recipe", { id }),
+  listHiddenRecipes: () => invoke<string[]>("list_hidden_recipes"),
+  recipeRunCreatedFiles: (id: string) => invoke<string[]>("recipe_run_created_files", { id }),
   renameUserRecipe: (id: string, name: string) => invoke<RecipeInfo>("rename_user_recipe", { id, name }),
   userRecipeFolder: (id: string) => invoke<string>("user_recipe_folder", { id }),
   exportRecipe: (id: string, path: string) => invoke<{ formatVersion: number; recipeId: string; name: string; appVersion: string; createdAt: string }>("export_recipe", { id, path }),
@@ -4258,7 +4262,7 @@ export const api = {
   pauseRecipeRun: (id: string) => invoke<RecipeRun>("pause_recipe_run", { id }),
   resumeRecipeRun: (id: string) => invoke<RecipeRun>("resume_recipe_run", { id }),
   renameRecipeRun: (id: string, title: string) => invoke<RecipeRun>("rename_recipe_run", { id, title }),
-  deleteRecipeRun: (id: string) => invoke<void>("delete_recipe_run", { id }),
+  deleteRecipeRun: (id: string, trashFiles = false) => invoke<void>("delete_recipe_run", { id, trashFiles }),
   approveRecipeStage: (id: string) => invoke<RecipeRun>("approve_recipe_stage", { id }),
   approveRecipeEdit: (runId: string, index: number, text?: string) =>
     invoke<RecipeRunView>("approve_recipe_edit", { runId, index, text: text ?? null }),

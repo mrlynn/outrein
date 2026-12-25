@@ -24,6 +24,10 @@ export function recipeOrigin(recipe: RecipeInfo): "Built in" | "Yours" | "Projec
   return "Built in";
 }
 
+export function recipeIsBuiltin(recipe: RecipeInfo): boolean {
+  return recipe.source !== "user" && recipe.source !== "project";
+}
+
 export function recipeCanRun(recipe: RecipeInfo): boolean {
   return !recipe.problem?.trim();
 }
