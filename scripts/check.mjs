@@ -24,13 +24,8 @@ export const CHECKS = [
   { id: "format", group: "rust", command: ["cargo", "fmt", ...manifest, "--", "--check"] },
   { id: "lint", group: "rust", command: ["cargo", "clippy", ...manifest, "--all-targets", "--", "-D", "warnings"] },
   { id: "rust-tests", group: "rust", command: ["cargo", "test", ...manifest] },
-  // After the Rust tests, which have already built the program this runs. Going
-  // through npm here made cargo build it again on GitHub's runners.
-  {
-    id: "gallery",
-    group: "rust",
-    command: ["cargo", "run", "--quiet", ...manifest, "--", "recipe", "gallery-check", "--dir", "gallery"],
-  },
+  // After the Rust tests, which have already built the program this runs.
+  { id: "gallery", group: "rust", command: ["npm", "run", "gallery:check"] },
 ];
 
 /** The checks named by id or group, in the order above. No names means all. */

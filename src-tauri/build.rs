@@ -13,7 +13,6 @@ fn main() {
 fn stub_engine_if_missing() {
     let target = std::env::var("TARGET").unwrap_or_default();
     let dir = Path::new("binaries");
-    println!("cargo:rerun-if-changed=binaries");
     for (program, build) in [
         ("llama-server", "engine:build"),
         ("outrein-voices", "voices:build"),
@@ -23,6 +22,7 @@ fn stub_engine_if_missing() {
             wanted.push(dir.join(format!("{program}-universal-apple-darwin")));
         }
         for path in wanted {
+            println!("cargo:rerun-if-changed={}", path.display());
             if path.exists() {
                 continue;
             }
@@ -31,6 +31,11 @@ fn stub_engine_if_missing() {
                 "#!/bin/sh\n# outrein-engine-stub\necho '{program} was not built: run npm run {build}' >&2\nexit 127\n"
             );
             if std::fs::write(&path, stub).is_ok() {
+                // Cargo rebuilds the app when a watched file is newer than this
+                // run, so a new stub made the next command build it all again.
+                if let Ok(file) = std::fs::File::options().write(true).open(&path) {
+                    let _ = file.set_modified(std::time::SystemTime::UNIX_EPOCH);
+                }
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::PermissionsExt;
