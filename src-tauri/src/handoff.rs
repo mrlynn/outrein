@@ -220,13 +220,12 @@ pub struct Suggestion {
     pub reason: String,
     /// What is known about the model suggested.
     pub detail: String,
+    /// Sending this one job to the cloud, when the person connected a provider.
+    /// With no bigger model on this Mac, `to` is this one too.
+    pub cloud: Option<crate::hosted::Offer>,
 }
 
 fn describe(cause: Cause, from: &Candidate, to: &Candidate) -> Suggestion {
-    let reason = match cause {
-        Cause::Stuck(_) => format!("{} got stuck on this.", from.name),
-        Cause::Weak(need) => need.missed().replace("{model}", &from.name),
-    };
     let room = match to.fit {
         Some(VramFit::Tight) => "is installed and just fits in memory",
         _ => "is installed and fits in memory",
@@ -243,8 +242,30 @@ fn describe(cause: Cause, from: &Candidate, to: &Candidate) -> Suggestion {
         from: from.key.clone(),
         to: to.key.clone(),
         to_name: to.name.clone(),
-        reason,
+        reason: reason(cause, from),
         detail: format!("{} {room}.{known}", to.name),
+        cloud: None,
+    }
+}
+
+/// The suggestion when nothing bigger on this Mac would do.
+fn describe_cloud(cause: Cause, from: &Candidate, offer: crate::hosted::Offer) -> Suggestion {
+    Suggestion {
+        id: uuid::Uuid::new_v4().to_string(),
+        cause: cause.id(),
+        from: from.key.clone(),
+        to: offer.to.clone(),
+        to_name: offer.to_name.clone(),
+        reason: reason(cause, from),
+        detail: "No bigger model on this Mac fits the job. A cloud model might do better.".into(),
+        cloud: Some(offer),
+    }
+}
+
+fn reason(cause: Cause, from: &Candidate) -> String {
+    match cause {
+        Cause::Stuck(_) => format!("{} got stuck on this.", from.name),
+        Cause::Weak(need) => need.missed().replace("{model}", &from.name),
     }
 }
 
@@ -341,6 +362,8 @@ pub async fn after_turn(
     stuck: Option<StuckKind>,
     turn: Option<Turn<'_>>,
     attended: bool,
+    // A person is reading along, so the cloud may be offered too.
+    person: bool,
 ) -> AppResult<Option<Suggestion>> {
     if !attended && !(stuck.is_some() && UNATTENDED.try_with(|on| *on).unwrap_or(false)) {
         return Ok(None);
@@ -382,10 +405,20 @@ pub async fn after_turn(
         .filter(|m| can_chat(m) && m.away.is_none())
         .map(|m| candidate(&conn, m, need, budget))
         .collect::<AppResult<Vec<_>>>()?;
-    let Some(to) = pick(cause, &from, &installed) else {
-        return Ok(None);
+    // From a cloud model there is nowhere further to go.
+    let cloud = if person && entry.place != crate::place::Place::Cloud {
+        crate::hosted::offer(&conn, conv)?
+    } else {
+        None
     };
-    let found = describe(cause, &from, to);
+    let found = match (pick(cause, &from, &installed), cloud) {
+        (Some(to), cloud) => Suggestion {
+            cloud,
+            ..describe(cause, &from, to)
+        },
+        (None, Some(offer)) => describe_cloud(cause, &from, offer),
+        (None, None) => return Ok(None),
+    };
     save(&conn, conv, &found)?;
     drop(conn);
     crate::trace::record_note(
@@ -468,7 +501,8 @@ pub fn begin_turn(state: &AppState, conv: &str, model: &str) -> AppResult<()> {
         let Some(w) = waiting(&conn, conv)? else {
             return Ok(());
         };
-        let taken = same_model(&w.to, model);
+        // One job in the cloud is a yes too, whichever model came first.
+        let taken = same_model(&w.to, model) || crate::hosted::is_one_job();
         settle(&conn, conv, if taken { "accepted" } else { "passed" })?;
         taken.then_some(w)
     };
@@ -478,7 +512,7 @@ pub fn begin_turn(state: &AppState, conv: &str, model: &str) -> AppResult<()> {
             state,
             conv,
             "handoff",
-            &format!("Continued with {}", name(&w.to)),
+            &format!("Continued with {}", name(model)),
             &format!("Handed off from {}. {}", name(&w.from), w.reason),
         );
     }

@@ -198,6 +198,56 @@ export interface BackendConfig {
   builtin: boolean;
   /** Outrein may use this server by itself although it isn't on this Mac. */
   auto?: boolean;
+  /** Set for a connected cloud provider. It has its own section in Settings. */
+  hosted?: CloudSettings;
+}
+
+/** A cloud model on offer, as its provider describes it (hosted.rs). */
+export interface CloudModel {
+  id: string;
+  name: string;
+  context: number | null;
+  vision: boolean;
+  /** Dollars for a million tokens, read and written. */
+  prompt: number;
+  completion: number;
+}
+
+/** What the person decided about a connected cloud provider. */
+export interface CloudSettings {
+  provider: string;
+  /** Dollars a month. */
+  limit: number;
+  /** In the picker. Pip offers the first. */
+  models: CloudModel[];
+  memories: boolean;
+  offer: boolean;
+}
+
+export interface CloudStatus {
+  provider: string;
+  name: string;
+  /** Null until it is connected. */
+  settings: CloudSettings | null;
+  /** Dollars used this month, when known. */
+  spent: number | null;
+  /** The limit the provider keeps for this key, and what is left of it. */
+  keyLimit: number | null;
+  keyLeft: number | null;
+  /** Where that limit is set and the key deleted. */
+  keyPage: string | null;
+  problem: string | null;
+}
+
+/** What a yes to one job in the cloud means. */
+export interface CloudOffer {
+  to: string;
+  toName: string;
+  provider: string;
+  /** Dollars, guessed from the turn just now. */
+  estimate: number | null;
+  messages: number;
+  memories: boolean;
 }
 
 /** A GGUF model in the built-in engine's folder. */
@@ -1732,6 +1782,8 @@ export type ChatEvent =
   | { event: "stepLimit"; data: { steps: number; stuck?: Stuck } }
   /** A bigger installed model could do better. The chat asks before switching. */
   | { event: "handoff"; data: { handoff: Handoff } }
+  /** What a cloud provider charged for one step. */
+  | { event: "cost"; data: { dollars: number } }
   | { event: "changesetReady"; data: { review: ChangesetView } }
   | { event: "changesetResolved"; data: { review: ChangesetView } }
   | { event: "planReady"; data: { plan: PlanView } }
@@ -1759,6 +1811,8 @@ export interface Handoff {
   toName: string;
   reason: string;
   detail: string;
+  /** Sending this one job to the cloud. The only offer when `to` is the same model. */
+  cloud?: CloudOffer | null;
 }
 
 export interface HandoffSettings {
@@ -2824,6 +2878,8 @@ export interface StepResponse {
   evalCount?: number | null;
   evalDuration?: number | null;
   doneReason?: string | null;
+  /** Dollars, when a cloud provider charged for it. */
+  cost?: number | null;
   content: string;
   tokens?: TokenLens | null;
 }
@@ -3703,6 +3759,13 @@ export const api = {
   getStepLimit: () => invoke<StepLimitSettings>("get_step_limit"),
   getHandoffSettings: () => invoke<HandoffSettings>("get_handoff_settings"),
   setHandoffSettings: (settings: HandoffSettings) => invoke<HandoffSettings>("set_handoff_settings", { settings }),
+  cloudStatus: () => invoke<CloudStatus[]>("hosted_status"),
+  /** Signs in with the browser, or takes a key. False when the person stopped it. */
+  cloudConnect: (providerId: string, key?: string) => invoke<boolean>("hosted_connect", { providerId, key }),
+  cloudCancel: () => invoke<void>("hosted_cancel"),
+  cloudCatalog: (providerId: string) => invoke<CloudModel[]>("hosted_catalog", { providerId }),
+  cloudChange: (settings: CloudSettings) => invoke<void>("hosted_change", { settings }),
+  cloudDisconnect: (providerId: string) => invoke<void>("hosted_disconnect", { providerId }),
   declineHandoff: (id: string) => invoke<void>("decline_handoff", { id }),
   setStepLimit: (settings: StepLimitSettings) => invoke<StepLimitSettings>("set_step_limit", { settings }),
   getScratchSettings: () => invoke<ScratchSettings>("get_scratch_settings"),
@@ -4242,6 +4305,8 @@ export const api = {
     guest?: string,
     /** True lets Pip pick the model, false takes the chat off Auto. Left out, `model` answers this once. */
     auto?: boolean,
+    /** Sends this one message to `model`. The chat keeps its own. */
+    oneJob?: boolean,
   ) => {
     const channel = new Channel<ChatEvent>();
     channel.onmessage = onEvent;
@@ -4254,6 +4319,7 @@ export const api = {
       attachments,
       guest,
       auto,
+      oneJob,
       onEvent: channel,
     });
   },

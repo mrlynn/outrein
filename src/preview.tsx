@@ -55,6 +55,8 @@ import { GoalDialog } from "./components/GoalDialog";
 import { GOAL_CHAT, GOAL_PASSED, GOAL_RUNNING, GOAL_SUGGESTIONS } from "./goal/fixture";
 import { HooksSection } from "./components/HooksSection";
 import { FoldersSection } from "./components/FoldersSection";
+import { CloudSection } from "./components/CloudSection";
+import { CLOUD_CONNECTED, CLOUD_OFF } from "./ui/cloudFixture";
 import { LlamaEngineSection } from "./components/LlamaEngineSection";
 import { BackendsSection } from "./components/BackendsSection";
 import { WebSearchSection } from "./components/WebSearchSection";
@@ -126,7 +128,7 @@ import { isApprovePhrase } from "./recipes/guide";
 import { hungPoetryMessages, hungView, loopPoetryMessages, loopView, LOOP_STOP_NOTICE } from "./recipes/hang-fixture";
 import { BUILTIN_PACK } from "./lessons/builtin";
 import { TuningChip } from "./components/TuningPanel";
-import { HANDOFF, STUCK_HANDOFF } from "./ui/handoffFixture";
+import { CLOUD_HANDOFF, EITHER_HANDOFF, HANDOFF, STUCK_HANDOFF } from "./ui/handoffFixture";
 import { AUTO_FIRST, AUTO_LOADING, AUTO_MESSAGES, AUTO_MODELS, AUTO_SEES } from "./ui/autoFixture";
 import { SUGGESTIONS, TUNED, UNMEASURED } from "./ui/tuningFixture";
 import { COMPARE_FINGERPRINTS, QWEN_PLAN } from "./fingerprint/fixture";
@@ -2035,6 +2037,10 @@ type Screen =
   | "self-check"
   | "handoff"
   | "handoff-stuck"
+  | "handoff-cloud"
+  | "handoff-either"
+  | "cloud-connect"
+  | "cloud-connected"
   | "auto"
   | "auto-loading"
   | "auto-menu"
@@ -2299,6 +2305,8 @@ function screenFromHash(): Screen {
     case "computer-locate":
     case "folders":
     case "engine":
+    case "cloud-connect":
+    case "cloud-connected":
     case "runs-subagent":
     case "tokens":
     case "tokens-popover":
@@ -2358,6 +2366,8 @@ function screenFromHash(): Screen {
     case "self-check":
     case "handoff":
     case "handoff-stuck":
+    case "handoff-cloud":
+    case "handoff-either":
     case "auto":
     case "auto-loading":
     case "auto-menu":
@@ -2577,6 +2587,8 @@ function sectionFor(screen: Screen): Section {
     case "computer-locate":
     case "folders":
     case "engine":
+    case "cloud-connect":
+    case "cloud-connected":
     case "tokens":
     case "tokens-popover":
     case "context":
@@ -2620,6 +2632,8 @@ function sectionFor(screen: Screen): Section {
     case "self-check":
     case "handoff":
     case "handoff-stuck":
+    case "handoff-cloud":
+    case "handoff-either":
     case "auto":
     case "auto-loading":
     case "auto-menu":
@@ -3120,6 +3134,7 @@ function AgentRunScreen({ live, stuck = false, tuned = false, suggest = false, c
         stuckActions={{ stronger: STRONGER_PREVIEW, onHint: () => {}, onStronger: () => {}, onSmallerSteps: () => {}, onKeep: () => {} }}
         handoff={handoff}
         onHandoff={() => {}}
+        onCloud={() => {}}
         onDeclineHandoff={() => {}}
         onContinue={() => {}}
         maxSteps={15}
@@ -3530,6 +3545,15 @@ function PreviewScreens() {
         {screen === "auto" && <AutoScreen />}
         {screen === "auto-loading" && <AutoScreen loading />}
         {screen === "auto-menu" && <AutoScreen menu />}
+        {screen === "handoff-cloud" && <AgentRunScreen live={false} stuck handoff={CLOUD_HANDOFF} />}
+        {screen === "handoff-either" && <AgentRunScreen live={false} handoff={EITHER_HANDOFF} />}
+        {(screen === "cloud-connect" || screen === "cloud-connected") && (
+          <ScreenFrame title="Settings · Models" active width={860}>
+            <Box sx={{ p: 2 }}>
+              <CloudSection fixture={[screen === "cloud-connect" ? CLOUD_OFF : CLOUD_CONNECTED]} />
+            </Box>
+          </ScreenFrame>
+        )}
         {screen === "handoff-stuck" && <AgentRunScreen live={false} stuck handoff={STUCK_HANDOFF} />}
         {screen === "self-check" && <AgentRunScreen live={false} checked />}
         {screen === "lineage" && (

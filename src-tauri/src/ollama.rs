@@ -922,6 +922,9 @@ pub struct ChatChunk {
     /// Why the server stopped. `length` means the reply was cut off.
     #[serde(default)]
     pub done_reason: Option<String>,
+    /// Dollars, from a cloud provider that charges.
+    #[serde(default)]
+    pub cost: Option<f64>,
     /// Present when the server honored `logprobs`. A missing or odd shape stays `None`.
     #[serde(default, deserialize_with = "crate::tokens::deserialize_logprobs")]
     pub logprobs: Option<Vec<crate::tokens::WireLogprob>>,
@@ -945,6 +948,8 @@ pub struct TurnStats {
     pub eval_duration: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<f64>,
     /// Token probabilities from this turn. Kept off the serialized stats object.
     #[serde(skip)]
     pub wire_logprobs: Vec<crate::tokens::WireLogprob>,
@@ -963,6 +968,7 @@ impl TurnStats {
         copy_some(&mut self.total_duration, chunk.total_duration);
         copy_some(&mut self.eval_count, chunk.eval_count);
         copy_some(&mut self.eval_duration, chunk.eval_duration);
+        self.cost = chunk.cost.or(self.cost);
         if let Some(items) = &chunk.logprobs {
             self.saw_logprobs = true;
             self.wire_logprobs.extend(items.iter().cloned());

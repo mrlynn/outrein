@@ -30,6 +30,7 @@ import HookIcon from "@mui/icons-material/WebhookOutlined";
 import { api, type BackendConfig, type IndexStatus, type Permission, type PriceTable, type RuntimeSettings, type ToolSetting } from "../api";
 import { rovingIndex } from "../ui/keys";
 import { ReleaseSourcesSection } from "../discover/ReleaseSourcesSection";
+import { CloudSection } from "./CloudSection";
 import { BackendsSection } from "./BackendsSection";
 import { LlamaEngineSection } from "./LlamaEngineSection";
 import { CommandRulesSection } from "./CommandRulesSection";
@@ -413,6 +414,9 @@ export function SettingsDialog({ open, onClose, workspace, initialTab, onCliInst
             </Stack>
             <LlamaEngineSection onManage={onManageModels} onModelsChanged={onModelsChanged} />
             <BackendsSection backends={backends} onChange={setBackends} />
+            <Box sx={{ mt: 3 }}>
+              <CloudSection onChange={onModelsChanged} />
+            </Box>
             <ReleaseSourcesSection />
             {saveError && (
               <Typography color="error" variant="body2" sx={{ mt: 1 }}>

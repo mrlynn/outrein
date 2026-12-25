@@ -42,6 +42,8 @@ interface Props {
   /** A bigger installed model to offer. It joins the stuck note when there is one. */
   handoff?: Handoff | null;
   onHandoff?: () => void;
+  /** Sends one job to the cloud model the handoff offers. */
+  onCloud?: () => void;
   onDeclineHandoff?: () => void;
   /** The models Pip picked, on Auto. Each is told under its message when it is news. */
   autoPicks?: AutoPick[];
@@ -363,6 +365,7 @@ export function MessageList({
   stuckActions,
   handoff,
   onHandoff,
+  onCloud,
   onDeclineHandoff,
   autoPicks = [],
   onAnswerWith,
@@ -619,9 +622,9 @@ export function MessageList({
           {n}
         </InlineNote>
       ))}
-      {!busy && stuck && stuckActions && <StuckNote stuck={stuck} actions={stuckActions} handoff={handoff} onHandoff={onHandoff} />}
+      {!busy && stuck && stuckActions && <StuckNote stuck={stuck} actions={stuckActions} handoff={handoff} onHandoff={onHandoff} onCloud={onCloud} />}
       {!busy && !stuck && handoff && onHandoff && onDeclineHandoff && (
-        <HandoffNote handoff={handoff} onAccept={onHandoff} onDecline={onDeclineHandoff} />
+        <HandoffNote handoff={handoff} onAccept={onHandoff} onCloud={onCloud} onDecline={onDeclineHandoff} />
       )}
       {!busy && stepLimit != null && onContinue && (
         <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mt: -1, mb: 2 }}>

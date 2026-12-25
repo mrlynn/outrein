@@ -141,6 +141,8 @@ pub enum ChatEvent {
     Suggestion {
         suggestion: crate::nextstep::Suggestion,
     },
+    /// What a cloud provider charged for one step.
+    Cost { dollars: f64 },
     #[serde(rename_all = "camelCase")]
     Finished {
         tokens_per_second: Option<f64>,
@@ -1057,8 +1059,9 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                 ..Default::default()
             },
         )?;
-        // One reply from someone else leaves the chat on the model it had.
-        if crate::profiles::has_guest(&conv) {
+        // One reply from someone else, or one job on another model, leaves the
+        // chat on the model it had.
+        if crate::profiles::has_guest(&conv) || crate::hosted::is_one_job() {
             db::touch_updated(&conn, &conv)?;
         } else {
             db::touch_conversation(&conn, &conv, &model)?;
@@ -1137,7 +1140,12 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
         let ready = crate::imageengine::model_ready(&state.data_dir, &gen_settings.engine_model);
         tool_defs.extend(crate::imagegen::tool_defs(&gen_settings, ready));
     }
-    if use_tools && memory_on() && crate::memory::offered(&state.db.lock().unwrap())? {
+    // What Outrein knows about the person stays here unless they said it may go
+    // to the cloud provider they connected.
+    let may_share =
+        crate::hosted::of_model(&state.db.lock().unwrap(), &model)?.is_none_or(|h| h.memories);
+    let share_memory = memory_on() && may_share;
+    if use_tools && share_memory && crate::memory::offered(&state.db.lock().unwrap())? {
         tool_defs.push(crate::memory::tool_def());
     }
     if use_tools
@@ -1179,7 +1187,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
             chrono::Local::now().naive_local(),
         ));
     }
-    if use_tools {
+    if use_tools && may_share {
         tool_defs.push(crate::dreams::tool_def());
     }
     // A project's wiki: its tools, and its index in the system prompt.
@@ -1384,11 +1392,13 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
     let mut seen_layers: Vec<crate::seen::LayerDraft> = Vec::new();
     let (memory_prompt, sleep_prompt, project_prompt, idea_context) = {
         let conn = state.db.lock().unwrap();
-        let sleep = Some(crate::dreams::prompt_note(&conn, dream_tool)?);
+        let sleep = may_share
+            .then(|| crate::dreams::prompt_note(&conn, dream_tool))
+            .transpose()?;
         if let Some(note) = sleep.as_deref().filter(|s| !s.is_empty()) {
             seen_layers.push(crate::seen::LayerDraft::new("system", "Sleep note", note));
         }
-        let memory = if memory_on() && !crate::recipes::excludes_memory(&conn, &conv) {
+        let memory = if share_memory && !crate::recipes::excludes_memory(&conn, &conv) {
             let settings = crate::memory::load(&conn)?;
             if !settings.about_you.is_empty() {
                 seen_layers.push(crate::seen::LayerDraft::new(
@@ -1434,6 +1444,11 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                 seen_layers.push(
                     crate::seen::LayerDraft::new("memory", "Memories", "")
                         .dropped("This recipe keeps global memory out."),
+                );
+            } else if !may_share {
+                seen_layers.push(
+                    crate::seen::LayerDraft::new("memory", "Memories", "")
+                        .dropped("Memories stay on this Mac when a model runs in the cloud."),
                 );
             }
             None
@@ -2128,6 +2143,7 @@ pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> A
                     edited_code,
                 }),
                 unattended().is_none() || crate::prove::adaptive_arm(),
+                unattended().is_none(),
             )
             .await?;
             if let Some(handoff) = suggested {
@@ -2938,6 +2954,9 @@ async fn stream_once(
             truncated: crate::tokens::prompt_truncated(stats.prompt_eval_count, params.num_ctx),
         },
     );
+    if let Some(dollars) = stats.cost {
+        let _ = send(env.on_event, ChatEvent::Cost { dollars });
+    }
     let incomplete = protocol_error
         .as_deref()
         .or_else(|| crate::completion::incomplete_reason(stats.done_reason.as_deref()));
@@ -12522,6 +12541,7 @@ mod tests {
             enabled: true,
             builtin: false,
             auto: false,
+            hosted: None,
         };
         let conv = {
             let conn = state.db.lock().unwrap();
@@ -12551,6 +12571,175 @@ mod tests {
         assert!(!msgs.iter().any(|m| m.content.contains("I should")));
     }
 
+    /// The whole of a yes to one job: what goes to the provider, what stays
+    /// here, what it cost, and that the chat is back on its own model after.
+    #[tokio::test]
+    async fn one_job_goes_to_the_cloud_and_the_chat_stays_home() {
+        use crate::hosted::{Hosted, Model};
+        let reply = |text: &str, cost: f64| {
+            format!(
+                "data: {{\"choices\":[{{\"delta\":{{\"reasoning\":\"Let me see.\"}}}}]}}\n\ndata: {{\"choices\":[{{\"delta\":{{\"content\":\"{text}\"}},\"finish_reason\":\"stop\"}}]}}\n\ndata: {{\"choices\":[],\"usage\":{{\"prompt_tokens\":900,\"completion_tokens\":40,\"cost\":{cost}}}}}\n\ndata: [DONE]\n\n"
+            )
+        };
+        let (url, seen) = fake_ollama(vec![
+            "{\"data\":{\"usage_monthly\":4.0}}".into(),
+            reply("Fixed.", 1.25),
+        ])
+        .await;
+        let state = state_for("http://127.0.0.1:1");
+        let model = Model {
+            id: "z-ai/glm-5.3-flash".into(),
+            name: "GLM 5.3 Flash".into(),
+            context: Some(200_000),
+            vision: false,
+            prompt: 0.1,
+            completion: 0.4,
+        };
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let cfg = crate::backend::BackendConfig {
+                id: "openrouter".into(),
+                name: "OpenRouter".into(),
+                kind: crate::backend::Kind::OpenAi,
+                base_url: url,
+                api_key: Some("sk-or-secret".into()),
+                key_ref: None,
+                enabled: true,
+                builtin: false,
+                // No switch lets Outrein spend by itself.
+                auto: true,
+                hosted: Some(Hosted {
+                    provider: "openrouter".into(),
+                    limit: 5.0,
+                    models: vec![model],
+                    memories: false,
+                    offer: true,
+                }),
+            };
+            crate::backend::save(&conn, &[cfg]).unwrap();
+            crate::memory::add(&conn, "Allergic to walnuts", None).unwrap();
+            let id = db::create_conversation(&conn, None, None).unwrap().id;
+            db::touch_conversation(&conn, &id, "ollama::small").unwrap();
+            let call = StoredToolCall {
+                id: "c1".into(),
+                name: crate::connect::CALENDAR_READ.into(),
+                arguments: serde_json::json!({}),
+                parse_error: None,
+                diff: None,
+                note: None,
+            };
+            let asked = MessageExtras {
+                tool_calls: Some(vec![call]),
+                ..Default::default()
+            };
+            db::insert_message_with(&conn, &id, "assistant", "", None, asked).unwrap();
+            let read = MessageExtras {
+                tool_call_id: Some("c1".into()),
+                tool_name: Some(crate::connect::CALENDAR_READ.into()),
+                ..Default::default()
+            };
+            db::insert_message_with(&conn, &id, "tool", "Dentist at 3", None, read).unwrap();
+            id
+        };
+        let ask = || RunArgs {
+            attachments: Vec::new(),
+            conversation_id: conv.clone(),
+            model: "openrouter::z-ai/glm-5.3-flash".into(),
+            content: "Fix it".into(),
+            use_tools: true,
+            images: Vec::new(),
+        };
+        let (ch, events) = recording_channel();
+        let unasked = crate::hosted::one_job(true, run(&state, ask(), &ch)).await;
+        assert!(unasked.is_err(), "nobody asked");
+        assert!(seen.lock().unwrap().is_empty());
+
+        let job = crate::hosted::one_job(true, run(&state, ask(), &ch));
+        crate::place::asked(job).await.unwrap();
+        {
+            let sent = seen.lock().unwrap();
+            let body: Value = serde_json::from_str(&sent[1]).unwrap();
+            assert_eq!(body["provider"], crate::hosted::privacy());
+            assert_eq!(body["model"], "z-ai/glm-5.3-flash");
+            assert!(body.get("chat_template_kwargs").is_none());
+            assert!(sent[1].contains("Held back"));
+            for private in [
+                "walnuts",
+                "Dentist",
+                "sk-or-secret",
+                "## Sleep",
+                "dream_journal",
+            ] {
+                assert!(!sent[1].contains(private), "{private} was sent");
+            }
+        }
+        assert!(
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| e["event"] == "cost" && e["data"]["dollars"] == 1.25)
+        );
+        let kept = db::list_conversations(&state.db.lock().unwrap()).unwrap();
+        assert_eq!(kept[0].model.as_deref(), Some("ollama::small"));
+
+        // 4.00 used before and 1.25 now: the $5 limit is reached, and nothing
+        // more is sent.
+        let again = crate::place::asked(run(&state, ask(), &ch)).await;
+        assert!(again.unwrap_err().to_string().contains("$5.00 limit"));
+        assert_eq!(seen.lock().unwrap().len(), 2);
+    }
+
+    /// With nothing bigger installed, a stuck turn offers the cloud, but only
+    /// to someone who connected it and is there to say yes.
+    #[tokio::test]
+    async fn a_stuck_turn_offers_the_cloud_only_to_a_person() {
+        use crate::hosted::{Hosted, Model};
+        let small = serde_json::json!([{ "name": "small", "size": 1_000_000_000u64 }]);
+        let (url, _) = fake_ollama_with(Vec::new(), Some(small)).await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::create_conversation(&conn, None, None).unwrap().id
+        };
+        let stuck = async |person| {
+            let kind = Some(crate::guard::StuckKind::Repeat);
+            crate::handoff::after_turn(&state, &conv, "ollama::small", kind, None, true, person)
+                .await
+                .unwrap()
+        };
+        assert_eq!(stuck(true).await, None);
+        {
+            let conn = state.db.lock().unwrap();
+            let mut list = crate::backend::load(&conn).unwrap();
+            let mut cloud = list[1].clone();
+            cloud.id = "openrouter".into();
+            cloud.kind = crate::backend::Kind::OpenAi;
+            cloud.base_url = "https://far.invalid/v1".into();
+            cloud.api_key = Some("k".into());
+            cloud.hosted = Some(Hosted {
+                provider: "openrouter".into(),
+                limit: 5.0,
+                models: vec![Model {
+                    id: "a/big".into(),
+                    name: "Big".into(),
+                    context: None,
+                    vision: false,
+                    prompt: 1.0,
+                    completion: 1.0,
+                }],
+                memories: false,
+                offer: true,
+            });
+            list.push(cloud);
+            crate::backend::save(&conn, &list).unwrap();
+        }
+        assert_eq!(stuck(false).await, None);
+        let offered = stuck(true).await.unwrap();
+        assert_eq!(offered.to, "openrouter::a/big");
+        assert_eq!(offered.cloud.unwrap().provider, "OpenRouter");
+    }
+
     /// A chat someone sends may use the cloud model they picked. The same model
     /// is refused, before anything is sent, for work that goes on without them.
     #[tokio::test]
@@ -12567,6 +12756,7 @@ mod tests {
             enabled: true,
             builtin: false,
             auto: false,
+            hosted: None,
         };
         let conv = {
             let conn = state.db.lock().unwrap();
@@ -12661,6 +12851,7 @@ mod tests {
                 enabled: true,
                 builtin: false,
                 auto: false,
+                hosted: None,
             };
             let conv = {
                 let conn = state.db.lock().unwrap();
@@ -12724,6 +12915,7 @@ mod tests {
             enabled: true,
             builtin: true,
             auto: false,
+            hosted: None,
         };
         crate::backend::save(&state.db.lock().unwrap(), &[config]).unwrap();
         crate::context::AUTO_CTX_IN_TESTS

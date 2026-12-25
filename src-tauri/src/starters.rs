@@ -560,6 +560,7 @@ mod tests {
             enabled: true,
             builtin: true,
             auto: false,
+            hosted: None,
         });
         let p = prompt(
             "Disk Space Utility",

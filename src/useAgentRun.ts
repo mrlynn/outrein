@@ -104,6 +104,8 @@ export interface RunStats {
   toolCalls: number;
   failedToolCalls: number;
   cancelled: boolean;
+  /** Dollars a cloud provider charged for its steps. */
+  cost?: number;
 }
 
 /** State and actions for one chat's agent runs: messages, streaming text, approvals. */
@@ -299,6 +301,7 @@ export function useAgentRun(conversationId: string | null) {
     setLiveRate(null);
     let toolCalls = 0;
     let failed = 0;
+    let cost = 0;
     // Streamed text is painted at most once per frame: a fast model sends
     // more chunks than the screen can show, and each paint re-renders the
     // reply's Markdown.
@@ -436,6 +439,9 @@ export function useAgentRun(conversationId: string | null) {
               setStepLimit(ev.data.steps);
             }
             break;
+          case "cost":
+            cost += ev.data.dollars;
+            break;
           case "handoff":
             // A goal carries on by itself, and says so in a notice.
             if (!isGoal) setHandoff(ev.data.handoff);
@@ -482,6 +488,7 @@ export function useAgentRun(conversationId: string | null) {
               toolCalls,
               failedToolCalls: failed,
               cancelled: ev.data.cancelled,
+              cost,
             });
             setStreamingText(isGoal ? "" : null);
             setSuggesting(false);
@@ -556,13 +563,14 @@ export function useAgentRun(conversationId: string | null) {
       attachments: Attachment[] = [],
       guest?: string,
       auto?: boolean,
+      oneJob?: boolean,
     ) => {
       const id = newId ?? convRef.current;
       if (!id) return false;
       adopt(newId);
       return drive(
         id,
-        (on) => api.sendMessage(id, model, content, useTools, on as (e: ChatEvent) => void, images, attachments, guest, auto),
+        (on) => api.sendMessage(id, model, content, useTools, on as (e: ChatEvent) => void, images, attachments, guest, auto, oneJob),
         false,
       );
     },
