@@ -951,7 +951,16 @@ fn brings_models(conn: &Connection, chat: &str) -> AppResult<bool> {
 /// Runs a message. On Auto, Pip picks its model first. With `Some(false)` a
 /// person picked it, and what Auto would have done is noted. With `None` it is
 /// a one-off, such as a bigger model carrying on, and nothing is noted.
-pub async fn run(
+pub fn run<'a>(
+    state: &'a AppState,
+    args: crate::agent::RunArgs,
+    auto: Option<bool>,
+    on_event: &'a dyn EventSink,
+) -> crate::agent::Turn<'a> {
+    Box::pin(run_message(state, args, auto, on_event))
+}
+
+async fn run_message(
     state: &AppState,
     mut args: crate::agent::RunArgs,
     auto: Option<bool>,

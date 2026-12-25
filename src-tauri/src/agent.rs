@@ -362,10 +362,7 @@ pub async fn run_unattended(
     policy: Unattended,
     on_event: &dyn EventSink,
 ) -> AppResult<()> {
-    // On the heap: a turn is a big future, and every wrapper would copy it.
-    UNATTENDED
-        .scope(policy, Box::pin(run(state, args, on_event)))
-        .await
+    UNATTENDED.scope(policy, run(state, args, on_event)).await
 }
 
 /// Like [`run_unattended`], and carries on once with a bigger model when the
@@ -1029,7 +1026,15 @@ pub struct RunArgs {
     pub attachments: Vec<crate::attach::Attachment>,
 }
 
-pub async fn run(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> AppResult<()> {
+/// A turn, on the heap. It is a big future, and in a debug build everything
+/// that wraps one by value takes another copy of it on the stack.
+pub type Turn<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = AppResult<()>> + Send + 'a>>;
+
+pub fn run<'a>(state: &'a AppState, args: RunArgs, on_event: &'a dyn EventSink) -> Turn<'a> {
+    Box::pin(run_turn(state, args, on_event))
+}
+
+async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> AppResult<()> {
     let RunArgs {
         conversation_id: conv,
         model,
@@ -12128,6 +12133,75 @@ for line in sys.stdin:
             .find(|s| s.kind == "tool_result")
             .unwrap();
         assert_eq!(step.images.len(), 1);
+    }
+
+    /// A debug build once ran out of stack drawing a picture: each wrapper
+    /// around a turn kept its own copy of it. This runs one through the layers
+    /// `send_message` uses, on half the stack a worker thread gets.
+    #[test]
+    fn a_picture_from_the_builtin_engine_fits_on_half_a_worker_stack() {
+        let turn = || async {
+            let (url, _) = fake_ollama_with(
+                vec![
+                    tool_reply("image_generate", serde_json::json!({"prompt": "a red fox"})),
+                    text_reply("Here it is."),
+                ],
+                Some(installed()),
+            )
+            .await;
+            let state = state_for(&url);
+            let root = state.image_engine.root().to_path_buf();
+            crate::imageengine::tests::mark_ready(&root, "flux2-klein-4b-q4");
+            state
+                .image_engine
+                .set_launch(crate::imageengine::tests::fake_launch(&root, &[]));
+            let ws = workspace_with("a.txt", "");
+            let conv = {
+                let conn = state.db.lock().unwrap();
+                crate::imagegen::save(
+                    &conn,
+                    crate::imagegen::ImageGenSettings {
+                        provider: "builtin".into(),
+                        engine_model: "flux2-klein-4b-q4".into(),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+                db::set_setting(&conn, &permission_key("image_generate"), "allow").unwrap();
+                db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+            };
+            let (ch, _) = recording_channel();
+            let args = RunArgs {
+                attachments: Vec::new(),
+                conversation_id: conv.id,
+                model: "m".into(),
+                content: "draw a red fox".into(),
+                use_tools: true,
+                images: Vec::new(),
+            };
+            let turn = crate::auto::run(&state, args, Some(false), &ch);
+            crate::place::asked(crate::hosted::one_job(false, turn))
+                .await
+                .unwrap();
+            state.image_engine.stop().await;
+            std::path::Path::new(&ws)
+                .join("images/a-red-fox.png")
+                .is_file()
+        };
+        let drawn = std::thread::Builder::new()
+            .name("half a worker stack".into())
+            .stack_size(1024 * 1024)
+            .spawn(move || {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap()
+                    .block_on(turn())
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(drawn);
     }
 
     #[tokio::test]
