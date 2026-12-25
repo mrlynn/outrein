@@ -1,0 +1,37 @@
+name: Tauri system libraries
+description: >-
+  Installs the Linux packages Tauri builds against. The downloaded packages are
+  cached for each version of GitHub's runner image, because Ubuntu's mirror
+  usually takes half a minute and sometimes several.
+
+runs:
+  using: composite
+  steps:
+    - id: image
+      if: runner.os == 'Linux'
+      shell: bash
+      run: echo "version=${ImageOS:-linux}-${ImageVersion:-none}" >> "$GITHUB_OUTPUT"
+    - id: debs
+      if: runner.os == 'Linux'
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/tauri-debs
+        key: tauri-debs-${{ runner.arch }}-${{ steps.image.outputs.version }}-${{ hashFiles('.github/actions/tauri-libs/action.yml') }}
+    - if: runner.os == 'Linux'
+      shell: bash
+      env:
+        HIT: ${{ steps.debs.outputs.cache-hit }}
+      run: |
+        debs=~/.cache/tauri-debs
+        if [ "$HIT" = true ] && sudo dpkg --install "$debs"/*.deb > /dev/null; then
+          echo "Installed $(ls "$debs" | wc -l) cached packages"
+          exit 0
+        fi
+        mkdir -p "$debs"
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends --download-only -o Dir::Cache::archives="$debs" \
+          libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+        # apt leaves root-owned working files behind that the cache can't read.
+        sudo rm -rf "$debs/partial" "$debs/lock"
+        sudo chown -R "$USER" "$debs"
+        sudo dpkg --install "$debs"/*.deb > /dev/null

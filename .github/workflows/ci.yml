@@ -22,6 +22,13 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# No debugger runs here. Leaving its data out makes the Rust build and its cache
+# smaller, and a failing test still prints its file and line.
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+# Each step runs scripts/check.mjs, so `npm run check` on your own machine runs
+# the same commands.
 jobs:
   web:
     name: Frontend, tests and bench
@@ -35,31 +42,47 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Frontend type-check and build
-        run: npm run build
+        run: npm run check -- build
       - name: Frontend tests
-        run: npm test
+        run: npm run check -- tests
       - name: Bench checks (each fails on its fixture, passes on its solution)
-        run: npm run bench -- --self-test
+        run: npm run check -- bench
 
-  rust:
-    name: Rust (Linux)
+  lint:
+    name: Rust format and lint (Linux)
     runs-on: ${{ (vars.RUNNER == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "macOS", "outrein"]') || 'ubuntu-latest' }}
-    timeout-minutes: ${{ vars.RUNNER == 'self-hosted' && 90 || 45 }}
+    timeout-minutes: ${{ vars.RUNNER == 'self-hosted' && 45 || 20 }}
     steps:
       - uses: actions/checkout@v4
-      - name: Tauri system libraries
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+      - uses: ./.github/actions/tauri-libs
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          # A cache saved by a pull request is only visible to that pull
+          # request, and saving takes up to a minute. main's serves them all.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Rust format
-        run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+        run: node scripts/check.mjs format
+      - name: Rust lint
+        run: node scripts/check.mjs lint
+
+  rust:
+    name: Rust tests (Linux)
+    runs-on: ${{ (vars.RUNNER == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "macOS", "outrein"]') || 'ubuntu-latest' }}
+    timeout-minutes: ${{ vars.RUNNER == 'self-hosted' && 90 || 45 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/tauri-libs
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          # A cache saved by a pull request is only visible to that pull
+          # request, and saving takes up to a minute. main's serves them all.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # The built-in engine (llama.cpp's llama-server), built once per
       # llama.cpp version and cached, so the engine test runs a real model.
       - name: Cache the built-in engine
@@ -77,11 +100,7 @@ jobs:
           triple=$(rustc -vV | sed -n 's/^host: //p')
           echo "OUTREIN_LLAMA_SERVER=$PWD/src-tauri/binaries/llama-server-$triple" >> "$GITHUB_ENV"
           echo "OUTREIN_TEST_GGUF=$RUNNER_TEMP/tiny.gguf" >> "$GITHUB_ENV"
-      # tauri-build wants the frontend folder to exist; the Rust checks don't need its contents.
-      - run: mkdir -p dist
-      - name: Rust lint
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - name: Rust tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: node scripts/check.mjs rust-tests
       - name: Recipe gallery index
-        run: cargo run --quiet --manifest-path src-tauri/Cargo.toml -- recipe gallery-check --dir gallery
+        run: node scripts/check.mjs gallery
