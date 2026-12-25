@@ -1228,8 +1228,7 @@ pub(crate) mod tests {
         let mut child = cmd.spawn().expect("start fake image engine");
         let stdout = child.stdout.take().expect("fake engine stdout");
         let mut lines = BufReader::new(stdout).lines();
-        // Python can take a while to start on a busy Mac runner.
-        let line = tokio::time::timeout(Duration::from_secs(30), lines.next_line())
+        let line = tokio::time::timeout(Duration::from_secs(5), lines.next_line())
             .await
             .expect("fake engine start timeout")
             .expect("fake engine stdout read")
