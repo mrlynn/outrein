@@ -4,6 +4,7 @@ All notable changes to Outrein are written down here. Each release on GitHub use
 
 ## [Unreleased]
 
+- **The image engine no longer says busy right after a load.** A picture job loads the model, then starts drawing. The helper used to answer the load while it still held the job lock, so the next request could get HTTP 409. It now frees the lock before that reply. A second job that arrives while one is still running still gets busy.
 - **Delete a recipe run, or hide a built-in.** In progress cards, the run header, and the runs list can delete a run. The sheet names the run, removes its conversation and stage progress, and leaves workspace files unless you also move them to the Trash. A recipe you own moves to the Trash; in-progress runs can be kept and stay readable. Built-in recipes can be hidden, then shown again with **Show hidden**. The lock mark stays on built-in cards only. See [docs/recipes.md](docs/recipes.md).
 - **The site shows what shipped.** Home, docs, screenshots and the demo movie now cover Activity, Memory, What the model saw, Auto, the recipe builder, Shared recipes, recipe import, and the Contribute page. See [site/README.md](site/README.md).
 - **The preview sidebar matches the screen.** Chat, Auto, Memory and What the model saw no longer leave Activity selected in the preview used for screenshots.
