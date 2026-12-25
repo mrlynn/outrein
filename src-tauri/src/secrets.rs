@@ -84,6 +84,12 @@ pub fn delete(account: &str) {
     store::delete(&here(account))
 }
 
+/// Makes reading one key take this long, as when macOS asks the person first.
+#[cfg(test)]
+pub fn answer_slowly(account: &str, wait: std::time::Duration) {
+    store::SLOW.lock().unwrap().push((here(account), wait));
+}
+
 #[cfg(test)]
 mod store {
     use super::*;
@@ -91,6 +97,7 @@ mod store {
     use std::sync::Mutex;
 
     static MAP: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+    pub static SLOW: Mutex<Vec<(String, std::time::Duration)>> = Mutex::new(Vec::new());
 
     pub fn set(account: &str, value: &str) -> AppResult<()> {
         MAP.lock()
@@ -100,6 +107,15 @@ mod store {
         Ok(())
     }
     pub fn get(account: &str) -> Option<String> {
+        let slow = SLOW
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(a, _)| a == account)
+            .map(|(_, w)| *w);
+        if let Some(wait) = slow {
+            std::thread::sleep(wait);
+        }
         MAP.lock().unwrap().as_ref()?.get(account).cloned()
     }
     pub fn delete(account: &str) {

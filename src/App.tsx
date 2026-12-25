@@ -171,6 +171,8 @@ import { HANDOFF_PROMPT, SMALLER_STEPS_PROMPT, STRONGER_PROMPT, hintDraft, stron
 import { chatModels, firstAtHome, placeLabel, rememberPlaces } from "./ui/place";
 
 const LAST_MODEL_KEY = "outrein.lastModel";
+/** Waits before asking again for the models of servers that didn't answer, in milliseconds. */
+const ASK_AGAIN = [2_000, 8_000, 20_000];
 const USE_TOOLS_KEY = "outrein.useTools";
 const SIDEBAR_KEY = "outrein.sidebar";
 const FILES_PANE_KEY = "outrein.filesPane";
@@ -557,10 +559,22 @@ export default function App() {
     void api.contextChips(selectedId).then(setContextChips).catch(() => setContextChips([]));
   }, [selectedId, run.messages.length, busy]);
 
-  const loadModels = useCallback(async () => {
-    setModelsLoading(true);
+  /** The model check under way or due, so a newer one replaces it. */
+  const modelCheck = useRef<{ id: number; timer?: number; at: number; missing: boolean }>({ id: 0, at: 0, missing: false });
+  /** Asks the servers for their models. `again` counts the times it asked by itself. */
+  const readModels = useCallback(async (again: number) => {
+    const check = modelCheck.current;
+    const id = ++check.id;
+    window.clearTimeout(check.timer);
+    check.timer = undefined;
+    if (!again) setModelsLoading(true);
     try {
       const { models: found, unreachable } = await api.listModels();
+      if (id !== check.id) return;
+      check.at = Date.now();
+      check.missing = unreachable.length > 0;
+      const wait = check.missing ? ASK_AGAIN[again] : undefined;
+      if (wait) check.timer = window.setTimeout(() => void readModels(again + 1), wait);
       const list = chatModels(found);
       api
         .listBackends()
@@ -571,14 +585,34 @@ export default function App() {
       rememberPlaces(list);
       setModels(list);
       setUnreachable(unreachable.map((u) => u.backendName));
-      setModel((cur) => (list.some((m) => m.key === cur) ? cur : firstAtHome(list)));
+      setModel((cur) => {
+        const has = (key: string) => list.some((m) => m.key === key);
+        // A server that may answer in a moment keeps its model chosen.
+        if (has(cur) || (wait && unreachable.some((u) => cur.startsWith(`${u.backendId}::`)))) return cur;
+        const last = normalizeModelKey(localStorage.getItem(LAST_MODEL_KEY) ?? "");
+        return !cur && has(last) ? last : firstAtHome(list);
+      });
     } catch (e) {
+      if (id !== check.id || again) return;
       setModels([]);
       setError(`Couldn't list models: ${e}`);
     } finally {
-      setModelsLoading(false);
+      if (id === check.id) setModelsLoading(false);
     }
   }, []);
+  const loadModels = useCallback(() => readModels(0), [readModels]);
+  // A server started while Outrein was in the background is found on the way back.
+  useEffect(() => {
+    const check = modelCheck.current;
+    const onFocus = () => {
+      if (check.missing && !check.timer && Date.now() - check.at > 30_000) void readModels(ASK_AGAIN.length);
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.clearTimeout(check.timer);
+    };
+  }, [readModels]);
 
   // A model that lands while any screen is open joins the picker.
   const download = useEngineDownload();

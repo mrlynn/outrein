@@ -1,0 +1,1 @@
+- **Local models come back by themselves.** If macOS asked about the Keychain while Outrein was starting, every local server could look switched off, and only OpenRouter models were listed. That question no longer holds up the local servers. A server that doesn't answer is asked again a few times, and when you return to Outrein, so Refresh models is rarely needed.
