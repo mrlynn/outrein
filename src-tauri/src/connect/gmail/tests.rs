@@ -94,6 +94,10 @@ impl Box {
                 json!({ "id": id })
             }
             ("GET", "messages") => {
+                let narrow = ask
+                    .iter()
+                    .any(|(k, v)| k == "q" || (k == "labelIds" && v != "INBOX"));
+                assert!(narrow, "never reads the whole inbox");
                 let from = ask
                     .iter()
                     .find(|(k, _)| k == "q")
@@ -122,6 +126,23 @@ impl Box {
                     out["nextPageToken"] = json!((at + PER_PAGE).to_string());
                 }
                 out
+            }
+            ("GET", one) if one.starts_with("threads/") => {
+                let id = one.strip_prefix("threads/").unwrap();
+                let all: Vec<Value> = mail
+                    .iter()
+                    .filter(|m| m.1 == id)
+                    .map(|m| {
+                        json!({ "id": m.0, "labelIds": m.4, "payload": { "headers": [
+                            { "name": "From", "value": m.2 }, { "name": "Subject", "value": m.3 },
+                        ]}})
+                    })
+                    .collect();
+                if all.is_empty() {
+                    let no = json!({ "error": { "message": "Requested entity was not found." } });
+                    return (404, no.to_string());
+                }
+                json!({ "messages": all })
             }
             ("GET", one) => {
                 let id = one.strip_prefix("messages/").unwrap();
@@ -216,8 +237,7 @@ async fn thousands_leave_with_one_yes_and_come_back() {
     }
     gmail.add("s1", "s", "Shop <a@shop.example>", "Receipt", &["STARRED"]);
     gmail.add("a1", "a", "Ann <ann@example.com>", "Lunch?", &[]);
-    // The shop's thread has an answer in it, which goes along.
-    gmail.add("m0b", "t0", "Ann <ann@example.com>", "Re: Sale", &[]);
+    gmail.add("m0b", "t0", "Shop <a@shop.example>", "Re: Sale", &[]);
     let before = gmail.inbox();
     let (state, conv) = state();
     let app = web::by_id("gmail").unwrap();
@@ -267,7 +287,8 @@ async fn picked_emails_are_the_only_ones_that_go() {
     let url = gmail.open().await;
     FAKE.scope(url, async {
         // A search beside the ids doesn't widen them, and a made-up id is nothing.
-        let mut args = json!({ "query": "from:example.com", "threadIds": ["t2", "t9"] });
+        // Some models write the list as text.
+        let mut args = json!({ "query": "from:example.com", "threadIds": "[\"t2\", \"t9\"]" });
         let ask = prepare(&mut args).await.unwrap();
         assert_eq!(ask.action, "archive 1 email");
         // Gmail is busy at first.

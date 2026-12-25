@@ -9,7 +9,7 @@
 //!
 //! Only labels change here. Nothing in this file sends, trashes or deletes.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::time::Duration;
 
 use futures_util::{StreamExt, TryStreamExt, stream};
@@ -34,7 +34,7 @@ const API: &str = "https://gmail.googleapis.com/gmail/v1/users/me";
 const PER_CHANGE: usize = 1000;
 /// And lists this many per page.
 const PER_PAGE: usize = 500;
-/// Pages of the inbox read before giving up: 100,000 emails.
+/// Pages of a search read before giving up: 100,000 emails.
 const PAGES: usize = 200;
 /// Emails the card names. Each takes a request, and Gmail allows a person
 /// about 300 of those a minute.
@@ -182,35 +182,100 @@ impl Gmail {
                 return Ok(out);
             }
         }
-        Err("This inbox has too many emails to go through at once. Use a narrower search.".into())
+        Err(
+            "More than 100,000 emails match. Use a narrower search, such as one year at a time."
+                .into(),
+        )
     }
 
-    async fn email(&self, id: &str) -> Result<Email, String> {
-        let ask = [
-            ("format", "metadata"),
-            ("metadataHeaders", "From"),
-            ("metadataHeaders", "Subject"),
-        ];
-        let path = format!("messages/{id}");
-        let got = self.send(Method::GET, &path, &ask, None).await?;
-        let header = |name: &str| {
-            got["payload"]["headers"]
+    /// What a search finds in the inbox. Only the search's own hits are read:
+    /// an inbox can hold hundreds of thousands of emails.
+    async fn search(&self, query: &str) -> Result<Found, String> {
+        let hits = self.inbox(&[], Some(query)).await?;
+        let starred: HashSet<String> = match hits.is_empty() {
+            true => HashSet::new(),
+            false => {
+                let all = self.inbox(&["STARRED"], Some(query)).await?;
+                all.into_iter().map(|(_, thread)| thread).collect()
+            }
+        };
+        let mut found = Found::default();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut kept: HashSet<String> = HashSet::new();
+        let mut first = Vec::new();
+        for (id, thread) in hits {
+            if starred.contains(&thread) {
+                kept.insert(thread);
+                continue;
+            }
+            if seen.insert(thread) && first.len() < NAMED {
+                first.push(id.clone());
+            }
+            found.messages.push(id);
+        }
+        found.threads = seen.len();
+        found.starred = kept.len();
+        let mut named = Vec::new();
+        for id in &first {
+            named.push(self.email(id));
+        }
+        found.named = stream::iter(named).buffered(AT_ONCE).try_collect().await?;
+        Ok(found)
+    }
+
+    /// The threads the model picked, as far as they are in the inbox.
+    async fn pick(&self, ids: &[String]) -> Result<Found, String> {
+        let mut asked = Vec::new();
+        for id in ids.iter().filter(|id| plain_id(id)) {
+            asked.push(self.open_thread(id));
+        }
+        let all: Vec<Value> = stream::iter(asked).buffered(AT_ONCE).try_collect().await?;
+        let mut found = Found::default();
+        for thread in all {
+            let has = |m: &Value, label: &str| {
+                super::google::strings(&m["labelIds"]).contains(&label.to_string())
+            };
+            let messages: Vec<&Value> = thread["messages"]
                 .as_array()
                 .into_iter()
                 .flatten()
-                .find(|h| {
-                    h["name"]
-                        .as_str()
-                        .is_some_and(|n| n.eq_ignore_ascii_case(name))
-                })
-                .and_then(|h| h["value"].as_str())
-                .map(|v| v.trim().to_string())
-                .filter(|v| !v.is_empty())
-        };
-        Ok(Email {
-            from: header("From").unwrap_or_else(|| "(no sender)".into()),
-            subject: header("Subject").unwrap_or_else(|| "(no subject)".into()),
-        })
+                .collect();
+            let inside: Vec<&&Value> = messages.iter().filter(|m| has(m, "INBOX")).collect();
+            let Some(last) = inside.last() else {
+                continue;
+            };
+            if messages.iter().any(|m| has(m, "STARRED")) {
+                found.starred += 1;
+                continue;
+            }
+            found.threads += 1;
+            if found.named.len() < NAMED {
+                found.named.push(headers(last));
+            }
+            found.messages.extend(
+                inside
+                    .iter()
+                    .filter_map(|m| m["id"].as_str().map(String::from)),
+            );
+        }
+        Ok(found)
+    }
+
+    /// A thread with its labels and headers. An id Gmail doesn't know is no
+    /// reason to leave the others, so it comes back empty.
+    async fn open_thread(&self, id: &str) -> Result<Value, String> {
+        let path = format!("threads/{id}");
+        match self.send(Method::GET, &path, HEADERS, None).await {
+            Err(e) if e.contains("not found") || e.contains("Invalid id") => Ok(Value::Null),
+            other => other,
+        }
+    }
+
+    async fn email(&self, id: &str) -> Result<Email, String> {
+        let path = format!("messages/{id}");
+        Ok(headers(
+            &self.send(Method::GET, &path, HEADERS, None).await?,
+        ))
     }
 
     async fn change(&self, emails: &[String], add: &[&str], remove: &[&str]) -> Result<(), String> {
@@ -264,6 +329,60 @@ impl Gmail {
     }
 }
 
+/// Asks for an email's sender and subject, and nothing it says.
+const HEADERS: &[(&str, &str)] = &[
+    ("format", "metadata"),
+    ("metadataHeaders", "From"),
+    ("metadataHeaders", "Subject"),
+];
+
+fn headers(message: &Value) -> Email {
+    let header = |name: &str| {
+        message["payload"]["headers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|h| {
+                h["name"]
+                    .as_str()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(name))
+            })
+            .and_then(|h| h["value"].as_str())
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    Email {
+        from: header("From").unwrap_or_else(|| "(no sender)".into()),
+        subject: header("Subject").unwrap_or_else(|| "(no subject)".into()),
+    }
+}
+
+/// What will leave the inbox.
+#[derive(Default)]
+struct Found {
+    messages: Vec<String>,
+    threads: usize,
+    /// Threads that stay because of a star.
+    starred: usize,
+    /// The first of them, for the card.
+    named: Vec<Email>,
+}
+
+/// The ids a model gave. Some models write a list as text.
+fn ids(given: &Value) -> Vec<String> {
+    let mut out = super::google::strings(given);
+    if let Some(text) = given.as_str() {
+        out = text
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|t| !t.is_empty())
+            .map(String::from)
+            .collect();
+    }
+    let mut seen = HashSet::new();
+    out.retain(|id| seen.insert(id.clone()));
+    out
+}
+
 /// The address of a request can say what was searched for, so it stays out.
 fn lost(e: &reqwest::Error) -> String {
     match e.is_timeout() {
@@ -304,12 +423,7 @@ pub async fn prepare(args: &mut Value) -> Result<Ask, String> {
             .filter(|t| !t.is_empty())
             .map(String::from)
     };
-    let picked: HashSet<String> = args["threadIds"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|v| v.as_str().map(String::from))
-        .collect();
+    let picked = ids(&args["threadIds"]);
     let (query, label) = (text("query"), text("label"));
     if picked.is_empty() && query.is_none() {
         return Err("say which emails: a query, or threadIds from search_threads.".into());
@@ -318,48 +432,17 @@ pub async fn prepare(args: &mut Value) -> Result<Ask, String> {
     let gmail = Gmail::open().await?;
     // The ids say more exactly what is meant than a search beside them.
     let by_search = query.as_deref().filter(|_| picked.is_empty());
-    let wanted: HashSet<String> = match by_search {
-        Some(query) => {
-            let hits = gmail.inbox(&[], Some(query)).await?;
-            hits.into_iter().map(|(_, thread)| thread).collect()
-        }
-        None => picked,
+    let found = match by_search {
+        Some(query) => gmail.search(query).await?,
+        None => gmail.pick(&picked).await?,
     };
-    let starred: HashSet<String> = {
-        let all = gmail.inbox(&["STARRED"], None).await?;
-        all.into_iter().map(|(_, thread)| thread).collect()
-    };
-    // An email with several messages leaves only when all of them do.
-    let mut threads: Vec<String> = Vec::new();
-    let mut newest: HashMap<String, String> = HashMap::new();
-    let mut messages: Vec<String> = Vec::new();
-    let mut kept: HashSet<String> = HashSet::new();
-    for (id, thread) in gmail.inbox(&[], None).await? {
-        if !wanted.contains(&thread) {
-            continue;
-        }
-        if starred.contains(&thread) {
-            kept.insert(thread);
-            continue;
-        }
-        if !newest.contains_key(&thread) {
-            newest.insert(thread.clone(), id.clone());
-            threads.push(thread);
-        }
-        messages.push(id);
-    }
-    if threads.is_empty() {
-        return Err(match kept.len() {
+    let count = found.threads;
+    if count == 0 {
+        return Err(match found.starred {
             0 => "none of the emails in the inbox match, so there is nothing to archive.".into(),
             _ => "only starred emails match, and those stay in the inbox.".to_string(),
         });
     }
-
-    let mut named = Vec::new();
-    for thread in threads.iter().take(NAMED) {
-        named.push(gmail.email(&newest[thread]));
-    }
-    let list: Vec<Email> = stream::iter(named).buffered(AT_ONCE).try_collect().await?;
     let mut details = vec![detail(
         "Which",
         match by_search {
@@ -370,22 +453,21 @@ pub async fn prepare(args: &mut Value) -> Result<Ask, String> {
     if let Some(label) = &label {
         details.push(detail("Label", label.clone()));
     }
-    if !kept.is_empty() {
+    if found.starred > 0 {
         details.push(detail(
             "Staying",
-            format!("{} with a star", emails(kept.len())),
+            format!("{} with a star", emails(found.starred)),
         ));
     }
-    let count = threads.len();
-    args["messages"] = json!(messages);
+    args["messages"] = json!(found.messages);
     args["count"] = json!(count);
     Ok(Ask {
         app: "gmail",
         action: format!("archive {}", emails(count)),
         details,
         emails: Some(Emails {
-            more: count - list.len(),
-            list,
+            more: count - found.named.len(),
+            list: found.named,
         }),
         caution: Some(
             "They leave your inbox and stay in All Mail. Nothing is deleted, and you can undo it."

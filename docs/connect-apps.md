@@ -60,7 +60,7 @@ The card for a change looks up what it is about, so a reply says which email it 
 
 ![One card for 1,284 emails](connect-apps/archive-many-light.webp)
 
-Google describes its 48 tools at length, about 28,000 tokens, more than many local models can hold. Outrein offers 15 of them, and one of its own, in short words, about 1,800 tokens. Long emails are cut, and a thread starts with its newest email.
+Google describes its 48 tools at length, about 28,000 tokens, more than many local models can hold. Outrein offers 15 of them, and one of its own, in short words, about 1,800 tokens. A list of threads is one line each, so 50 take under 10,000 characters where Google's answer has about 30,000. Long emails are cut, and a thread starts with its newest email.
 
 Google wants a client secret from every app, and wants it kept out of public code. A copy you build yourself has no Gmail and Google Drive cards until you put one in `src-tauri/google.key` (git ignores it) or in `OUTREIN_GOOGLE_SECRET`. The release workflow reads the repository secret of that name. The secret ends up inside the app, so it guards nothing: your sign-in is protected by PKCE and the key in your Keychain.
 
