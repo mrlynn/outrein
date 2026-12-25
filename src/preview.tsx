@@ -1449,6 +1449,40 @@ A one-page tip calculator that splits the bill.
 | People | 3       |
 `;
 
+const MADE_SVG = `<svg viewBox="0 0 320 180">
+  <rect width="320" height="180" rx="14" fill="#dfe9e4"/>
+  <circle cx="236" cy="58" r="24" fill="#e2a94b"/>
+  <path d="M0 132 Q80 84 160 122 T320 108 V166 Q320 180 306 180 H14 Q0 180 0 166 Z" fill="#6f9488"/>
+  <path d="M0 152 Q90 118 180 148 T320 140 V166 Q320 180 306 180 H14 Q0 180 0 166 Z" fill="#2f5d57"/>
+</svg>`;
+
+const MADE_SCRIPT = `import csv
+from collections import defaultdict
+from pathlib import Path
+
+totals = defaultdict(float)
+with Path("spending.csv").open() as f:
+    for row in csv.DictReader(f):
+        totals[row["category"]] += float(row["amount"])
+
+for category, total in sorted(totals.items(), key=lambda t: -t[1]):
+    print(f"{category:<12}{total:>8.2f}")
+`;
+
+/** A chat whose turns each saved something: a drawing, a script, a packing list. */
+const MADE_CHAT: Message[] = (
+  [
+    ["Draw me a small landscape at sunrise as an SVG.", "sunrise.svg", MADE_SVG, "Two rows of hills with the sun just up."],
+    ["Write a Python script that totals spending.csv by category.", "totals.py", MADE_SCRIPT, "It reads **spending.csv** and prints each category with its total, largest first."],
+    ["Make a file called packing.txt for a weekend by the sea.", "packing.txt", "Swimsuit and towel\nRain jacket\nTwo warm layers\nSunscreen\nBook\nPhone charger\n", "Your packing list is ready."],
+  ] as const
+).flatMap(([ask, path, content, answer], i): Message[] => [
+  { ...IMAGE_CHAT[0], id: `mu${i}`, images: null, content: ask },
+  { ...IMAGE_CHAT[1], id: `ma${i}`, content: "", toolCalls: [{ id: `mc${i}`, name: "write_file", arguments: { path, content } }] },
+  { ...IMAGE_CHAT[1], id: `mt${i}`, role: "tool", model: null, content: `Wrote ${content.length} bytes to ${path}`, toolCallId: `mc${i}`, toolName: "write_file", toolOk: true },
+  { ...IMAGE_CHAT[1], id: `mf${i}`, content: answer },
+]);
+
 const FILES_CHAT: Message[] = [
   {
     ...ARTIFACT_CHAT[0],
@@ -2183,6 +2217,7 @@ type Screen =
   | "files-changes"
   | "files-image"
   | "files-empty"
+  | "made"
   | ListenScreen
   | "update-ready"
   | "update-sheet"
@@ -2478,6 +2513,7 @@ function screenFromHash(): Screen {
     case "files-changes":
     case "files-image":
     case "files-empty":
+    case "made":
     case "listen-start":
     case "listen-first":
     case "listen-getting":
@@ -2746,6 +2782,7 @@ function sectionFor(screen: Screen): Section {
     case "files-changes":
     case "files-image":
     case "files-empty":
+    case "made":
     case "listen-start":
     case "listen-first":
     case "listen-getting":
@@ -4802,6 +4839,24 @@ function PreviewScreens() {
         )}
         {screen.startsWith("files") && (
           <FilesPreview screen={screen as "files" | "files-changes" | "files-image" | "files-empty"} />
+        )}
+        {screen === "made" && (
+          <ScreenFrame
+            title="A weekend by the sea"
+            active
+            column
+            footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Message Gemma 3 4B" modelControl={<ComposerModelButton name="Gemma 3 4B" onClick={() => {}} />} />}
+          >
+            <MessageList
+              messages={MADE_CHAT}
+              streamingText={null}
+              streamingModel="ollama::gemma3:4b"
+              awaiting={new Set()}
+              notices={[]}
+              onDecide={() => {}}
+              fileActions={{ scratch: true, open: () => {}, reveal: () => {}, saveAs: () => {}, preview: () => {} }}
+            />
+          </ScreenFrame>
         )}
         {screen.startsWith("listen-") && <ListenPreview screen={screen as ListenScreen} />}
         {(screen === "remember" || screen === "library-keep") && (

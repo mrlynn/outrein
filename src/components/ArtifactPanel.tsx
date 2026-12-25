@@ -25,6 +25,7 @@ import {
   langOf,
   sameRef,
   sandboxHtml,
+  svgUrl,
   withDisk,
   type ArtifactRef,
   type ArtifactVersion,
@@ -431,7 +432,7 @@ function FileView({ artifact, messages, files, onBack, readFile, readImage, file
             <Box
               component="img"
               alt={`Preview of ${artifact.title}`}
-              src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(content)}`}
+              src={svgUrl(content)}
               sx={{ maxWidth: "100%", maxHeight: "100%" }}
             />
           </Box>
@@ -444,7 +445,7 @@ function FileView({ artifact, messages, files, onBack, readFile, readImage, file
         ) : (
           <Box sx={{ flex: 1, minHeight: 0, overflow: "auto", px: 1.5, "& > div": { mt: 1.5 } }}>
             <ArtifactContext.Provider value={null}>
-              <CodeBlock code={content} lang={lang} copy={null}>
+              <CodeBlock code={content} lang={lang} copy={null} plain>
                 {content}
               </CodeBlock>
             </ArtifactContext.Provider>

@@ -1,0 +1,3 @@
+- **What you ask for appears in the reply.** When Pip saves a picture, a drawing, a script or a text, the chat now shows it under the answer, with Copy, Open, Show in Finder and Save As. Before, you got a file name to click. Long files start short, and a bigger piece of work still lists its files by name.
+- **SVG in a reply is drawn.** Its code is one click away.
+- **Pip is told to answer in the chat.** Without a folder, models were told to save things "rather than pasting it into the chat". Now words and short code belong in the reply, and files are for when you ask for one.
