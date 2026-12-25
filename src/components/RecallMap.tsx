@@ -3,6 +3,7 @@ import { Box, Button, Typography } from "@mui/material";
 import CheckIcon from "@mui/icons-material/CheckRounded";
 import CloseIcon from "@mui/icons-material/CloseRounded";
 import { api, modelName, type ModelEntry, type RecallCell, type RecallRun } from "../api";
+import { firstAtHome } from "../ui/place";
 
 export const RECALL_SIZES = [1024, 2048, 4096];
 export const RECALL_DEPTHS = [0.1, 0.3, 0.5, 0.7, 0.9];
@@ -16,7 +17,7 @@ interface Props {
 }
 
 export function RecallMap({ models, fixture = null }: Props) {
-  const [model, setModel] = useState(models[0]?.key ?? "");
+  const [model, setModel] = useState(firstAtHome(models));
   const [run, setRun] = useState<RecallRun | null>(fixture);
   const [progress, setProgress] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -31,8 +32,8 @@ export function RecallMap({ models, fixture = null }: Props) {
   }, [fixture]);
 
   useEffect(() => {
-    if (model || !models[0]) return;
-    setModel(models[0].key);
+    if (model) return;
+    setModel(firstAtHome(models));
   }, [model, models]);
 
   async function start() {

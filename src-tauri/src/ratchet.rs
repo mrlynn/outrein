@@ -1098,6 +1098,12 @@ fn closing(c: &Cycle) -> String {
     }
 }
 
+/// Why these models can't be measured by a run nobody is watching.
+fn off_limits(state: &crate::AppState, models: &[String]) -> Option<String> {
+    let refused = models.iter().find_map(|m| state.check_place(m).err())?;
+    Some(refused.to_string())
+}
+
 /// The models a change is measured with: the item's, else the charter's.
 fn subjects(item: &Item, charter: &Charter) -> Vec<String> {
     match &item.model {
@@ -1140,6 +1146,10 @@ async fn cycle(
         save_cycle(&state.db.lock().unwrap(), c)
     };
     save_cycle(&state.db.lock().unwrap(), &c)?;
+    if let Some(why) = off_limits(state, &models) {
+        finish(&mut c, FAILED, why)?;
+        return Ok(c);
+    }
     if models.is_empty() {
         finish(
             &mut c,
@@ -1465,6 +1475,10 @@ async fn code_cycle(
         save_cycle(&state.db.lock().unwrap(), c)
     };
     save_cycle(&state.db.lock().unwrap(), &c)?;
+    if let Some(why) = off_limits(state, &models) {
+        finish(&mut c, FAILED, why)?;
+        return Ok(c);
+    }
     if models.is_empty() {
         finish(&mut c, FAILED, "No model to measure with.".into())?;
         return Ok(c);

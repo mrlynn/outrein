@@ -13,6 +13,7 @@ import {
   type TraceHead,
   type TraceView,
 } from "../api";
+import { nameAndPlace, whereItRan } from "../ui/place";
 import { EmptyNote, ErrorNote } from "./learn";
 import { CostChip } from "./CostChip";
 import { ScreenFrame } from "./frame";
@@ -538,7 +539,7 @@ export function InspectorView({
             )}
             {probe && (
               <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5, minHeight: 0, overflow: "auto" }}>
-                <RunHeader title={probe.title} model={probe.models.map(modelName).join(", ")} when={probe.createdAt} kind="Probe" estimate={probe.estimate} />
+                <RunHeader title={probe.title} model={probe.models.map(nameAndPlace).join(", ")} when={probe.createdAt} kind="Probe" estimate={probe.estimate} />
                 {probe.results.map((result) => (
                   <Box key={result.id} sx={{ minHeight: 360, display: "flex", flexDirection: "column" }}>
                     <Typography sx={{ fontSize: 16, fontWeight: 600, mb: 0.75 }}>
@@ -717,7 +718,8 @@ function RunHeader({
   estimate?: TraceView["estimate"];
   costOpen?: boolean;
 }) {
-  const bits = [kind, model, formatWhen(when), duration].filter((item): item is string => Boolean(item));
+  const where = model && whereItRan(model);
+  const bits = [kind, model && modelName(model), where, formatWhen(when), duration].filter((item): item is string => Boolean(item));
   return (
     <Box sx={{ mb: 0.75 }}>
       <Typography component="h2" sx={{ fontSize: 22, fontWeight: 650, letterSpacing: "-0.02em", lineHeight: 1.25 }}>

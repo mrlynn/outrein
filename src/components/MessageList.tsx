@@ -20,6 +20,7 @@ import type { ContextChip } from "../api";
 import { HandoffNote } from "./HandoffNote";
 import { StuckNote, type StuckActions } from "./StuckNote";
 import { ChatPip, type ChatPose } from "../art/PipScene";
+import { nameAndPlace } from "../ui/place";
 
 interface Props {
   onOpenChat?: (chatId: string, messageId?: string) => void;
@@ -474,7 +475,7 @@ export function MessageList({
         const turn = ends.get(i);
         // The newest turn's actions wait until its reply has finished.
         const showActions = !!turn && (onRetry || onBranch || versionOf.has(turn)) && !(busy && i === lastEnd);
-        const fullName = m.role === "assistant" && m.model ? modelName(m.model) : null;
+        const fullName = m.role === "assistant" && m.model ? nameAndPlace(m.model) : null;
         // A folded turn shows only its answer, so the answer names the model.
         const name = fullName && ((folded && work && i === work.final) || namesModel(messages, i)) ? fullName : null;
         // Empty steps (only tool calls, or a reply that was all whitespace)

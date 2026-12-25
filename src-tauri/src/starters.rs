@@ -556,6 +556,7 @@ mod tests {
             base_url: std::env::var("OH_LIVE_URL")
                 .unwrap_or_else(|_| "http://localhost:11434".into()),
             api_key: None,
+            key_ref: None,
             enabled: true,
             builtin: true,
             auto: false,

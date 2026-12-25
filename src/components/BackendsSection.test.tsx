@@ -15,9 +15,9 @@ const ready: ModelList = {
     capabilities: { chat: true, vision: false, tools: null, embeddings: false, modelType: "llm", contextLength: 40960 } }],
   unreachable: [], warnings: [],
 };
-function Editor() {
-  const [backends, setBackends] = useState([preset]);
-  return <BackendsSection backends={backends} onChange={setBackends} />;
+function Editor({ start = preset, onEdit }: { start?: BackendConfig; onEdit?: (b: BackendConfig[]) => void }) {
+  const [backends, setBackends] = useState([start]);
+  return <BackendsSection backends={backends} onChange={(b) => { setBackends(b); onEdit?.(b); }} />;
 }
 beforeEach(() => vi.clearAllMocks());
 
@@ -25,7 +25,7 @@ describe("a server that isn't on this Mac", () => {
   it("is off limits to Auto until switched on, and again once its address changes", async () => {
     const user = userEvent.setup();
     render(<Editor />);
-    const allow = () => screen.queryByRole("switch", { name: /Let Auto use OMLX/ }) as HTMLInputElement | null;
+    const allow = () => screen.queryByRole("switch", { name: /Let Outrein use OMLX by itself/ }) as HTMLInputElement | null;
     expect(allow()).toBeNull();
     const url = screen.getByLabelText("URL");
     await user.clear(url);
@@ -35,6 +35,19 @@ describe("a server that isn't on this Mac", () => {
     expect(allow()?.checked).toBe(true);
     await user.type(url, "2");
     expect(allow()?.checked).toBe(false);
+  });
+});
+
+describe("a saved key", () => {
+  it("is never shown, and can be forgotten", async () => {
+    const user = userEvent.setup();
+    const onEdit = vi.fn();
+    render(<Editor start={{ ...preset, keyRef: "server.1" }} onEdit={onEdit} />);
+    const key = screen.getByLabelText("API key") as HTMLInputElement;
+    expect([key.value, key.placeholder]).toEqual(["", "Saved"]);
+    await user.click(screen.getByRole("button", { name: "Forget the key for OMLX" }));
+    expect(onEdit).toHaveBeenLastCalledWith([expect.objectContaining({ apiKey: "", keyRef: null })]);
+    expect(screen.queryByRole("button", { name: /Forget the key/ })).toBeNull();
   });
 });
 
