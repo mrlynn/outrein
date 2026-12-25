@@ -88,7 +88,7 @@ export function splitThink(input: string): { visible: string; reasoning: string 
   return { visible: visible.trim(), reasoning: reasoning.trim() };
 }
 
-function CopyButton({ text, label }: { text: string; label: string }) {
+export function CopyButton({ text, label }: { text: string; label: string }) {
   const [done, setDone] = useState(false);
   return (
     <Tooltip title={done ? "Copied" : label}>

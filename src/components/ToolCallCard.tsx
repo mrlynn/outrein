@@ -1,6 +1,6 @@
 import { Pip } from "../art/pip/Pip";
 import { useEffect, useRef, useState } from "react";
-import { isPanelFile } from "../ui/artifacts";
+import { isPanelFile, svgUrl } from "../ui/artifacts";
 import { Box, Button, CircularProgress, Collapse, TextField, Typography } from "@mui/material";
 import TerminalIcon from "@mui/icons-material/TerminalRounded";
 import DescriptionIcon from "@mui/icons-material/DescriptionOutlined";
@@ -85,10 +85,10 @@ export function editedFile(call: ToolCall, result: Message | undefined): string 
 export function svgPreview(call: ToolCall, file: string | null): string | null {
   const content = (call.arguments as Arg).content;
   if (!file || !/\.svg$/i.test(file) || typeof content !== "string" || !content.includes("<svg")) return null;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(content)}`;
+  return svgUrl(content);
 }
 
-function FileRow({ file, actions }: { file: string; actions: FileActions }) {
+export function FileRow({ file, actions }: { file: string; actions: FileActions }) {
   const name = file.split("/").pop() || file;
   return (
     <Box

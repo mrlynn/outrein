@@ -11,6 +11,8 @@ import { ToolCallCard, editedFile, savedFile, type FileActions } from "./ToolCal
 import { ToolCallGroup, type GroupedCall } from "./ToolCallGroup";
 import FileIcon from "@mui/icons-material/InsertDriveFileOutlined";
 import { baseName, isPanelFile, samePath } from "../ui/artifacts";
+import { madeInTurn } from "../ui/made";
+import { MadeFiles } from "./MadeFiles";
 import { useFeatures } from "../features";
 import { formatDuration, livePip, liveStatus, summarizeWork } from "../ui/work";
 import { INTERRUPTED_STEP } from "../recipes/types";
@@ -463,13 +465,21 @@ export function MessageList({
               quiet={quiet}
             />
           ) : null;
+        // What the turn made, under its answer. A guided recipe shows its files on its own surface.
+        const finished = work && !live && !asking && !quiet && (i === work.first || i === work.final);
+        const made = finished
+          ? madeInTurn(messages, work.start, work.end, splitThink(messages[work.final].content).visible, !!fileActions?.scratch)
+          : [];
         // Folded: the steps between the question and the answer are hidden.
         if (folded && work && m.role === "assistant" && i !== work.final) {
           return workLine ? (
             <Box key={m.id}>
               {workLine}
               {fileActions?.preview && (
-                <TurnFiles files={turnFiles(messages.slice(work.start, work.end + 1))} onPreview={fileActions.preview} />
+                <TurnFiles
+                  files={turnFiles(messages.slice(work.start, work.end + 1)).filter((f) => !made.some((x) => samePath(x.path, f)))}
+                  onPreview={fileActions.preview}
+                />
               )}
             </Box>
           ) : null;
@@ -565,6 +575,7 @@ export function MessageList({
                 ))}
               </Box>
             )}
+            {work && i === work.final && <MadeFiles files={made} actions={fileActions} />}
             {showActions && turn && (
               <TurnActions
                 models={retryModels}

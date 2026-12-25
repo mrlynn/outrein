@@ -62,6 +62,13 @@ export function kindOf(ref: Pick<ArtifactRef, "path" | "lang" | "image">, conten
   return "code";
 }
 
+/** An SVG as an image URL. Drawn as an image, scripts in it can't run. */
+export function svgUrl(svg: string): string {
+  // An image needs the namespace, which models leave out because inline SVG in HTML doesn't.
+  const drawn = /<svg[^>]*\sxmlns=/i.test(svg) ? svg : svg.replace(/<svg(?=[\s>/])/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(drawn)}`;
+}
+
 /** True for files worth opening in the pane: text the app can show, or an image. Not binaries. */
 export function isPanelFile(path: string): boolean {
   return !/\.(heic|pdf|zip|gz|tar|dmg|bin|exe|so|dylib|wasm|mp3|mp4|mov|wav)$/i.test(path);

@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { Box, Typography, useColorScheme } from "@mui/material";
 import { highlight, resolveLang } from "./highlight";
 import { renderMermaid } from "./mermaid";
-import { worthAPanel } from "../ui/artifacts";
+import { kindOf, svgUrl, worthAPanel } from "../ui/artifacts";
 
 /** True while the reply around a code block is still streaming. */
 export const StreamingContext = createContext(false);
@@ -22,6 +22,8 @@ interface Props {
   copy: ReactNode;
   /** The plain block, shown until highlighting is ready and when it fails. */
   children: ReactNode;
+  /** Always shows the code, for places that draw it elsewhere. */
+  plain?: boolean;
 }
 
 const headerSx = {
@@ -48,9 +50,9 @@ const toggleSx = {
 /**
  * A fenced code block: a header with its language and Copy, then the code.
  * Highlighting waits until the reply has finished streaming, so a growing
- * block is not re-highlighted on every chunk. ```mermaid blocks draw.
+ * block is not re-highlighted on every chunk. ```mermaid blocks and SVG draw.
  */
-export function CodeBlock({ code, lang, copy, children }: Props) {
+export function CodeBlock({ code, lang, copy, children, plain = false }: Props) {
   const streaming = useContext(StreamingContext);
   const openArtifact = useContext(ArtifactContext);
   const mermaid = lang?.toLowerCase() === "mermaid";
@@ -58,6 +60,8 @@ export function CodeBlock({ code, lang, copy, children }: Props) {
   const [svg, setSvg] = useState<string | null>(null);
   const [diagramError, setDiagramError] = useState<string | null>(null);
   const [showCode, setShowCode] = useState(false);
+  const [badDrawing, setBadDrawing] = useState(false);
+  useEffect(() => setBadDrawing(false), [code]);
 
   useEffect(() => {
     if (streaming || mermaid || !resolveLang(lang)) return;
@@ -90,6 +94,7 @@ export function CodeBlock({ code, lang, copy, children }: Props) {
   }, [code, streaming, mermaid, dark]);
 
   const diagram = mermaid && svg && !showCode;
+  const drawable = !plain && !streaming && !badDrawing && /<\/svg>\s*$/i.test(code) && kindOf({ lang }, code) === "svg";
   return (
     <Box
       sx={{
@@ -114,6 +119,11 @@ export function CodeBlock({ code, lang, copy, children }: Props) {
             {showCode ? "Show diagram" : "Show code"}
           </Box>
         )}
+        {drawable && (
+          <Box component="button" type="button" onClick={() => setShowCode((v) => !v)} sx={toggleSx}>
+            {showCode ? "Show drawing" : "Show code"}
+          </Box>
+        )}
         {openArtifact && !streaming && worthAPanel(code, lang) && (
           <Box
             component="button"
@@ -136,6 +146,16 @@ export function CodeBlock({ code, lang, copy, children }: Props) {
           sx={{ p: 1.5, overflowX: "auto", display: "flex", justifyContent: "center", "& svg": { maxWidth: "100%", height: "auto" } }}
           dangerouslySetInnerHTML={{ __html: svg }}
         />
+      ) : drawable && !showCode ? (
+        <Box sx={{ p: 1.5, display: "flex", justifyContent: "center", bgcolor: "var(--oh-content)" }}>
+          <Box
+            component="img"
+            src={svgUrl(code)}
+            alt="SVG drawing"
+            onError={() => setBadDrawing(true)}
+            sx={{ maxWidth: "100%", maxHeight: 420 }}
+          />
+        </Box>
       ) : html ? (
         <Box
           className="oh-shiki"

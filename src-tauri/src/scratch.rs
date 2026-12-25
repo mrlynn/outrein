@@ -83,8 +83,9 @@ pub fn prompt_note(path: &str) -> String {
     format!(
         "The user has not chosen a workspace folder for this chat, so you have a private scratch folder at `{path}`. \
          File paths in tool calls are relative to it, and run_shell starts there. \
-         When the user asks you to make a file (code, an SVG, a document, an image), save it there with your tools rather than pasting it into the chat: \
-         the app shows each saved file in the chat with Open and Show in Finder, and the user can move the files to a folder of their own. \
+         The user reads your reply, not that folder. When they ask for words, an answer or a few lines of code, write all of it in your reply and don't save it. \
+         When they ask for a file, or for something to open or run (a web page, a drawing, a script), save it there once with your tools: \
+         the app shows what you saved right under your reply, so say in a sentence what it is instead of pasting it again. \
          Do not ask the user to choose a folder just to save something. Only ask for one when they want you to work on files they already have."
     )
 }
