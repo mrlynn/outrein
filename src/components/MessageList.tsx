@@ -11,7 +11,8 @@ import { ToolCallCard, editedFile, savedFile, type FileActions } from "./ToolCal
 import { ToolCallGroup, type GroupedCall } from "./ToolCallGroup";
 import FileIcon from "@mui/icons-material/InsertDriveFileOutlined";
 import { baseName, isPanelFile, samePath } from "../ui/artifacts";
-import { madeInTurn } from "../ui/made";
+import { assistantsMade, madeInTurn } from "../ui/made";
+import { MadeAssistant, type AssistantActions } from "./MadeAssistant";
 import { MadeFiles } from "./MadeFiles";
 import { useFeatures } from "../features";
 import { formatDuration, livePip, liveStatus, summarizeWork } from "../ui/work";
@@ -65,6 +66,8 @@ interface Props {
   divergence?: { messageId: string; index: number; label: string } | null;
   /** Buttons for files the agent saved: open, show in Finder, save a copy. */
   fileActions?: FileActions;
+  /** Talk to or change an assistant that was made in this chat. */
+  assistantActions?: AssistantActions;
   /** Sends a turn again from its user message, with another model when given. */
   onRetry?: (userMessageId: string, model?: string) => void;
   /** Sends a turn again with new text. */
@@ -381,6 +384,7 @@ export function MessageList({
   onComparePrompt,
   divergence,
   fileActions,
+  assistantActions,
   onRetry,
   onEdit,
   onBranch,
@@ -470,6 +474,10 @@ export function MessageList({
         const made = finished
           ? madeInTurn(messages, work.start, work.end, splitThink(messages[work.final].content).visible, !!fileActions?.scratch)
           : [];
+        const newcomers =
+          finished && assistantActions && i === work.final
+            ? assistantsMade(messages.slice(work.start, work.end + 1)).flatMap((id) => assistantActions.all.find((p) => p.id === id) ?? [])
+            : [];
         // Folded: the steps between the question and the answer are hidden.
         if (folded && work && m.role === "assistant" && i !== work.final) {
           return workLine ? (
@@ -576,6 +584,7 @@ export function MessageList({
               </Box>
             )}
             {work && i === work.final && <MadeFiles files={made} actions={fileActions} />}
+            {assistantActions && newcomers.map((p) => <MadeAssistant key={p.id} who={p} actions={assistantActions} />)}
             {showActions && turn && (
               <TurnActions
                 models={retryModels}

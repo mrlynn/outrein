@@ -75,3 +75,14 @@ export function madeInTurn(messages: Message[], start: number, end: number, repl
   }
   return out;
 }
+
+/** The step that makes an assistant someone asked for in a chat (`STEP` in maker.rs). */
+export const ASSISTANT_STEP = "create_assistant";
+
+/** The ids of the assistants made in these messages, which each step's result ends its name with. */
+export function assistantsMade(messages: Message[]): string[] {
+  return messages.flatMap((m) => {
+    if (m.role !== "tool" || m.toolName !== ASSISTANT_STEP || !m.toolOk) return [];
+    return /\[([^\]\s]+)\]/.exec(m.content)?.[1] ?? [];
+  });
+}

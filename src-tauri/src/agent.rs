@@ -1699,6 +1699,15 @@ async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> 
                 seen_layers.push(crate::seen::LayerDraft::new("system", "Turn notes", note));
             }
         }
+        // "Create me an assistant that …", in any chat with a person in it.
+        if crate::maker::asks(&content)
+            && !crate::runtime::terminal_mode()
+            && watched(&state.db.lock().unwrap(), &conv)?
+            && crate::recipes::run_for_conversation(&state.db.lock().unwrap(), &conv)?.is_none()
+            && make_assistant(state, &conv, &turn_id, &model, &content, on_event, &cancel).await?
+        {
+            return Ok(());
+        }
         if let Some((name, args)) = skills::parse_slash(&content)
             && let Some(skill) = found_skills.iter().find(|s| s.enabled && s.name == name)
         {
@@ -3922,6 +3931,74 @@ fn invoke_skill(
     Ok(())
 }
 
+/// Makes the assistant this message asks for and answers with what it can do.
+/// False when the message was about something else, so the turn goes on.
+async fn make_assistant(
+    state: &AppState,
+    conv: &str,
+    turn_id: &str,
+    model: &str,
+    content: &str,
+    on_event: &dyn EventSink,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> AppResult<bool> {
+    // Drafting takes a moment, and what the model writes is not for reading.
+    send(
+        on_event,
+        ChatEvent::ThinkDelta {
+            text: "Working out what this assistant needs, and whether it can be done here.\n\n"
+                .into(),
+        },
+    )?;
+    let earlier = {
+        let before = db::list_messages(&state.db.lock().unwrap(), conv)?;
+        crate::maker::earlier(
+            before
+                .iter()
+                .filter(|m| m.id != turn_id)
+                .map(|m| (m.role.as_str(), m.content.as_str())),
+        )
+    };
+    let started = Instant::now();
+    let mut cost = None;
+    let made = crate::maker::make(state, model, content, &earlier, cancel, &mut cost).await;
+    if let Some(dollars) = cost {
+        send(on_event, ChatEvent::Cost { dollars })?;
+    }
+    let Some(made) = made? else {
+        return Ok(false);
+    };
+    crate::trace::record_step(
+        state,
+        conv,
+        "skill",
+        "New assistant",
+        &made.note,
+        Some(started.elapsed().as_millis() as u64),
+    );
+    insert_synthetic(
+        state,
+        conv,
+        Synthetic {
+            name: crate::maker::STEP,
+            arguments: serde_json::json!({ "request": content }),
+            note: "Asked for in the chat",
+            ok: made.profile.is_some(),
+            result: &made.note,
+        },
+        on_event,
+    )?;
+    let message = db::insert_message(
+        &state.db.lock().unwrap(),
+        conv,
+        "assistant",
+        &made.answer,
+        Some(model),
+    )?;
+    send(on_event, ChatEvent::Assistant { message })?;
+    Ok(true)
+}
+
 /// Checks permission, waits for approval if needed, and runs one tool call.
 #[allow(clippy::too_many_arguments)]
 async fn run_one(
@@ -6021,7 +6098,7 @@ async fn run_verify_command(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -6260,7 +6337,7 @@ mod tests {
         (format!("http://{addr}"), seen)
     }
 
-    fn state_for(url: &str) -> AppState {
+    pub(crate) fn state_for(url: &str) -> AppState {
         let conn = db::open_in_memory().unwrap();
         db::set_setting(&conn, "ollama_base_url", url).unwrap();
         AppState {
@@ -12819,6 +12896,76 @@ for line in sys.stdin:
                 .content
                 .contains("Kept idea context · added by Outrein")
         );
+    }
+
+    #[tokio::test]
+    async fn asking_for_an_assistant_makes_one_even_with_tools_off() {
+        let draft = serde_json::json!({
+            "wants": "assistant", "can": ["Plan a week of dinners"],
+            "cannot": [], "abilities": [], "apps": [],
+            "name": "Olive", "tagline": "Plans dinners", "job": "You plan dinners.",
+            "greeting": "Hungry?", "tone": ["warm"], "sample": "Soup on Monday.", "look": "garden"
+        });
+        let other = serde_json::json!({"wants": "code"});
+        let (url, seen) = fake_ollama(vec![
+            text_reply("I cook for two and hate olives."),
+            // What the model can take, asked before each draft.
+            "{}".into(),
+            text_reply(&draft.to_string()),
+            "{}".into(),
+            text_reply(&other.to_string()),
+            text_reply("Here is the code."),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = db::create_conversation(&state.db.lock().unwrap(), None, None).unwrap();
+        let (ch, events) = recording_channel();
+        for ask in [
+            "Say what you know",
+            "Please create me an assistant that plans dinners like this",
+            "Create an assistant that answers calls, in Swift code",
+        ] {
+            let args = RunArgs {
+                attachments: Vec::new(),
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: ask.into(),
+                use_tools: false,
+                images: Vec::new(),
+            };
+            run(&state, args, &ch).await.unwrap();
+        }
+        let conn = state.db.lock().unwrap();
+        let made = crate::profiles::list(&conn).unwrap();
+        assert_eq!(made.len(), 1);
+        assert_eq!(made[0].name, "Olive");
+        let reqs = seen.lock().unwrap().clone();
+        assert!(
+            reqs[2].contains("hate olives"),
+            "the chat so far comes along"
+        );
+        let all = db::list_messages(&conn, &conv.id).unwrap();
+        let roles: Vec<&str> = all.iter().map(|m| m.role.as_str()).collect();
+        assert_eq!(
+            roles,
+            [
+                "user",
+                "assistant",
+                "user",
+                "assistant",
+                "tool",
+                "assistant",
+                "user",
+                "assistant"
+            ]
+        );
+        assert!(all[4].content.contains(&made[0].id));
+        assert!(all[5].content.starts_with("**Olive** is ready."));
+        assert_eq!(all[7].content, "Here is the code.");
+        let events = events.lock().unwrap();
+        let finished: Vec<_> = events.iter().filter(|e| e["event"] == "finished").collect();
+        assert_eq!(finished.len(), 3);
+        assert_eq!(finished[1]["data"]["completion"]["execution"], "finished");
     }
 
     #[tokio::test]

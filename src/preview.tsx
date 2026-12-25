@@ -1510,6 +1510,30 @@ const MADE_CHAT: Message[] = (
   { ...IMAGE_CHAT[1], id: `mf${i}`, content: answer },
 ]);
 
+const OLIVE: Profile = {
+  ...ASSISTANTS[2],
+  id: "olive",
+  name: "Olive",
+  look: "garden",
+  tagline: "Plans dinners and writes the shopping list",
+  greeting: "What do you feel like eating this week?",
+  systemPrompt: "You plan dinners for two adults and a toddler.",
+  tone: ["warm"],
+  sample: "Soup on Monday uses up the leeks, and the toddler can dip bread.",
+};
+
+const ASKED_CHAT: Message[] = [
+  { ...IMAGE_CHAT[0], id: "au1", images: null, content: "Please create me an assistant that plans our dinners. We're two adults and a toddler, no shellfish. I want a shopping list, and a nudge every Sunday." },
+  { ...IMAGE_CHAT[1], id: "aa1", content: "", toolCalls: [{ id: "ac1", name: "create_assistant", arguments: { request: "Please create me an assistant that plans our dinners." } }] },
+  { ...IMAGE_CHAT[1], id: "at1", role: "tool", model: null, content: "Made the assistant Olive [olive].", toolCallId: "ac1", toolName: "create_assistant", toolOk: true },
+  {
+    ...IMAGE_CHAT[1],
+    id: "aa2",
+    content:
+      "**Olive** is ready. Olive can:\n\n- Plan a week of dinners for two adults and a toddler\n- Leave out shellfish\n- Write one shopping list for the week\n\nWhat Olive can't do:\n\n- Nudge you every Sunday\n\nOlive may read files you give it.",
+  },
+];
+
 const FILES_CHAT: Message[] = [
   {
     ...ARTIFACT_CHAT[0],
@@ -2248,6 +2272,7 @@ type Screen =
   | "files-image"
   | "files-empty"
   | "made"
+  | "made-assistant"
   | ListenScreen
   | "update-ready"
   | "update-sheet"
@@ -2547,6 +2572,7 @@ function screenFromHash(): Screen {
     case "files-image":
     case "files-empty":
     case "made":
+    case "made-assistant":
     case "listen-start":
     case "listen-first":
     case "listen-getting":
@@ -2819,6 +2845,7 @@ function sectionFor(screen: Screen): Section {
     case "files-image":
     case "files-empty":
     case "made":
+    case "made-assistant":
     case "listen-start":
     case "listen-first":
     case "listen-getting":
@@ -4888,15 +4915,16 @@ function PreviewScreens() {
         {screen.startsWith("files") && (
           <FilesPreview screen={screen as "files" | "files-changes" | "files-image" | "files-empty"} />
         )}
-        {screen === "made" && (
+        {(screen === "made" || screen === "made-assistant") && (
           <ScreenFrame
-            title="A weekend by the sea"
+            title={screen === "made" ? "A weekend by the sea" : "Dinners for the week"}
             active
             column
             footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Message Gemma 3 4B" modelControl={<ComposerModelButton name="Gemma 3 4B" onClick={() => {}} />} />}
           >
             <MessageList
-              messages={MADE_CHAT}
+              messages={screen === "made" ? MADE_CHAT : ASKED_CHAT}
+              assistantActions={{ all: [OLIVE], talk: () => {}, edit: () => {} }}
               streamingText={null}
               streamingModel="ollama::gemma3:4b"
               awaiting={new Set()}

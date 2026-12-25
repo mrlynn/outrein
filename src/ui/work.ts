@@ -45,6 +45,7 @@ export function summarizeWork(messages: Message[]): WorkSummary {
   let web = 0;
   let images = 0;
   let delegated = 0;
+  let assistants = 0;
   let other = 0;
   let steps = 0;
   for (const m of messages) {
@@ -59,6 +60,7 @@ export function summarizeWork(messages: Message[]): WorkSummary {
       else if (WEB.has(name)) web += 1;
       else if (IMAGE.has(name)) images += 1;
       else if (name === "delegate") delegated += 1;
+      else if (name === "create_assistant") assistants += 1;
       else if (name !== "load_skill") other += 1;
     }
   }
@@ -72,6 +74,7 @@ export function summarizeWork(messages: Message[]): WorkSummary {
   if (web) parts.push(`looked up ${plural(web, "page")}`);
   if (images) parts.push(`made ${plural(images, "image")}`);
   if (delegated) parts.push(`delegated ${plural(delegated, "task")}`);
+  if (assistants) parts.push("worked out an assistant");
   if (other) parts.push(`used ${plural(other, "tool")}`);
   return { text: parts.join(", ") || `${plural(steps, "step")}`, steps, failed };
 }

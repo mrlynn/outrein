@@ -23,6 +23,7 @@ import AppsIcon from "@mui/icons-material/AppsOutlined";
 import TouchAppIcon from "@mui/icons-material/TouchAppOutlined";
 import CalendarIcon from "@mui/icons-material/CalendarMonthOutlined";
 import ChecklistIcon from "@mui/icons-material/ChecklistRounded";
+import PersonAddIcon from "@mui/icons-material/PersonAddAltOutlined";
 import KeyboardIcon from "@mui/icons-material/KeyboardOutlined";
 import {
   api,
@@ -206,6 +207,8 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
         object: [a.title, a.due].filter(Boolean).join(" · "),
         Icon: ChecklistIcon,
       };
+    case "create_assistant":
+      return { verb: "New assistant", object: a.request ?? "", Icon: PersonAddIcon };
     case "find_tools":
       return { verb: "Look for a tool", object: String(a.need ?? ""), Icon: SearchIcon };
     case "git_status":
