@@ -181,7 +181,7 @@ export function modelOptionLabel(model: ModelEntry): string {
 
 export interface ModelList {
   models: ModelEntry[];
-  unreachable: { backendName: string; error: string }[];
+  unreachable: { backendId: string; backendName: string; error: string }[];
   warnings?: string[];
 }
 

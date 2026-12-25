@@ -289,6 +289,30 @@ impl Client {
         }
     }
 
+    /// [`Client::for_config`] for asking what models there are. macOS can hold a
+    /// Keychain read until the person answers its question, so the read happens
+    /// off to the side, and the other servers' answers don't wait for it.
+    async fn to_list(c: &BackendConfig) -> Self {
+        // One question at a time, however often the list is asked for meanwhile.
+        static READING: std::sync::LazyLock<std::sync::Arc<tokio::sync::Mutex<()>>> =
+            std::sync::LazyLock::new(Default::default);
+        if c.hosted.is_some() {
+            // These are saved with the settings. Listing them needs no key.
+            return Client::OpenAi(OpenAiCompat::new(&c.base_url, None).hosted(c));
+        }
+        if c.key_ref.is_none() {
+            return Self::for_config(c);
+        }
+        let turn = READING.clone().lock_owned().await;
+        let mut c = c.clone();
+        let read = tokio::task::spawn_blocking(move || {
+            let _turn = turn;
+            c.api_key = c.key();
+            c
+        });
+        Self::for_config(&read.await.expect("reading a key doesn't panic"))
+    }
+
     async fn list_models(&self) -> AppResult<(Vec<ollama::ModelInfo>, Vec<String>)> {
         match self {
             Client::Ollama(c) => c.list_models().await.map(|m| (m, Vec::new())),
@@ -344,6 +368,7 @@ pub struct ModelEntry {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Unreachable {
+    pub backend_id: String,
     pub backend_name: String,
     pub error: String,
 }
@@ -366,14 +391,15 @@ pub async fn list_all(configs: Vec<BackendConfig>) -> ModelList {
 pub async fn list_within(configs: Vec<BackendConfig>, limit: std::time::Duration) -> ModelList {
     let enabled: Vec<BackendConfig> = configs.into_iter().filter(|c| c.enabled).collect();
     let results = join_all(enabled.iter().map(|c| async move {
-        tokio::time::timeout(limit, Client::for_config(c).list_models())
-            .await
-            .unwrap_or_else(|_| {
-                Err(crate::error::AppError::Other(
-                    "Connection timed out. Check the server URL and that the server is running."
-                        .into(),
-                ))
-            })
+        tokio::time::timeout(limit, async {
+            Client::to_list(c).await.list_models().await
+        })
+        .await
+        .unwrap_or_else(|_| {
+            Err(crate::error::AppError::Other(
+                "Connection timed out. Check the server URL and that the server is running.".into(),
+            ))
+        })
     }))
     .await;
     let mut out = ModelList {
@@ -428,6 +454,7 @@ pub async fn list_within(configs: Vec<BackendConfig>, limit: std::time::Duration
                 );
             }
             Err(e) => out.unreachable.push(Unreachable {
+                backend_id: cfg.id.clone(),
                 backend_name: cfg.name.clone(),
                 error: e.to_string(),
             }),
@@ -741,5 +768,64 @@ mod tests {
         server.abort();
         assert!(list.models.is_empty());
         assert!(list.unreachable[0].error.contains("Connection timed out"));
+    }
+
+    /// macOS asks before a rebuilt app may read its keys. While that question
+    /// waited, every local server used to time out, and only the models of a
+    /// cloud provider were left.
+    #[tokio::test]
+    async fn a_slow_keychain_does_not_hide_the_local_servers() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let _ = socket.read(&mut [0; 2048]).await;
+            let body = r#"{"models":[{"name":"qwen","size":5}]}"#;
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(reply.as_bytes()).await.unwrap();
+        });
+        let server = |id: &str, kind, url: String| BackendConfig {
+            id: id.into(),
+            name: id.into(),
+            kind,
+            base_url: url,
+            api_key: None,
+            key_ref: None,
+            enabled: true,
+            builtin: false,
+            auto: false,
+            hosted: None,
+        };
+        let limit = std::time::Duration::from_millis(500);
+        crate::secrets::answer_slowly("slow-cloud", limit * 3);
+        crate::secrets::answer_slowly("slow-own", limit * 3);
+        let mut cloud = server("cloud", Kind::OpenAi, "https://example.invalid/v1".into());
+        cloud.key_ref = Some("slow-cloud".into());
+        cloud.hosted = Some(crate::hosted::Hosted {
+            provider: "openrouter".into(),
+            limit: 5.0,
+            memories: false,
+            offer: true,
+            models: vec![crate::hosted::Model {
+                id: "far".into(),
+                name: "Far".into(),
+                context: None,
+                vision: false,
+                prompt: 0.0,
+                completion: 0.0,
+            }],
+        });
+        let mut own = server("own", Kind::OpenAi, "http://127.0.0.1:9/v1".into());
+        own.key_ref = Some("slow-own".into());
+        let here = server("ollama", Kind::Ollama, format!("http://{addr}"));
+
+        let list = list_within(vec![here, cloud, own], limit).await;
+        let keys: Vec<_> = list.models.iter().map(|m| m.key.as_str()).collect();
+        assert_eq!(keys, ["ollama::qwen", "cloud::far"]);
+        assert_eq!(list.unreachable[0].backend_id, "own");
     }
 }
