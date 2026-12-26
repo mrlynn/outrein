@@ -1,6 +1,6 @@
 # Connect apps
 
-**Connect apps** under **Library** in the sidebar (or ⌘K, *Connect Apps*) lets Pip work with apps you already use: Calendar and Reminders on this Mac, and Notion, Linear, Todoist, GitHub, Gmail and Google Drive on the web.
+**Connect apps** under **Library** in the sidebar (or ⌘K, *Connect Apps*) lets Pip work with apps you already use: Calendar and Reminders on this Mac, and Notion, Linear, Todoist, GitHub, Gmail and Google Drive on the web. MCP servers and web search live in Settings › Servers & Search.
 
 ## Calendar and Reminders
 

@@ -745,15 +745,15 @@ fn explain_none(list: &ModelList, need: &Need) -> AppError {
     AppError::Other(if list.models.is_empty() {
         match list.unreachable.first() {
             Some(u) => format!(
-                "Auto found no models. {} isn't answering. Start it, or get a model in the Model hub.",
+                "Auto found no models. {} isn't answering. Start it, or get a model in Models.",
                 u.backend_name
             ),
-            None => "Auto found no models. Get one in the Model hub.".into(),
+            None => "Auto found no models. Get one in Models.".into(),
         }
     } else if list.models.iter().all(|m| m.away.is_some()) {
         "Auto keeps your chats on this Mac, and none of your models run here. Pick a model yourself, or let Outrein use a server by itself in Settings > Models.".into()
     } else if need.images {
-        "None of your models can see pictures. Get one that can in the Model hub, or send the message without the picture.".into()
+        "None of your models can see pictures. Get one that can in Models, or send the message without the picture.".into()
     } else {
         "This message is too long for every model you have. Send a shorter one, or fewer files."
             .into()

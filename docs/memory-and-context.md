@@ -39,7 +39,7 @@ The record lives in `context_records` (migration 51). Deleting a chat deletes it
 
 ## Memory
 
-**Memory** under **Library** in the sidebar lists every saved fact. Search it with ⌘F, edit the text, pin one so it stays near the top, or forget it. The **Dreams** tab is the Dream Journal: nights of sleep and Morning review. Settings › Memory still holds About you, how you like answers, and the switches for using and suggesting memories.
+**Memory** under **Library** in the sidebar lists every saved fact. Search it with ⌘F, edit the text, pin one so it stays near the top, or forget it. The **Dreams** tab is the Dream Journal: nights of sleep and Morning review. The Memory tab subtitle is about saved facts; the Dreams subtitle is about what Outrein learned while it slept. Nights, Knowledge, Ideas and Ratchet sit on the same row as the Memory and Dreams tabs, on the right. Settings › Memory still holds About you, how you like answers, and the switches for using and suggesting memories.
 
 Each memory shows where it came from (you, a chat, or a dream) and when it was last used.
 

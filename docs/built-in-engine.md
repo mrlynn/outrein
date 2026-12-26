@@ -40,7 +40,7 @@ staged in `models/.downloads/<name>/` until all are good. One file becomes
 `models/<name>.gguf`; a model with a vision projector or several shards becomes
 `models/<name>/`. The engine restarts afterwards so the router sees it.
 
-The model hub offers the same download for any Hugging Face GGUF repo,
+Models offers the same download for any Hugging Face GGUF repo,
 through the version picker on its page (`src/discover/VersionPicker.tsx`).
 `src/ui/engineGguf.ts` turns the file into a request: every shard of a split
 model, plus the repo's `mmproj` (F16 first) for vision.
@@ -53,7 +53,7 @@ the folder; Delete removes it.
 
 ## Deleting models
 
-Model hub › On this Mac and Settings › Models delete a model by its key
+Models › On this Mac and Settings › Models delete a model by its key
 (`src-tauri/src/modelstore.rs`, `src/discover/DeleteModel.tsx`). Outrein deletes
 the engine's own files, and asks Ollama to delete Ollama's (`DELETE /api/delete`,
 after unloading the model). Other apps' files are left alone.

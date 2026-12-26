@@ -5,7 +5,7 @@ import PinIcon from "@mui/icons-material/PushPinOutlined";
 import PinOnIcon from "@mui/icons-material/PushPinRounded";
 import { api, type Memory, type Project } from "../api";
 import { EmptyState, ErrorState, ListRow, LoadingState, SearchField, usePageSearch } from "./design";
-import { DreamJournal } from "./DreamJournal";
+import { DreamJournal, JournalSwitcher, type JournalTab } from "./DreamJournal";
 import { cssVar, icon, layout, radius, typeScale } from "../design/tokens";
 import { formatWhen } from "../ui/format";
 
@@ -90,6 +90,10 @@ export function MemoryView({
 
   const filtered = !!query.trim();
   const journalProps: JournalProps = journal ?? { onOpenChat: () => {}, onSleep: () => {} };
+  const [journalTab, setJournalTab] = useState<JournalTab>(journalProps.initialTab ?? "nights");
+  useEffect(() => {
+    if (journalProps.initialTab) setJournalTab(journalProps.initialTab);
+  }, [journalProps.initialTab]);
 
   return (
     <Box sx={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
@@ -117,53 +121,70 @@ export function MemoryView({
             What Outrein learned while it slept. Nothing changes until you keep it.
           </Typography>
         )}
-        <Tabs
-          value={tab}
-          onChange={(_, next: MemoryTab) => setTab(next)}
-          aria-label="Memory sections"
+        <Box
+          data-memory-nav=""
           sx={{
             mt: 2,
-            minHeight: 36,
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            columnGap: 2,
+            rowGap: 1,
             borderBottom: "0.5px solid var(--oh-separator)",
-            "& .MuiTabs-indicator": {
-              height: 2,
-              bgcolor: "var(--oh-accent)",
-              transition: reducedMotion ? "none" : undefined,
-            },
-            "& .MuiTab-root": {
-              minHeight: 36,
-              minWidth: 0,
-              px: 0,
-              mr: 3,
-              py: 1.1,
-              fontSize: 14.5,
-              fontWeight: 500,
-              color: "var(--oh-label-2)",
-              textTransform: "none",
-            },
-            "& .Mui-selected": { color: "var(--oh-label)", fontWeight: 600 },
           }}
         >
-          <Tab value="memory" label="Memory" id="memory-tab-memory" aria-controls="memory-panel-memory" />
-          <Tab
-            value="dreams"
-            id="memory-tab-dreams"
-            aria-controls="memory-panel-dreams"
-            aria-label={dreamsDot ? "Dreams, something needs attention" : "Dreams"}
-            label={
-              <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.75 }}>
-                Dreams
-                {dreamsDot && (
-                  <Box
-                    component="span"
-                    aria-hidden
-                    sx={{ width: 7, height: 7, borderRadius: "50%", bgcolor: "var(--oh-lamp-mark)", flexShrink: 0, mt: -0.75 }}
-                  />
-                )}
-              </Box>
-            }
-          />
-        </Tabs>
+          <Tabs
+            value={tab}
+            onChange={(_, next: MemoryTab) => setTab(next)}
+            aria-label="Memory sections"
+            sx={{
+              minHeight: 36,
+              "& .MuiTabs-indicator": {
+                height: 2,
+                bgcolor: "var(--oh-accent)",
+                transition: reducedMotion ? "none" : undefined,
+              },
+              "& .MuiTab-root": {
+                minHeight: 36,
+                minWidth: 0,
+                px: 0,
+                mr: 3,
+                py: 1.1,
+                fontSize: 14.5,
+                fontWeight: 500,
+                color: "var(--oh-label-2)",
+                textTransform: "none",
+              },
+              "& .Mui-selected": { color: "var(--oh-label)", fontWeight: 600 },
+            }}
+          >
+            <Tab value="memory" label="Memory" id="memory-tab-memory" aria-controls="memory-panel-memory" />
+            <Tab
+              value="dreams"
+              id="memory-tab-dreams"
+              aria-controls="memory-panel-dreams"
+              aria-label={dreamsDot ? "Dreams, something needs attention" : "Dreams"}
+              label={
+                <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.75 }}>
+                  Dreams
+                  {dreamsDot && (
+                    <Box
+                      component="span"
+                      aria-hidden
+                      sx={{ width: 7, height: 7, borderRadius: "50%", bgcolor: "var(--oh-lamp-mark)", flexShrink: 0, mt: -0.75 }}
+                    />
+                  )}
+                </Box>
+              }
+            />
+          </Tabs>
+          {tab === "dreams" && (
+            <Box sx={{ ml: "auto", mb: 0.6, display: "flex", alignItems: "center" }}>
+              <JournalSwitcher value={journalTab} onChange={setJournalTab} />
+            </Box>
+          )}
+        </Box>
       </Box>
       {tab === "dreams" ? (
         <Box
@@ -172,7 +193,13 @@ export function MemoryView({
           aria-labelledby="memory-tab-dreams"
           sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}
         >
-          <DreamJournal key={`${journalProps.initialNight ?? "latest"}-${journalProps.initialTab ?? "nights"}`} {...journalProps} />
+          <DreamJournal
+            key={`${journalProps.initialNight ?? "latest"}-${journalProps.initialTab ?? "nights"}`}
+            {...journalProps}
+            tab={journalTab}
+            onTabChange={setJournalTab}
+            hideSwitcher
+          />
         </Box>
       ) : (
         <Box

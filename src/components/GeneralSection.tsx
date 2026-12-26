@@ -315,7 +315,7 @@ export function GeneralSection({
         title="Show new open models on Home"
       >
         A line under the composer walks through the newest open-weight releases from Hugging Face, checked every 6 hours.
-        Model hub › New releases keeps the full list either way.
+        Models › New releases keeps the full list either way.
       </Setting>
       <Setting
         id="release-notice-switch-help"

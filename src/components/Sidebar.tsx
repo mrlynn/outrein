@@ -245,9 +245,9 @@ interface Props {
   /** Save the chat as Markdown. */
   onExport?: (id: string) => void;
   onOpenSettings: () => void;
-  /** Opens Settings › Models, from the model server status line. */
+  /** Opens Settings › Models, when the status line has nowhere else to go. */
   onOpenModels?: () => void;
-  /** Opens the list of everything running, from the same line. */
+  /** Opens Running now, from the status line. */
   onOpenRunning?: () => void;
   status: BackendStatus;
   section: Section;
@@ -624,7 +624,8 @@ export function Sidebar({
         : "No model server found";
   // Work under way takes the line over, so it costs no extra row.
   const running = useActivityLabel();
-  const showRunning = !!onOpenRunning && (ok || !!running);
+  // One click, one place: Running now already shows the connection and a Model settings button.
+  const showRunning = !!onOpenRunning;
   const statusDetail = [
     ok ? `${status.modelCount} model${status.modelCount === 1 ? "" : "s"}` : "",
     status.unreachable.length ? `Not reachable: ${status.unreachable.join(", ")}` : "",
@@ -1117,12 +1118,12 @@ export function Sidebar({
           </Box>
         )}
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, height: 48 }}>
-          <Tooltip title={showRunning ? "Show what's running (⇧⌘A)" : statusDetail}>
+          <Tooltip title={showRunning ? "Show running work (⇧⌘A)" : statusDetail || "Model settings"}>
             <Box
               component="button"
               type="button"
               onClick={showRunning ? onOpenRunning : (onOpenModels ?? onOpenSettings)}
-              aria-label={showRunning ? `${running || statusText}. Show what's running` : `${statusText}. Model settings`}
+              aria-label={showRunning ? `${running || statusText}. Show running work` : `${statusText}. Model settings`}
               sx={{
                 flex: 1,
                 minWidth: 0,

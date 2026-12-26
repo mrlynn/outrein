@@ -41,7 +41,7 @@ export function DataReportDialog({ report, onClose, onModels }: { report: DataRe
         <List title="Folders that aren't on this Mac" items={report.missingFolders} hint="Choose the folder again in the project or chat that uses it." />
       </DialogContent>
       <DialogActions>
-        {report.models.length > 0 && <Button onClick={onModels}>Open the Model hub</Button>}
+        {report.models.length > 0 && <Button onClick={onModels}>Open Models</Button>}
         <Button variant="contained" disableElevation onClick={onClose}>
           Done
         </Button>
