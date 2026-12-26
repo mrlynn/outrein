@@ -1,8 +1,33 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from "react";
 import { PIP_FRAME, PIP_FRAME0_EYE_LIST, type PipEye } from "./pipEyes";
 import { setPipRigMood, subscribePipRig } from "./pipRigHub";
 import type { PipMood } from "./pipMoods";
+import bodyFillUrl from "./layers/body-fill.png";
+import bodyUrl from "./layers/body-live.png";
+import feetUrl from "./layers/feet-live.png";
+import restUrl from "./layers/rest.png";
+import headFillUrl from "./layers/head-fill.png";
+import headUrl from "./layers/head-live.png";
+import tailFillUrl from "./layers/tail-fill.png";
+import tailUrl from "./layers/tail-live.png";
+import wingFillUrl from "./layers/wing-fill.png";
+import wingUrl from "./layers/wing-live.png";
 import "./pipRig.css";
+
+const LAYER_PIVOT = {
+  head: "59.33% 44.34%",
+  wing: "42.74% 34.13%",
+  tail: "28.07% 49.12%",
+  body: "54.23% 57.42%",
+} as const;
+
+function assetUrl(src: string | { src: string }) {
+  return typeof src === "string" ? src : src.src;
+}
+
+function LayerImg({ src, fill, part }: { src: string | { src: string }; fill?: string; part?: string }) {
+  return <img src={assetUrl(src)} alt="" draggable={false} data-pip-fill={fill} data-pip-layer={part} />;
+}
 
 export function PipRig({
   host,
@@ -10,6 +35,7 @@ export function PipRig({
   size,
   mood = "idle",
   calibrate = false,
+  layered = false,
   eyes = PIP_FRAME0_EYE_LIST,
 }: {
   host: HTMLElement | null;
@@ -17,6 +43,7 @@ export function PipRig({
   size: number;
   mood?: PipMood;
   calibrate?: boolean;
+  layered?: boolean;
   eyes?: readonly PipEye[];
 }) {
   const svg = useRef<SVGSVGElement>(null);
@@ -24,14 +51,14 @@ export function PipRig({
 
   useEffect(() => {
     if (!host || !svg.current) return;
-    return subscribePipRig({ id: rid, seedId: `${seedId}:${rid}`, el: host, svg: svg.current, size, mood, eyes });
-  }, [host, rid, seedId, size, eyes]);
+    return subscribePipRig({ id: rid, seedId: `${seedId}:${rid}`, el: host, svg: svg.current, size, mood, eyes, layered });
+  }, [host, rid, seedId, size, eyes, layered]);
 
   useEffect(() => {
     setPipRigMood(rid, mood);
   }, [rid, mood]);
 
-  return (
+  const eyesSvg = (
     <svg
       ref={svg}
       className="pip-rig"
@@ -97,5 +124,40 @@ export function PipRig({
         );
       })}
     </svg>
+  );
+
+  if (!layered) return eyesSvg;
+
+  const head: ReactNode = (
+    <div className="pip-layer-part" data-pip-part="head" style={{ transformOrigin: LAYER_PIVOT.head }}>
+      <LayerImg src={headUrl} part="head" />
+      {eyesSvg}
+    </div>
+  );
+
+  return (
+    <div
+      className="pip-layers"
+      data-pip-layers=""
+      style={{ ["--pip-layer-scale"]: String(size / 627) } as CSSProperties}
+    >
+      <LayerImg src={restUrl} part="rest" />
+      <LayerImg src={tailFillUrl} fill="tail" />
+      <div className="pip-layer-part" data-pip-part="tail" style={{ transformOrigin: LAYER_PIVOT.tail }}>
+        <LayerImg src={tailUrl} part="tail" />
+      </div>
+      <LayerImg src={bodyFillUrl} fill="body" />
+      <LayerImg src={bodyUrl} fill="breath" />
+      <div className="pip-layer-part" data-pip-part="body" style={{ transformOrigin: LAYER_PIVOT.body }}>
+        <LayerImg src={bodyUrl} part="body" />
+      </div>
+      <LayerImg src={feetUrl} part="feet" />
+      <LayerImg src={wingFillUrl} fill="wing" />
+      <div className="pip-layer-part" data-pip-part="wing" style={{ transformOrigin: LAYER_PIVOT.wing }}>
+        <LayerImg src={wingUrl} part="wing" />
+      </div>
+      <LayerImg src={headFillUrl} fill="head" />
+      {head}
+    </div>
   );
 }

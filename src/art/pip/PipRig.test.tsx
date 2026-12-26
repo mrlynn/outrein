@@ -1,7 +1,7 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Pip, PipPreferences } from "./Pip";
-import { pipRigBirdCount, pipRigFrames, pipRigListening, resetPipRigHub } from "./pipRigHub";
+import { pipRigBirdCount, pipRigForceRuffle, pipRigFrames, pipRigListening, pipRigParts, resetPipRigHub } from "./pipRigHub";
 
 function stubMotion(reduce: boolean) {
   vi.stubGlobal("matchMedia", (query: string) => ({
@@ -39,6 +39,41 @@ describe("Pip rig rendering", () => {
     const { container } = render(<Pip size={64} preview="illustrated" id="one" />);
     expect(container.querySelector("[data-pip-rig]")).toBeTruthy();
     expect(container.querySelector(".pip-rigged")).toBeTruthy();
+  });
+
+  it("uses the layered rig from 64px and the single drawing from 40px", () => {
+    const large = render(<Pip size={64} preview="illustrated" id="layers" />);
+    expect(large.container.querySelector("[data-pip-layers]")).toBeTruthy();
+    expect(large.container.querySelector("[data-pip-part='head']")).toBeTruthy();
+    expect(large.container.querySelector("[data-pip-layer='rest']")).toBeTruthy();
+    expect(large.container.querySelector("[data-pip-fill='breath']")).toBeTruthy();
+    expect(large.container.querySelector("[data-pip-layers]")?.hasAttribute("data-pip-moving")).toBe(false);
+    large.unmount();
+
+    const mid = render(<Pip size={48} preview="illustrated" id="eyes" />);
+    expect(mid.container.querySelector("[data-pip-rig]")).toBeTruthy();
+    expect(mid.container.querySelector("[data-pip-layers]")).toBeNull();
+    mid.unmount();
+
+    const small = render(<Pip size={32} preview="illustrated" id="still" />);
+    expect(small.container.querySelector("[data-pip-rig]")).toBeNull();
+    expect(small.container.querySelector("[data-pip-layers]")).toBeNull();
+  });
+
+  it("freezes every layer when the rig is gated", () => {
+    stubMotion(true);
+    const reduced = render(<Pip size={96} preview="illustrated" />);
+    expect(reduced.container.querySelector("[data-pip-layers]")).toBeNull();
+    expect(reduced.container.querySelector("[data-pip-part]")).toBeNull();
+    reduced.unmount();
+
+    stubMotion(false);
+    const still = render(
+      <PipPreferences.Provider value={prefs("still")}>
+        <Pip size={96} />
+      </PipPreferences.Provider>,
+    );
+    expect(still.container.querySelector("[data-pip-layers]")).toBeNull();
   });
 
   it("renders nothing extra under reduced motion, still, hidden, pixel, size under 40, paused, and a hidden document", () => {
@@ -167,6 +202,13 @@ describe("Pip rig rendering", () => {
     expect(container.querySelector("[data-pip-hold]")).toBeTruthy();
     expect(container.querySelector("[data-pip-mood='listening']")).toBeTruthy();
     expect(container.querySelector("[data-pip-rig]")).toBeTruthy();
+  });
+
+  it("does not start a wing ruffle while listening", () => {
+    render(<Pip size={96} preview="illustrated" state="listening" id="listen-ruffle" />);
+    pipRigForceRuffle("listen-ruffle");
+    expect(pipRigParts("listen-ruffle")?.ruffling).toBe(false);
+    expect(pipRigParts("listen-ruffle")?.wing).toBe(0);
   });
 });
 

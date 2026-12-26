@@ -1,9 +1,18 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Box, Button, FormControlLabel, MenuItem, Switch, TextField, Typography } from "@mui/material";
 import { AssistantBird, AssistantInks, LOOKS } from "../AssistantBird";
 import { Pip, PipPreferences, type PipState } from "./Pip";
 import { ASSISTANT_EYES, ASSISTANT_LOOK_LIST } from "./assistantEyes";
 import { PIP_FRAME0_EYES } from "./pipEyes";
+import { pipRigForceRuffle } from "./pipRigHub";
+import frame0Url from "./layers/frame0.png";
+import restUrl from "./layers/rest.png";
+import headUrl from "./layers/head.png";
+import wingUrl from "./layers/wing.png";
+import tailUrl from "./layers/tail.png";
+import bodyUrl from "./layers/body.png";
+import feetUrl from "./layers/feet.png";
+import bodyFillUrl from "./layers/body-fill.png";
 
 const states: PipState[] = ["idle", "listening", "thinking", "working", "curious", "done", "error", "dreaming", "waking"];
 const sizes = [40, 64, 96, 160];
@@ -41,6 +50,9 @@ export function PipRigPreview() {
   const [blink, setBlink] = useState(false);
   const [sim, setSim] = useState<"happy" | "fail" | null>(null);
   const [running, setRunning] = useState("wren");
+  const [compare, setCompare] = useState(false);
+  const [parts, setParts] = useState({ head: true, wing: true, tail: true, body: true, feet: true });
+  const layerStage = useRef<HTMLDivElement | null>(null);
   const prefs = useMemo(() => ({ style: "illustrated" as const, interval: 30, paused: false, update: () => {} }), []);
   const flock = useMemo(() => ([
     { id: "wren", name: "Wren", look: "reader", icon: null },
@@ -54,6 +66,21 @@ export function PipRigPreview() {
     if (on) document.documentElement.dataset.pipMotion = "reduce";
     else delete document.documentElement.dataset.pipMotion;
   };
+
+  useEffect(() => {
+    const root = layerStage.current;
+    if (!root) return;
+    const inspect = !parts.head || !parts.wing || !parts.tail || !parts.body || !parts.feet;
+    root.querySelectorAll<HTMLElement>("[data-pip-layers]").forEach((node) => {
+      node.toggleAttribute("data-hide-head", !parts.head);
+      node.toggleAttribute("data-hide-wing", !parts.wing);
+      node.toggleAttribute("data-hide-tail", !parts.tail);
+      node.toggleAttribute("data-hide-body", !parts.body);
+      node.toggleAttribute("data-hide-feet", !parts.feet);
+      node.toggleAttribute("data-pip-inspect", inspect);
+      node.toggleAttribute("data-pip-compare", compare);
+    });
+  }, [parts, compare, state]);
 
   useEffect(() => {
     if (!sim) return;
@@ -128,6 +155,81 @@ export function PipRigPreview() {
                   <Box key={mood} sx={{ textAlign: "center" }}>
                     <Pip id={`mood-${scheme}-${mood}`} state={mood} size={72} preview="illustrated" />
                     <Typography sx={{ fontSize: 11, mt: 0.75, opacity: 0.7 }}>{mood}</Typography>
+                  </Box>
+                ))}
+              </Box>
+            </Scheme>
+          ))}
+        </Box>
+        <Typography sx={{ fontSize: 22, fontWeight: 600, mt: 4, mb: 0.5 }}>Layered Pip</Typography>
+        <Typography sx={{ fontSize: 14, mb: 2, maxWidth: 680 }}>
+          From 64px, illustrated Pip is cut into a head, wing, tail, body and perch. The head follows the gaze, the body breathes, a wing ruffle is rare at idle, and the tail flicks when a run finishes. Between 40px and 64px the single drawing keeps the living eyes.
+        </Typography>
+        <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap", alignItems: "center", mb: 2 }}>
+          <FormControlLabel control={<Switch checked={compare} onChange={(_, on) => setCompare(on)} />} label="Compare with frame 0" />
+          {(["head", "wing", "tail", "body", "feet"] as const).map((part) => (
+            <FormControlLabel
+              key={part}
+              control={<Switch checked={parts[part]} onChange={(_, on) => setParts((cur) => ({ ...cur, [part]: on }))} />}
+              label={part}
+            />
+          ))}
+          <Button size="small" variant="outlined" onClick={() => {
+            pipRigForceRuffle("layers-");
+          }}>Wing ruffle</Button>
+        </Box>
+        <Box
+          ref={layerStage}
+          sx={{ display: "flex", gap: 2, flexWrap: "wrap" }}
+          data-pip-layers-gallery=""
+        >
+          {(["light", "dark"] as const).map((scheme) => (
+            <Scheme key={scheme} scheme={scheme}>
+              <Box sx={{ display: "flex", alignItems: "flex-end", gap: 2.25, flexWrap: "wrap" }}>
+                <Box sx={{ textAlign: "center" }}>
+                  {compare ? (
+                    <img className="pip engraved-idle" data-still="" src={frame0Url} alt="" width={160} height={160} style={{ display: "block", backgroundImage: "none" }} />
+                  ) : (
+                    <Pip id={`layers-${scheme}`} state={state} size={160} preview="illustrated" calibrate={calibrate} />
+                  )}
+                  <Typography sx={{ fontSize: 11, mt: 0.75, opacity: 0.7 }}>{compare ? "frame 0" : "layered"} · 160px</Typography>
+                </Box>
+                <Box sx={{ textAlign: "center" }}>
+                  <img className="pip engraved-idle" data-still="" src={restUrl} alt="" width={160} height={160} style={{ display: "block", backgroundImage: "none" }} />
+                  <Typography sx={{ fontSize: 11, mt: 0.75, opacity: 0.7 }}>layered rest · 160px</Typography>
+                </Box>
+                <Box sx={{ textAlign: "center" }}>
+                  <img className="pip engraved-idle" data-still="" src={frame0Url} alt="" width={160} height={160} style={{ display: "block", backgroundImage: "none" }} />
+                  <Typography sx={{ fontSize: 11, mt: 0.75, opacity: 0.7 }}>frame 0 · 160px</Typography>
+                </Box>
+              </Box>
+              <Box sx={{ display: "flex", alignItems: "flex-end", gap: 2.5, flexWrap: "wrap", mt: 1.5 }}>
+                <Box sx={{ textAlign: "center" }}>
+                  <Pip id={`layers-mid-${scheme}`} state={state} size={64} preview="illustrated" />
+                  <Typography sx={{ fontSize: 11, mt: 0.75, opacity: 0.7 }}>64px layered</Typography>
+                </Box>
+                <Box sx={{ textAlign: "center" }}>
+                  <Pip id={`layers-small-${scheme}`} state={state} size={48} preview="illustrated" />
+                  <Typography sx={{ fontSize: 11, mt: 0.75, opacity: 0.7 }}>48px eyes</Typography>
+                </Box>
+              </Box>
+              <Box sx={{ display: "flex", gap: 1.25, flexWrap: "wrap", mt: 2 }} data-pip-layer-explode={scheme}>
+                {[
+                  ["head", headUrl],
+                  ["wing", wingUrl],
+                  ["tail", tailUrl],
+                  ["body", bodyUrl],
+                  ["feet", feetUrl],
+                  ["fill", bodyFillUrl],
+                ].map(([name, src]) => (
+                  <Box key={name} sx={{ textAlign: "center" }}>
+                    <Box sx={{ position: "relative", width: 72, height: 72, background: scheme === "dark" ? "#0f1817" : "#f4efe6" }}>
+                      {name === "body" && (
+                        <img src={bodyFillUrl} alt="" width={72} height={72} style={{ position: "absolute", inset: 0, display: "block", filter: "var(--pip-filter, url(#pip-ink))" }} />
+                      )}
+                      <img src={src} alt="" width={72} height={72} style={{ position: "absolute", inset: 0, display: "block", filter: "var(--pip-filter, url(#pip-ink))" }} />
+                    </Box>
+                    <Typography sx={{ fontSize: 11, mt: 0.5, opacity: 0.7 }}>{name}</Typography>
                   </Box>
                 ))}
               </Box>
