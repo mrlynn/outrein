@@ -1,9 +1,9 @@
 
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="brand/outrein/lockup-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="brand/outrein/lockup-light.svg" />
-    <img src="brand/outrein/lockup-light.svg" alt="Outrein" height="64" />
+    <source media="(prefers-color-scheme: dark)" srcset="brand/outrein/readme-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="brand/outrein/readme-light.png" />
+    <img src="brand/outrein/readme-light.png" alt="Outrein, with Pip, an etched round bird on a perch" width="500" />
   </picture>
 </h1>
 
@@ -292,6 +292,8 @@ npm run icons
 ```
 
 The files land in `src-tauri/icons/` (what the app bundles) and `brand/outrein/desktop/`. Do not run `tauri icon` on the SVG itself: that rasterizes the embedded bitmap at each small size and makes Cmd+Tab look pixelated.
+
+The etched Pip at the top of this page is cut from `brand/outrein/engraved-reference.png`. `python3 brand/outrein/readme-lockup.py` rebuilds the light and dark versions.
 
 ### Headless
 
