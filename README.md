@@ -137,6 +137,8 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 
 The app uses one shared visual system: spacing, type, radii, color, and motion tokens, plus page, split, card, and empty-state pieces. See [docs/design/system.md](docs/design/system.md) and the screen audit in [docs/design/audit.md](docs/design/audit.md).
 
+**Pip.** Illustrated Pip, at 40px and larger, has living eyes: it blinks, looks toward the pointer, and breathes very slightly. Pixel, Still and Hidden stay as they are. The living eyes rest with Reduce Motion, Low Power Mode, and when the window is hidden. Preview: `?preview=1#pip-rig`.
+
 Screenshots of the app show the default sidebar, with Lab off and Library folded. Lab screens such as Runs turn Lab on, and Library opens so Model Lab is visible inside it.
 
 Home offers **Listen to a call**, and **Review changes** when a thread is waiting. **Compare models** is on Home when **Settings › General › Show Lab and learning** is on.
