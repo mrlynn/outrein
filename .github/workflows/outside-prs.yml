@@ -1,0 +1,53 @@
+name: Outside PR safety
+
+# Sets the "Outside PR safety" status on open pull requests. One from outside
+# that changes anything able to run waits until a maintainer has read it.
+#
+# This always runs main's copy of the script, and only reads the list of changes
+# through GitHub's API. Never check out or run a pull request's code here: this
+# job can write statuses, and that code could then approve itself.
+#
+# It uses neither pull_request (a fork can edit that workflow in its own pull
+# request) nor pull_request_target (GitHub blocks it by default in public
+# repositories since December 2026). See docs/outside-pull-requests.md.
+
+on:
+  # Soon after a pull request is opened or pushed to.
+  workflow_run:
+    workflows: [CI]
+    types: [requested, completed]
+  # And for one whose CI hasn't started, or that changed CI itself.
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Pull request number (empty checks them all)"
+      read:
+        description: "The full commit you read, to let it merge (empty only checks)"
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+
+concurrency:
+  group: outside-prs
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check open pull requests
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          READ: ${{ inputs.read }}
+        run: node scripts/outside-prs.mjs --post --pr "$PR" --read "$READ" --by "$GITHUB_ACTOR"
