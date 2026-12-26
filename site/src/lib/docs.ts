@@ -35,7 +35,7 @@ export const DOC_GROUPS: DocGroup[] = [
       { slug: "listen", title: "Listen", description: "Transcribe a call on this Mac, tell speakers apart, and write the notes afterwards." },
       { slug: "recipes", title: "Recipes", description: "Guided local projects with starters, a builder, Shared recipes, and import from a file." },
       { slug: "activity", title: "Activity", description: "The home for running work: what is running, what needs you, and what finished." },
-      { slug: "memory-and-context", title: "Memory and context", description: "What the model saw, the quiet context chip, and Memory under Library." },
+      { slug: "memory-and-context", title: "Memory and context", description: "What the model saw, the quiet context chip, Memory under Library, and Dreams." },
       { slug: "approvals-and-safety", title: "Approvals and safety", description: "Allow, Ask and Deny, approval cards, folders, the shell sandbox, command rules and hooks." },
       { slug: "computer-use", title: "Computer use", description: "Let the agent read and press other Mac apps, with pictures, a pointer model and hard limits." },
       { slug: "projects", title: "Projects, threads and the wiki", description: "A project's brief, threads on their own branches, the project chat, the wiki and the library." },

@@ -13,7 +13,7 @@ Preview: `?preview=1#activity`, `?preview=1#activity-failed`, `?preview=1#activi
 Three sections:
 
 - **Running.** Live progress, the current step, elapsed time, **Stop**, and **Open** to the chat or the page the work is on.
-- **Needs you.** A run paused for an approval or a question. **Allow** and **Deny** sit on the row when the ask can be answered there. A recipe waiting for a stage, or paused, offers **Approve** or **Resume**. A plan or a changeset still opens the chat. Dream Journal opens when memory changes wait for review.
+- **Needs you.** A run paused for an approval or a question. **Allow** and **Deny** sit on the row when the ask can be answered there. A recipe waiting for a stage, or paused, offers **Approve** or **Resume**. A plan or a changeset still opens the chat. Memory › Dreams opens when memory changes wait for review.
 - **Done.** Newest first, grouped by day. Each row shows the outcome, how long it took, the model, and a one-line result. **Open** goes to the result. A failed run says why in plain words, and **Retry** when that can start again: a chat, a recipe, a goal, or a download.
 
 Search and a kind filter (All, Chats, Recipes, Models, Dreams, Other) narrow the list. ⌘F focuses search. **Clear finished** hides Done. **Undo** brings it back.

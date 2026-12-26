@@ -131,7 +131,7 @@ export const GLOSSARY: Term[] = [
     term: "Dream Journal",
     kind: "outrein",
     definition:
-      "Where each [night](#night) is recorded: what Outrein read, what it learned, what it filed into wikis, and the memory changes waiting for [Morning review](#morning-review). It also holds the Ratchet logbook. Models in any chat can read it with the `dream_journal` tool. See [Sleep](/docs/sleep#the-dream-journal).",
+      "Where each [night](#night) is recorded: what Outrein read, what it learned, what it filed into wikis, and the memory changes waiting for [Morning review](#morning-review). It lives on the Dreams tab of Memory under Library, and still holds the Ratchet logbook. Models in any chat can read it with the `dream_journal` tool. See [Sleep](/docs/sleep#the-dream-journal).",
   },
   {
     id: "family",
@@ -270,7 +270,7 @@ export const GLOSSARY: Term[] = [
     kind: "outrein",
     aka: ["Sidebar Library"],
     definition:
-      "The folded sidebar group under Search. Open it for Recipes, Models (the Model hub), Activity, Memory and Connect apps. When Lab is on, Model Lab sits inside it too. It stays folded until you open it, and opens by itself on one of those screens. ⌘K and the usual shortcuts still reach every item.",
+      "The folded sidebar group under Search. Open it for Recipes, Models (the Model hub), Activity, Memory and Connect apps. When Lab is on, Model Lab sits inside it too. It stays folded until you open it, and opens by itself on one of those screens. Dreams, the Dream Journal, is a tab on Memory. ⌘K and the usual shortcuts still reach every item.",
   },
   {
     id: "model-lab",
@@ -284,7 +284,7 @@ export const GLOSSARY: Term[] = [
     term: "Morning review",
     kind: "outrein",
     definition:
-      "Memory changes a night proposed, waiting in the [Dream Journal](#dream-journal) for you. Keep, edit or reject each one, or mark it wrong so later nights don't suggest it again. A night never changes memory by itself.",
+      "Memory changes a night proposed, waiting on Memory › Dreams for you. Keep, edit or reject each one, or mark it wrong so later nights don't suggest it again. A night never changes memory by itself.",
   },
   {
     id: "night",
@@ -423,7 +423,7 @@ export const GLOSSARY: Term[] = [
     term: "Memory",
     kind: "outrein",
     definition:
-      "Facts Outrein keeps for later chats. Memory under Library in the sidebar lists every saved fact so you can search, edit, pin, forget, and scope it to Everywhere or one project. Each answer can also show what the model saw. See [Memory and context](/docs/memory-and-context).",
+      "Facts Outrein keeps for later chats. Memory under Library in the sidebar lists every saved fact so you can search, edit, pin, forget, and scope it to Everywhere or one project. The Dreams tab holds the Dream Journal. Each answer can also show what the model saw. See [Memory and context](/docs/memory-and-context).",
   },
   {
     id: "running-now",

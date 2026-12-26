@@ -17,7 +17,6 @@ import ArchiveIcon from "@mui/icons-material/Inventory2Outlined";
 import BackIcon from "@mui/icons-material/ChevronLeftRounded";
 import FolderIcon from "@mui/icons-material/FolderOutlined";
 import AddIcon from "@mui/icons-material/AddRounded";
-import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import ChevronIcon from "@mui/icons-material/ChevronRightRounded";
 import ConnectIcon from "@mui/icons-material/CableOutlined";
 import SleepIcon from "@mui/icons-material/NightsStayOutlined";
@@ -270,8 +269,6 @@ interface Props {
   onMoveToProject?: (chatId: string, projectId: string | null) => void;
   /** Opens the Go to Sleep dialog. */
   onSleep?: () => void;
-  onOpenJournal?: () => void;
-  journalActive?: boolean;
   onOpenMemory?: () => void;
   memoryActive?: boolean;
   /** Opens the Connect apps page. */
@@ -516,8 +513,6 @@ export function Sidebar({
   onNewChatInProject,
   onMoveToProject,
   onSleep,
-  onOpenJournal,
-  journalActive = false,
   onOpenMemory,
   memoryActive = false,
   onOpenConnect,
@@ -656,8 +651,9 @@ export function Sidebar({
     setLibraryKept(!libraryOpen);
     setLibraryFolded(libraryOpen);
   };
-  const libraryAttention = activityBadge > 0;
+  const libraryAttention = activityBadge > 0 || journalBadge > 0;
   const libraryLabel = !libraryOpen && libraryAttention ? "Library, something needs attention" : "Library";
+  const memoryLabel = journalBadge ? `Memory, ${journalBadge} to review` : "Memory";
   // A hairline under the fixed nav once the list scrolls beneath it, so a
   // half-hidden group label reads as scrolled away, not as overlapping rows.
   const [listScrolled, setListScrolled] = useState(false);
@@ -794,7 +790,24 @@ export function Sidebar({
                     onClick={() => onSection("activity")}
                   />
                   {onOpenMemory && (
-                    <NavRow nested label="Memory" ariaLabel="Memory" Icon={PinIcon} active={memoryActive} onClick={onOpenMemory} />
+                    <NavRow
+                      nested
+                      label="Memory"
+                      ariaLabel={memoryLabel}
+                      Icon={PinIcon}
+                      active={memoryActive}
+                      dot={journalBadge > 0}
+                      onClick={onOpenMemory}
+                      trailing={
+                        onSleep && (
+                          <Tooltip title="Go to Sleep…">
+                            <IconButton size="small" onClick={onSleep} aria-label="Go to Sleep" sx={{ p: 0.5 }}>
+                              <SleepIcon sx={{ fontSize: 17 }} />
+                            </IconButton>
+                          </Tooltip>
+                        )
+                      }
+                    />
                   )}
                   {onOpenConnect && (
                     <NavRow nested label="Connect apps" Icon={ConnectIcon} active={connectActive} onClick={onOpenConnect} />
@@ -829,25 +842,6 @@ export function Sidebar({
                 </Box>
               </Collapse>
             </Box>
-            {onOpenJournal && (
-              <NavRow
-                label="Dream Journal"
-                ariaLabel={journalBadge ? `Dream Journal, ${journalBadge} to review` : "Dream Journal"}
-                Icon={MoonIcon}
-                dot={journalBadge > 0}
-                active={journalActive}
-                onClick={onOpenJournal}
-                trailing={
-                  onSleep && (
-                    <Tooltip title="Go to Sleep…">
-                      <IconButton size="small" onClick={onSleep} aria-label="Go to Sleep" sx={{ p: 0.5 }}>
-                        <SleepIcon sx={{ fontSize: 17 }} />
-                      </IconButton>
-                    </Tooltip>
-                  )
-                }
-              />
-            )}
           </Box>
         )}
         {conversations.length === 0 && (
