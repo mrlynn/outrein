@@ -1,4 +1,4 @@
-import { PIP_FRAME0_EYE_LIST } from "./pipEyes";
+import { PIP_FRAME0_EYE_LIST, type PipEye } from "./pipEyes";
 import {
   PIP_MOOD_EASE_MS,
   PIP_MOODS,
@@ -26,6 +26,8 @@ export interface RigBird {
   svg: SVGSVGElement;
   size: number;
   mood: PipMood;
+  eyes: readonly PipEye[];
+  visible: boolean;
   step: number;
   nextAt: number;
   blinkAt: number;
@@ -59,6 +61,7 @@ function pageQuiet() {
 }
 
 function frontIdle(el: HTMLElement) {
+  if (el.classList.contains("pip-scene") || el.dataset.scene) return true;
   const style = getComputedStyle(el);
   if (style.backgroundImage && !style.backgroundImage.includes("engraved")) return false;
   const pos = style.backgroundPosition.trim().split(/\s+/);
@@ -66,8 +69,7 @@ function frontIdle(el: HTMLElement) {
   return zero(pos[0]) && zero(pos[1] ?? pos[0]);
 }
 
-function setEye(svg: SVGSVGElement, index: number, pupil: PupilOffset, lid: number, scale: number) {
-  const eye = PIP_FRAME0_EYE_LIST[index];
+function setEye(svg: SVGSVGElement, eye: PipEye, index: number, pupil: PupilOffset, lid: number, scale: number) {
   const pupilEl = svg.querySelector(`[data-pupil="${index}"]`) as SVGElement | null;
   const lidEl = svg.querySelector(`[data-lid="${index}"]`) as SVGElement | null;
   const light = svg.querySelector(`[data-light="${index}"]`) as SVGElement | null;
@@ -189,6 +191,11 @@ function tick(now: number) {
   lastTick = now;
   frames += 1;
   for (const bird of birds.values()) {
+    if (!bird.visible) {
+      bird.svg.style.opacity = "0";
+      bird.el.style.removeProperty("transform");
+      continue;
+    }
     const mood = liveMood(bird, now);
     const params = PIP_MOODS[mood];
     const hold = bird.el.hasAttribute("data-pip-hold") || moodHoldsFrame(mood);
@@ -247,13 +254,13 @@ function tick(now: number) {
     const lid = Math.max(bird.restLid, blink);
     const box = bird.el.getBoundingClientRect();
     const look = gazePoint(mood, bird, now);
-    PIP_FRAME0_EYE_LIST.forEach((eye, i) => {
+    bird.eyes.forEach((eye, i) => {
       const raw = look ? lookOffset(eye, box, look) : { x: 0, y: 0 };
       const boost = params.gaze === "pointer" || params.gaze === "none" ? 1 : 1.35;
       const target = clampPupil(raw.x * boost, raw.y * boost, eye);
       const cur = bird.pupil[i] ?? { x: 0, y: 0 };
       bird.pupil[i] = { x: ease(cur.x, target.x, dt, PIP_MOOD_EASE_MS), y: ease(cur.y, target.y, dt, PIP_MOOD_EASE_MS) };
-      setEye(bird.svg, i, bird.pupil[i], lid, bird.pupilScale);
+      setEye(bird.svg, eye, i, bird.pupil[i], lid, bird.pupilScale);
     });
     if (live && bird.shown > 0.2) {
       const breath = breathe(now, params.breatheMs);
@@ -323,15 +330,18 @@ function unlisten() {
   window.removeEventListener("focus", onFocus);
 }
 
-export function subscribePipRig(bird: Omit<RigBird, "step" | "nextAt" | "blinkAt" | "doubleLeft" | "pupil" | "shown" | "pupilScale" | "restLid" | "tilt" | "nearAt" | "enteredAt" | "slowBlink" | "wakeLeft">) {
+export function subscribePipRig(bird: Omit<RigBird, "step" | "nextAt" | "blinkAt" | "doubleLeft" | "pupil" | "shown" | "pupilScale" | "restLid" | "tilt" | "nearAt" | "enteredAt" | "slowBlink" | "wakeLeft" | "visible" | "eyes"> & { eyes?: readonly PipEye[] }) {
   const now = performance.now();
+  const eyes = bird.eyes ?? PIP_FRAME0_EYE_LIST;
   const next: RigBird = {
     ...bird,
+    eyes,
+    visible: true,
     step: 1,
     nextAt: now + nextBlink(bird.seedId, 0, PIP_MOODS[bird.mood].blink || 1).wait,
     blinkAt: 0,
     doubleLeft: 0,
-    pupil: PIP_FRAME0_EYE_LIST.map(() => ({ x: 0, y: 0 })),
+    pupil: eyes.map(() => ({ x: 0, y: 0 })),
     shown: 0,
     pupilScale: PIP_MOODS[bird.mood].pupil,
     restLid: PIP_MOODS[bird.mood].lid,
@@ -343,9 +353,20 @@ export function subscribePipRig(bird: Omit<RigBird, "step" | "nextAt" | "blinkAt
   };
   enterMood(next, bird.mood, now);
   birds.set(bird.id, next);
+  const io = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(([entry]) => {
+    const current = birds.get(bird.id);
+    if (!current) return;
+    current.visible = !!entry?.isIntersecting;
+    if (!current.visible) {
+      current.svg.style.opacity = "0";
+      current.el.style.removeProperty("transform");
+    }
+  }, { threshold: 0.01 });
+  io?.observe(bird.el);
   listen();
   startLoop();
   return () => {
+    io?.disconnect();
     birds.delete(bird.id);
     bird.el.style.removeProperty("transform");
     if (!birds.size) {
@@ -364,6 +385,19 @@ export function setPipRigMood(id: string, mood: PipMood) {
 
 export function pipRigBirdCount() {
   return birds.size;
+}
+
+export function pipRigOnscreenCount() {
+  let n = 0;
+  for (const bird of birds.values()) if (bird.visible) n += 1;
+  return n;
+}
+
+export function pipRigBirdMood(seedPrefix: string): PipMood | undefined {
+  for (const bird of birds.values()) {
+    if (bird.seedId.startsWith(seedPrefix)) return bird.mood;
+  }
+  return undefined;
 }
 
 export function pipRigListening() {

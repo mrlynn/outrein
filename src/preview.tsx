@@ -8,6 +8,7 @@ import { AssistantSheet } from "./components/AssistantSheet";
 import { modelTests } from "./ui/modelTests";
 import { AssistantButton, AssistantPerch } from "./components/Assistants";
 import { AssistantBird, AssistantInk } from "./art/AssistantBird";
+import { PIP_SIGNALS_IDLE, publishPipAssistant, publishPipSignals } from "./art/pip/usePipMood";
 import { byLastUse, limitsLine, perch } from "./ui/assistants";
 import { ASSISTANTS, LETTER_CHAT, sheetFixture, mailyFixture } from "./assistants-fixture";
 import { ReleaseTicker, tickerPicks } from "./discover/ReleaseTicker";
@@ -3453,8 +3454,8 @@ const MAILY_SHEET = mailyFixture();
 
 function HomeScreen() {
   const { lab } = useFeatures();
-  const [who, setWho] = useState<string | null>(null);
-  const assistant = ASSISTANTS.find((p) => p.id === who) ?? null;
+  const [who, setWho] = useState<string | null>(new URLSearchParams(window.location.search).get("who"));
+  const assistant = ASSISTANTS.find((p) => p.id === who) ?? (who === "olive" ? OLIVE : null);
   const [draft, setDraft] = useState("");
   const params = new URLSearchParams(window.location.search);
   const [sheet, setSheet] = useState<{ start: string | null; tab?: "library" | "schedule" | "about" } | null>(
@@ -3464,6 +3465,14 @@ function HomeScreen() {
   const g = which && GREET_CASES[which] ? pickGreeting(GREET_CASES[which]) : null;
   // `?cloud=1` has a cloud account connected.
   const cloud = params.get("cloud") === "1";
+  useEffect(() => {
+    publishPipAssistant(assistant?.id ?? null);
+    publishPipSignals({
+      ...PIP_SIGNALS_IDLE,
+      typing: !!draft.trim(),
+      greeting: g ? greetingPip(g.why) : "idle",
+    });
+  }, [assistant?.id, draft, g]);
   return (
     <>
     <MoreModelsProvider server={cloud ? CLOUD_SERVER : null} onAdded={async () => {}}>

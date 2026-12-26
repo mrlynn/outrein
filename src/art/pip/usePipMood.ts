@@ -34,6 +34,9 @@ type Listener = () => void;
 
 let signals: PipSignals = { ...PIP_SIGNALS_IDLE };
 const listeners = new Set<Listener>();
+/** The assistant whose chat is current. Null means Pip is answering. */
+let assistantId: string | null = null;
+const assistantListeners = new Set<Listener>();
 
 /** Map live app signals to a Pip pose. Urgent work wins over typing and greeting. */
 export function pipMoodFrom(next: PipSignals): PipState {
@@ -69,6 +72,26 @@ export function publishPipSignals(next: PipSignals) {
 export function resetPipSignals() {
   signals = { ...PIP_SIGNALS_IDLE };
   listeners.forEach((fn) => fn());
+  assistantId = null;
+  assistantListeners.forEach((fn) => fn());
+}
+
+export function pipAssistantId(): string | null {
+  return assistantId;
+}
+
+/** Publish which assistant is running the current chat. Other birds stay idle. */
+export function publishPipAssistant(id: string | null) {
+  if (assistantId === id) return;
+  assistantId = id;
+  assistantListeners.forEach((fn) => fn());
+}
+
+export function subscribePipAssistant(fn: Listener) {
+  assistantListeners.add(fn);
+  return () => {
+    assistantListeners.delete(fn);
+  };
 }
 
 export function subscribePipSignals(fn: Listener) {
@@ -92,4 +115,13 @@ export function usePipMood(): PipState {
   }, [raw, shown]);
 
   return shown;
+}
+
+/** Mood for one assistant bird. Only the running assistant follows the work. */
+export function useAssistantMood(id?: string | null): PipState {
+  const mood = usePipMood();
+  const [active, setActive] = useState(pipAssistantId);
+  useEffect(() => subscribePipAssistant(() => setActive(pipAssistantId())), []);
+  if (!id || id !== active) return "idle";
+  return mood;
 }

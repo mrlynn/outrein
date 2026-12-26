@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef } from "react";
-import { PIP_FRAME, PIP_FRAME0_EYE_LIST } from "./pipEyes";
+import { PIP_FRAME, PIP_FRAME0_EYE_LIST, type PipEye } from "./pipEyes";
 import { setPipRigMood, subscribePipRig } from "./pipRigHub";
 import type { PipMood } from "./pipMoods";
 import "./pipRig.css";
@@ -10,20 +10,22 @@ export function PipRig({
   size,
   mood = "idle",
   calibrate = false,
+  eyes = PIP_FRAME0_EYE_LIST,
 }: {
   host: HTMLElement | null;
   seedId: string;
   size: number;
   mood?: PipMood;
   calibrate?: boolean;
+  eyes?: readonly PipEye[];
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const rid = useId();
 
   useEffect(() => {
     if (!host || !svg.current) return;
-    return subscribePipRig({ id: rid, seedId: `${seedId}:${rid}`, el: host, svg: svg.current, size, mood });
-  }, [host, rid, seedId, size]);
+    return subscribePipRig({ id: rid, seedId: `${seedId}:${rid}`, el: host, svg: svg.current, size, mood, eyes });
+  }, [host, rid, seedId, size, eyes]);
 
   useEffect(() => {
     setPipRigMood(rid, mood);
@@ -45,7 +47,7 @@ export function PipRig({
           <path d="M0 0v2.2" className="pip-rig-hatch" />
         </pattern>
       </defs>
-      {PIP_FRAME0_EYE_LIST.map((eye, i) => {
+      {eyes.map((eye, i) => {
         const lidTravel = eye.ry * 2.2;
         const lashY = eye.cy - lidTravel + eye.ry * 0.22;
         return (
