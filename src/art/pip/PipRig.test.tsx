@@ -1,0 +1,148 @@
+import { act, render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Pip, PipPreferences } from "./Pip";
+import { pipRigBirdCount, pipRigFrames, pipRigListening, resetPipRigHub } from "./pipRigHub";
+
+function stubMotion(reduce: boolean) {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: reduce && query.includes("prefers-reduced-motion"),
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+    onchange: null,
+  }));
+}
+
+function prefs(style: "illustrated" | "pixel" | "still" | "hidden", paused = false) {
+  return { style, interval: 30, paused, update: () => {} };
+}
+
+beforeEach(() => {
+  resetPipRigHub();
+  stubMotion(false);
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+  delete document.documentElement.dataset.pipMotion;
+  delete document.documentElement.dataset.pipWindow;
+});
+
+afterEach(() => {
+  resetPipRigHub();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("Pip rig rendering", () => {
+  it("adds living eyes for illustrated Pip at 40px and up", () => {
+    const { container } = render(<Pip size={64} preview="illustrated" id="one" />);
+    expect(container.querySelector("[data-pip-rig]")).toBeTruthy();
+    expect(container.querySelector(".pip-rigged")).toBeTruthy();
+  });
+
+  it("renders nothing extra under reduced motion, still, hidden, pixel, size under 40, paused, and a hidden document", () => {
+    stubMotion(true);
+    const reduced = render(<Pip size={64} preview="illustrated" />);
+    expect(reduced.container.querySelector("[data-pip-rig]")).toBeNull();
+    reduced.unmount();
+
+    stubMotion(false);
+    const still = render(
+      <PipPreferences.Provider value={prefs("still")}>
+        <Pip size={64} />
+      </PipPreferences.Provider>,
+    );
+    expect(still.container.querySelector("[data-pip-rig]")).toBeNull();
+    still.unmount();
+
+    const hidden = render(
+      <PipPreferences.Provider value={prefs("hidden")}>
+        <Pip size={64} />
+      </PipPreferences.Provider>,
+    );
+    expect(hidden.container.querySelector("[data-pip-rig]")).toBeNull();
+    hidden.unmount();
+
+    const pixel = render(<Pip size={64} preview="pixel" />);
+    expect(pixel.container.querySelector("[data-pip-rig]")).toBeNull();
+    expect(pixel.container.querySelector(".pip-idle")).toBeTruthy();
+    pixel.unmount();
+
+    const small = render(<Pip size={32} preview="illustrated" />);
+    expect(small.container.querySelector("[data-pip-rig]")).toBeNull();
+    expect(small.container.querySelector(".engraved-idle")).toBeTruthy();
+    small.unmount();
+
+    const paused = render(
+      <PipPreferences.Provider value={prefs("illustrated", true)}>
+        <Pip size={64} />
+      </PipPreferences.Provider>,
+    );
+    expect(paused.container.querySelector("[data-pip-rig]")).toBeNull();
+    paused.unmount();
+
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    const doc = render(<Pip size={64} preview="illustrated" />);
+    expect(doc.container.querySelector("[data-pip-rig]")).toBeNull();
+  });
+
+  it("schedules no frames when the rig is gated", () => {
+    const raf = vi.spyOn(window, "requestAnimationFrame");
+    const gated = [
+      () => { stubMotion(true); return render(<Pip size={96} preview="illustrated" />); },
+      () => { stubMotion(false); return render(<PipPreferences.Provider value={prefs("still")}><Pip size={96} /></PipPreferences.Provider>); },
+      () => render(<PipPreferences.Provider value={prefs("hidden")}><Pip size={96} /></PipPreferences.Provider>),
+      () => render(<Pip size={96} preview="pixel" />),
+      () => render(<Pip size={32} preview="illustrated" />),
+      () => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+        return render(<Pip size={96} preview="illustrated" />);
+      },
+    ];
+    for (const mount of gated) {
+      raf.mockClear();
+      resetPipRigHub();
+      const view = mount();
+      expect(view.container.querySelector("[data-pip-rig]")).toBeNull();
+      expect(raf).not.toHaveBeenCalled();
+      expect(pipRigFrames()).toBe(0);
+      expect(pipRigListening()).toBe(false);
+      view.unmount();
+    }
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+  });
+
+  it("uses one shared pointer listener for every rigged bird", () => {
+    const add = vi.spyOn(window, "addEventListener");
+    render(
+      <>
+        <Pip size={64} preview="illustrated" id="a" />
+        <Pip size={96} preview="illustrated" id="b" />
+      </>,
+    );
+    const pointer = add.mock.calls.filter(([type]) => type === "pointermove");
+    expect(pointer).toHaveLength(1);
+    expect(pipRigBirdCount()).toBe(2);
+    expect(pipRigListening()).toBe(true);
+  });
+
+  it("stops the shared loop when the last bird unmounts", () => {
+    const view = render(<Pip size={64} preview="illustrated" id="solo" />);
+    expect(pipRigListening()).toBe(true);
+    view.unmount();
+    expect(pipRigBirdCount()).toBe(0);
+    expect(pipRigListening()).toBe(false);
+  });
+});
+
+describe("low power", () => {
+  it("renders no rig when Low Power Mode is on", async () => {
+    vi.resetModules();
+    vi.doMock("../plates", () => ({ useLowPower: () => true }));
+    const { Pip: LowPip } = await import("./Pip");
+    const { container } = render(<LowPip size={80} preview="illustrated" />);
+    expect(container.querySelector("[data-pip-rig]")).toBeNull();
+    vi.doUnmock("../plates");
+  });
+});

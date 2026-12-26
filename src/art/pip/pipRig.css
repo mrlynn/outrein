@@ -1,0 +1,41 @@
+.pip.pip-rigged {
+  position: relative;
+}
+.pip-rig {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0;
+}
+.pip-rig-paper { fill: #f4efe6; }
+.pip-rig-lid { fill: #f1ebe2; }
+.pip-rig-pupil { fill: #142820; }
+.pip-rig-hatch {
+  fill: none;
+  stroke: #0c221a;
+  stroke-width: 0.4;
+  opacity: 0.38;
+}
+.pip-rig-light { fill: #f7f4ee; }
+.pip-rig-lid-line {
+  fill: none;
+  stroke: #163028;
+  stroke-width: 1.55;
+  stroke-linecap: round;
+}
+.pip-rig-cal ellipse,
+.pip-rig-cal path {
+  fill: none;
+  stroke: #000;
+  stroke-width: 1.4;
+}
+.pip.pip-rigged.engraved-idle {
+  animation-name: pip-rig-hold;
+}
+@keyframes pip-rig-hold {
+  from, to { background-position: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pip-rig { display: none; }
+}
