@@ -1,0 +1,1 @@
+- **Clearer names.** The Models screen, ⌘1 and the View menu now say **Models**, matching the sidebar. Settings › Connections is **Servers & Search**, so it no longer clashes with Connect apps. Memory › Dreams keeps one tab row, with Nights, Knowledge, Ideas and Ratchet as a quieter switcher. The status line always opens Running now.

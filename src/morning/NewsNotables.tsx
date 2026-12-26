@@ -72,7 +72,7 @@ export function NewsNotables({ projects, preview = !isTauri() }: Props) {
         </TextField>
         <TextField select size="small" label="Article limit" value={draft.count} onChange={e => patch({ count: Number(e.target.value) })} sx={{ minWidth: 130 }}>{Array.from({ length: 12 }, (_, i) => i + 1).map(n => <MenuItem key={n} value={n}>{n}</MenuItem>)}</TextField>
       </Stack>
-      <Typography sx={{ fontSize: 13, color: 'var(--oh-label-2)', mb: 1 }}>Uses the shared provider in Settings → Tools → Web search. Tavily supports news searches; Brave requires News Search access; SearXNG requires JSON results and news engines. Its weekly selection omits articles without a usable date.</Typography>
+      <Typography sx={{ fontSize: 13, color: 'var(--oh-label-2)', mb: 1 }}>Uses the shared provider in Settings › Servers & Search. Tavily supports news searches; Brave requires News Search access; SearXNG requires JSON results and news engines. Its weekly selection omits articles without a usable date.</Typography>
       {!preview && <><Button onClick={() => setProvider(v => !v)}>Search provider settings</Button>{provider && <WebSearchSection />}</>}
       <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
         <Button variant="contained" onClick={() => void save()} disabled={saving || (draft.enabled && !draft.topics.some(t => t.query.trim()))}>{saving ? 'Saving…' : preview ? 'Try these settings' : 'Save news settings'}</Button>

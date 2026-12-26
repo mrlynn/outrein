@@ -106,7 +106,7 @@ const ROWS: Row[] = [
     eyebrow: "Proof",
     title: "See whether the harness helped, here.",
     body: "outrein prove and Lab › Before and after run the same tasks twice: once with the adaptive harness off, once with today's defaults. The report leads with a plain sentence, and a gap inside the noise is no clear difference.",
-    points: ["The same tasks, the same seed for each pair", "Save the verdict as a card", "Job kits score a model on real jobs in the Model hub"],
+    points: ["The same tasks, the same seed for each pair", "Save the verdict as a card", "Job kits score a model on real jobs in Models"],
     shot: "prove-score",
     clip: "proof",
     alt: "Before and after: Baseline and Adaptive bars for tool calling and coding, with a plain verdict for each.",

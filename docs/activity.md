@@ -53,4 +53,4 @@ Not covered as their own Activity kinds:
 - Work that never appears in Running now
 - A true re-run of Lab, prove, kits, or a dream from the Done row (Open still goes to the result)
 - Import Retry, because the export path is not kept after the import ends
-- Download Retry opens Model hub so you can start the download again; it does not guess which server the model came from
+- Download Retry opens Models so you can start the download again; it does not guess which server the model came from

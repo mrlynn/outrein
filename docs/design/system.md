@@ -1,6 +1,6 @@
 # Design system
 
-Outrein uses one visual language across Chat, the Model hub, Lab, Recipes, Night, Settings, and dialogs. Tokens live in `src/design/tokens.ts` and `src/styles/native.css`. Shared layout pieces live in `src/components/design.tsx`. The MUI theme in `src/theme.ts` reads the same scale.
+Outrein uses one visual language across Chat, Models, Lab, Recipes, Night, Settings, and dialogs. Tokens live in `src/design/tokens.ts` and `src/styles/native.css`. Shared layout pieces live in `src/components/design.tsx`. The MUI theme in `src/theme.ts` reads the same scale.
 
 CSS variables stay the runtime source of truth, because they flip with light and dark. TypeScript names the same numbers so layout code does not invent a second scale.
 
@@ -74,13 +74,13 @@ Durations: 120 / 160 / 200 / 240ms, ease-out `cubic-bezier(0.2, 0.9, 0.3, 1)`. `
 | reading | 680px | Long prose |
 | settings | 860px | Settings sheet |
 | list | 300px | Runs list default |
-| hubList | 400px | Model hub list default |
+| hubList | 400px | Models list default |
 
 Primitives:
 
 - **Page / ScreenFrame.** Large title, optional subtitle and actions, shared max width.
 - **ContentColumn.** A centered column with the page gutter.
-- **SplitPane.** List and detail side by side, with a drag handle and arrow-key resize. Stacks when the pane itself is narrower than 900px. The Model hub list starts at 400px; Runs starts at 300px. Width is remembered in `localStorage`.
+- **SplitPane.** List and detail side by side, with a drag handle and arrow-key resize. Stacks when the pane itself is narrower than 900px. Models list starts at 400px; Runs starts at 300px. Width is remembered in `localStorage`.
 - **SidePanel.** A labeled aside with its own scroll.
 - **Card.** Elevated paper, 16px corners, the shared card shadow.
 - **SectionHeader.** Quiet sentence-case label with an optional trailing action.
@@ -90,7 +90,7 @@ Primitives:
 - **ListRow.** Hover, pressed, and keyboard focus for Activity and Memory rows. Arrow keys move between rows.
 - **StatusPill.** Compact quiet, waiting, failed, or selected marks.
 - **FilterChip / Toolbar.** Quiet chips on a wrapping toolbar.
-- **TabBar.** Pill tabs used on Model hub, Test, Recipes, and Dream Journal.
+- **TabBar.** Pill tabs used on Models, Test, Recipes, and Dream Journal.
 
 `EmptyNote` and `ErrorNote` in `learn.tsx` now render the shared empty and error states, so older call sites pick up the same look.
 

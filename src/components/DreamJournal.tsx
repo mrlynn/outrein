@@ -225,14 +225,37 @@ export function DreamJournal({ initialTab = "nights", logbookFixture, logFixture
   return (
     <Box sx={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
       {tabs && (
-        <Box sx={{ display: "flex", justifyContent: "center", py: 1, borderBottom: "0.5px solid var(--oh-separator)", flexShrink: 0 }}>
+        <Box
+          sx={{
+            display: "flex",
+            justifyContent: "flex-start",
+            px: { xs: 3, sm: 5 },
+            pt: 1.5,
+            pb: 0.5,
+            flexShrink: 0,
+            maxWidth: 1680,
+            width: "100%",
+            mx: "auto",
+          }}
+        >
           <ToggleButtonGroup
             exclusive
             size="small"
             value={tab}
             onChange={(_, v: JournalTab | null) => v && setTab(v)}
             aria-label="Journal"
-            sx={{ "& .MuiToggleButton-root": { px: 2, py: 0.25, fontSize: 13, textTransform: "none" } }}
+            sx={{
+              "& .MuiToggleButton-root": {
+                px: 1.25,
+                py: 0.15,
+                fontSize: 12.5,
+                fontWeight: 500,
+                textTransform: "none",
+                color: "var(--oh-label-2)",
+                borderColor: "var(--oh-separator)",
+              },
+              "& .Mui-selected": { color: "var(--oh-label)", fontWeight: 600 },
+            }}
           >
             <ToggleButton value="nights">Nights</ToggleButton>
             <ToggleButton value="knowledge">Knowledge</ToggleButton>

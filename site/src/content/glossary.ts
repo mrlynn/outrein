@@ -204,7 +204,7 @@ export const GLOSSARY: Term[] = [
     kind: "outrein",
     aka: ["Kits"],
     definition:
-      "A set of real jobs for one kind of work, with automatic checks. Engineering, writing, knowledge work, science and video. Scores show on a model's page in the Model hub. See [Job kits](/docs/job-kits).",
+      "A set of real jobs for one kind of work, with automatic checks. Engineering, writing, knowledge work, science and video. Scores show on a model's page in Models. See [Job kits](/docs/job-kits).",
   },
   {
     id: "learning-suggestions",
@@ -270,7 +270,7 @@ export const GLOSSARY: Term[] = [
     kind: "outrein",
     aka: ["Sidebar Library"],
     definition:
-      "The folded sidebar group under Search. Open it for Recipes, Models (the Model hub), Activity, Memory and Connect apps. When Lab is on, Model Lab sits inside it too. It stays folded until you open it, and opens by itself on one of those screens. Dreams, the Dream Journal, is a tab on Memory. ⌘K and the usual shortcuts still reach every item.",
+      "The folded sidebar group under Search. Open it for Recipes, Models, Activity, Memory and Connect apps. When Lab is on, Model Lab sits inside it too. It stays folded until you open it, and opens by itself on one of those screens. Dreams, the Dream Journal, is a tab on Memory. ⌘K and the usual shortcuts still reach every item.",
   },
   {
     id: "model-lab",
@@ -627,7 +627,7 @@ export const GLOSSARY: Term[] = [
     kind: "local",
     aka: ["The Hub"],
     definition:
-      "The main place open-weight models are published. Outrein reads model cards, configs and file lists from it for the model hub, the [Family](#family) graph and the [release feed](/docs/discovery).",
+      "The main place open-weight models are published. Outrein reads model cards, configs and file lists from it for Models, the [Family](#family) graph and the [release feed](/docs/discovery).",
   },
   {
     id: "instruct",

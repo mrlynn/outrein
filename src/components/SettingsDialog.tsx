@@ -84,7 +84,7 @@ const tabs = [
   { id: "memory", label: "Memory", Icon: MemoryTabIcon },
   { id: "models", label: "Models", Icon: DnsIcon },
   { id: "tools", label: "Agent & Tools", Icon: BuildIcon },
-  { id: "mcp", label: "Connections", Icon: CableIcon },
+  { id: "mcp", label: "Servers & Search", Icon: CableIcon },
   { id: "plugins", label: "Plugins", Icon: ExtensionIcon },
   { id: "images", label: "Images", Icon: ImageIcon },
   { id: "sleep", label: "Sleep", Icon: SleepTabIcon },
@@ -277,6 +277,7 @@ export function SettingsDialog({ open, onClose, workspace, initialTab, onCliInst
               py: 0.85,
               borderRadius: "10px",
               fontSize: 13,
+              whiteSpace: "nowrap",
               color: tab === id ? "var(--oh-accent)" : "var(--oh-label-2)",
               bgcolor: tab === id ? "var(--oh-fill)" : "transparent",
               "&:hover": { bgcolor: "var(--oh-fill)" },
@@ -508,6 +509,9 @@ export function SettingsDialog({ open, onClose, workspace, initialTab, onCliInst
         )}
         {tab === "mcp" && (
           <>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+              MCP servers and web search. Calendar, Reminders and other apps are on Connect apps.
+            </Typography>
             <McpServersSection onToolsChanged={reloadTools} />
             <SectionHeading id="settings-web">Web search</SectionHeading>
             <WebSearchSection onSaved={reloadTools} />

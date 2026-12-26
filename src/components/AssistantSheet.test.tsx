@@ -99,7 +99,7 @@ describe("AssistantSheet", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("asks about unsaved changes on the way to the Model hub", async () => {
+  it("asks about unsaved changes on the way to Models", async () => {
     const onClose = vi.fn();
     const onFindModel = vi.fn();
     render(<AssistantSheet open start="wren" models={[]} currentModel="ollama::qwen3:8b" onClose={onClose} onFindModel={onFindModel} />);

@@ -394,7 +394,7 @@ export function ConnectView({ onTry, onOpenPlugins, fixture, fixtureCode }: Prop
   };
 
   return (
-    <Page title="Connect apps" subtitle="Let Pip help with the apps you already use.">
+    <Page title="Connect apps" subtitle="Let Pip help with the apps you already use. MCP servers and web search are in Settings › Servers & Search.">
       {error && <ErrorState>{error}</ErrorState>}
       {!view ? (
         !error && <LoadingState label="Looking at your apps…" />

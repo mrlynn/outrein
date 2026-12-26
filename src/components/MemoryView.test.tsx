@@ -37,6 +37,8 @@ describe("Memory", () => {
   it("lists memories with source, last used, and scope", () => {
     render(<MemoryView fixture={memories} projects={projects} />);
     expect(screen.getByRole("heading", { name: "Memory" })).toBeTruthy();
+    expect(screen.getByText("Facts Outrein keeps for later chats. Edit, pin, or scope any of them.")).toBeTruthy();
+    expect(screen.queryByText("What Outrein learned while it slept. Nothing changes until you keep it.")).toBeNull();
     expect(screen.getByDisplayValue("Water the raised beds on Sundays.")).toBeTruthy();
     expect(screen.getByText(/Sowing calendar/)).toBeTruthy();
     expect(screen.getByText(/last used/)).toBeTruthy();
@@ -129,5 +131,31 @@ describe("Memory", () => {
     );
     expect(screen.getByRole("tab", { name: "Dreams, something needs attention" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.queryByRole("textbox", { name: "Search memories" })).toBeNull();
+    expect(screen.getByText("What Outrein learned while it slept. Nothing changes until you keep it.")).toBeTruthy();
+    expect(screen.queryByText("Facts Outrein keeps for later chats. Edit, pin, or scope any of them.")).toBeNull();
+  });
+
+  it("keeps one primary tab row on Dreams, with the journal switcher under it", async () => {
+    render(
+      <MemoryView
+        fixture={memories}
+        projects={projects}
+        tab="dreams"
+        journal={{
+          onOpenChat: () => {},
+          onSleep: () => {},
+          fixture: { nights: JOURNAL_NIGHTS, details: journalDetails(), maps: { n1: NIGHT_MAP } },
+          stillMap: true,
+        }}
+      />,
+    );
+    expect(screen.getAllByRole("tablist")).toHaveLength(1);
+    expect(screen.getByRole("tablist", { name: "Memory sections" })).toBeTruthy();
+    const journal = screen.getByRole("group", { name: "Journal" });
+    expect(within(journal).getByRole("button", { name: "Nights" })).toBeTruthy();
+    expect(within(journal).getByRole("button", { name: "Knowledge" })).toBeTruthy();
+    expect(within(journal).getByRole("button", { name: "Ideas" })).toBeTruthy();
+    expect(within(journal).getByRole("button", { name: "Ratchet" })).toBeTruthy();
+    expect(screen.getByText("What Outrein learned while it slept. Nothing changes until you keep it.")).toBeTruthy();
   });
 });

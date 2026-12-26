@@ -5,7 +5,7 @@ shell and the Lab switch) shipped in PR #51. Item 2 (edit, retry, branch)
 shipped in PR #52. Item 3 (rendering) shipped in PR #53. Item 4 (find anything)
 shipped in PR #54. Item 5 (attachments) shipped in PR #55. Item 6 (composer
 modes: Chat, Plan, Goal; Chat keeps its tools) shipped in PR #56. Item 7
-(Settings regrouped into General, Models, Agent & Tools, Connections, Images
+(Settings regrouped into General, Models, Agent & Tools, Servers & Search, Images
 and Advanced, plus a first-run welcome that suggests a model by this Mac's
 memory and downloads it with progress) shipped in PR #57, which completes the
 day-one list. Next, by Michael's pick: Quick Ask and the menu bar icon (item 8)
@@ -94,7 +94,7 @@ chats and lets you jump back in.
 ### Settings
 
 General comes first and holds the switch. Sections regroup into General,
-Models, Assistants, Memory, Agent & tools, Connections (MCP, web search),
+Models, Assistants, Memory, Agent & tools, Servers & Search (MCP, web search),
 Images, Shortcuts, Advanced (hooks, rules, subagents, cost).
 
 ![Settings General](ui-spike/settings.png)

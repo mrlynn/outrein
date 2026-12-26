@@ -3,7 +3,7 @@
 Open the Morning Edition from Home, then **News & Notables → Configure news**.
 
 1. Add up to six public search topics and associate them with projects. **Start with project names** fills editable suggestions; replace private or vague names with useful terms such as “Rust desktop applications” or “local language models”. Only these configured queries are sent—no chat history, source files, or saved memories.
-2. Configure the shared web-search provider in **Settings → Tools → Web search**, or expand **Search provider settings** in the news form. Tavily supports news searches; Brave requires News Search access on the API key/plan. SearXNG requires JSON responses and enabled news engines.
+2. Configure the shared web-search provider in **Settings › Servers & Search**, or expand **Search provider settings** in the news form. Tavily supports news searches; Brave requires News Search access on the API key/plan. SearXNG requires JSON responses and enabled news engines.
 3. Choose the news window and article limit, enable **Gather news when I open the Chronicle**, and save.
 
 The Chronicle checks when opened. Results are cached for six hours; **Refresh news** bypasses the cache. This is not a background scheduled job. Settings and the article cache live in the existing local SQLite settings table (`chronicle_news` and `chronicle_news_cache`). Changing news settings invalidates the cache; turning news off stops future searches.
@@ -16,6 +16,6 @@ Browser preview configuration is temporary and clearly labeled. Live fetching an
 
 ## Tavily credentials
 
-Set `TAVILY_API_KEY` in the repository root’s `.env.local` for desktop development. Rust reads this at runtime; do not use a `VITE_` prefix. The environment key and its value never pass through frontend settings. Packaged apps use a process environment key or a key entered in Settings → Tools → Web search, which is stored in the system secret store (macOS Keychain). Explicit unsaved test input takes precedence, followed by process environment, development `.env.local`, and the secret store.
+Set `TAVILY_API_KEY` in the repository root’s `.env.local` for desktop development. Rust reads this at runtime; do not use a `VITE_` prefix. The environment key and its value never pass through frontend settings. Packaged apps use a process environment key or a key entered in Settings › Servers & Search, which is stored in the system secret store (macOS Keychain). Explicit unsaved test input takes precedence, followed by process environment, development `.env.local`, and the secret store.
 
 Choose Tavily as the shared provider to use it for both the web-search tool and Chronicle news. Backend key availability is shown without revealing the credential.

@@ -9926,7 +9926,7 @@ for line in sys.stdin:
             .id;
         let sink = |_: ChatEvent| Ok(());
         let failed = crate::auto::run(&state, ask(&conv, "m"), Some(true), &sink).await;
-        assert!(failed.unwrap_err().to_string().contains("Model hub"));
+        assert!(failed.unwrap_err().to_string().contains("Models"));
         let conn = state.db.lock().unwrap();
         assert!(db::list_messages(&conn, &conv).unwrap().is_empty());
     }
