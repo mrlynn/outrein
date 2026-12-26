@@ -15,6 +15,12 @@
   /* Ink each plate on its own. Filtering the stacked bird stairs the fringe. */
   filter: none;
 }
+/* Until every plate is there, the whole drawing, which looks the same at rest. */
+.pip.pip-rigged.pip-layered[data-pip-loading] {
+  background-image: url("./engraved.png");
+  filter: var(--pip-filter, url("#pip-ink"));
+}
+.pip[data-pip-loading] .pip-layers { visibility: hidden; }
 .pip.pip-layered .pip-layers img,
 .pip.pip-layered .pip-rig {
   filter: var(--pip-filter, url("#pip-ink"));

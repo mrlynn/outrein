@@ -1,4 +1,4 @@
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Pip, PipPreferences } from "./Pip";
 import { pipRigBirdCount, pipRigForceRuffle, pipRigFrames, pipRigListening, pipRigParts, resetPipRigHub } from "./pipRigHub";
@@ -39,6 +39,26 @@ describe("Pip rig rendering", () => {
     const { container } = render(<Pip size={64} preview="illustrated" id="one" />);
     expect(container.querySelector("[data-pip-rig]")).toBeTruthy();
     expect(container.querySelector(".pip-rigged")).toBeTruthy();
+  });
+
+  it("keeps the whole drawing until every plate has loaded", () => {
+    const { container } = render(<Pip size={84} preview="illustrated" id="late" />);
+    const bird = container.querySelector(".pip")!;
+    const plates = [...container.querySelectorAll("img")];
+    plates.forEach((img, i) => {
+      expect(bird.hasAttribute("data-pip-loading")).toBe(true);
+      Object.defineProperties(img, { complete: { value: true, configurable: true }, naturalWidth: { value: 627, configurable: true } });
+      if (i === 0) for (const other of plates.slice(1)) Object.defineProperty(other, "naturalWidth", { value: 0, configurable: true });
+      fireEvent.load(img);
+    });
+    expect(bird.hasAttribute("data-pip-loading")).toBe(false);
+  });
+
+  it("draws one whole bird when a plate can't be loaded", () => {
+    const { container } = render(<Pip size={84} preview="illustrated" id="lost" />);
+    fireEvent.error(container.querySelector("[data-pip-layer='body']")!);
+    expect(container.querySelector("[data-pip-layers]")).toBeNull();
+    expect(container.querySelector(".pip.engraved-idle:not(.pip-layered)")).toBeTruthy();
   });
 
   it("uses the layered rig from 64px and the single drawing from 40px", () => {

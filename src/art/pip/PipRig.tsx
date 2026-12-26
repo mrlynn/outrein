@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, type CSSProperties, type ReactNode } from "react";
 import { PIP_FRAME, PIP_FRAME0_EYE_LIST, type PipEye } from "./pipEyes";
 import { setPipRigMood, subscribePipRig } from "./pipRigHub";
 import type { PipMood } from "./pipMoods";
@@ -25,8 +25,23 @@ function assetUrl(src: string | { src: string }) {
   return typeof src === "string" ? src : src.src;
 }
 
+/** Hears whether each plate loads: half a bird is worse than a still one. */
+const Plates = createContext<{ loaded?: (img: HTMLImageElement) => void; lost?: () => void }>({});
+
 function LayerImg({ src, fill, part }: { src: string | { src: string }; fill?: string; part?: string }) {
-  return <img src={assetUrl(src)} alt="" draggable={false} data-pip-fill={fill} data-pip-layer={part} />;
+  const { loaded, lost } = useContext(Plates);
+  return (
+    <img
+      src={assetUrl(src)}
+      alt=""
+      draggable={false}
+      decoding="sync"
+      data-pip-fill={fill}
+      data-pip-layer={part}
+      onLoad={(e) => loaded?.(e.currentTarget)}
+      onError={lost}
+    />
+  );
 }
 
 export function PipRig({
@@ -37,6 +52,7 @@ export function PipRig({
   calibrate = false,
   layered = false,
   eyes = PIP_FRAME0_EYE_LIST,
+  onPlates,
 }: {
   host: HTMLElement | null;
   seedId: string;
@@ -45,6 +61,8 @@ export function PipRig({
   calibrate?: boolean;
   layered?: boolean;
   eyes?: readonly PipEye[];
+  /** The layers can all be drawn, or one of them never will be. */
+  onPlates?: (ready: boolean) => void;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const rid = useId();
@@ -128,6 +146,14 @@ export function PipRig({
 
   if (!layered) return eyesSvg;
 
+  const plates = {
+    loaded: (img: HTMLImageElement) => {
+      const all = img.closest("[data-pip-layers]")?.querySelectorAll("img") ?? [];
+      if ([...all].every((i) => i.complete && i.naturalWidth > 0)) onPlates?.(true);
+    },
+    lost: () => onPlates?.(false),
+  };
+
   const head: ReactNode = (
     <div className="pip-layer-part" data-pip-part="head" style={{ transformOrigin: LAYER_PIVOT.head }}>
       <LayerImg src={headUrl} part="head" />
@@ -136,6 +162,7 @@ export function PipRig({
   );
 
   return (
+    <Plates.Provider value={plates}>
     <div
       className="pip-layers"
       data-pip-layers=""
@@ -159,5 +186,6 @@ export function PipRig({
       <LayerImg src={headFillUrl} fill="head" />
       {head}
     </div>
+    </Plates.Provider>
   );
 }

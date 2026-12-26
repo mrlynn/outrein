@@ -29,6 +29,10 @@ npm run mobile -- ios init    # once: makes the Xcode project
 npm run mobile -- ios dev     # asks which simulator or phone
 ```
 
+Keep `ios dev` running while Xcode builds. If port 1430 is still taken after a failed try, `pkill -f mobile/vite.config.ts` frees it.
+
+If `rustup` isn't found in your shell, it is in `~/.cargo/bin`. `npm run mobile` looks there by itself, and tells Xcode to.
+
 After Xcode updates itself, simulators hang until you run `sudo xcodebuild -runFirstLaunch`.
 
 If Tauri says a simulator SDK is not installed, your newest simulator is older than Xcode. `ios dev` then opens Xcode instead: leave it running, pick a simulator there and press Run.

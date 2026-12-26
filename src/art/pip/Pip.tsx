@@ -69,8 +69,12 @@ export function Pip({ state = "idle", size = 32, still, label, preview, id = "pi
   const hold = live && (intro || (moodHoldsFrame(state) && state !== "done" && state !== "error") || state === "waking");
   const shown: PipState = intro || (live && state === "waking") ? "idle" : state;
   const mood = state;
-  const layered = layeredRigFor(size, live) && (hold || shown === "idle");
+  // The one whole drawing stands in until every layer has loaded, and for good if one can't.
+  const [plates, setPlates] = useState<"loading" | "ready" | "lost">("loading");
+  const layered = plates !== "lost" && layeredRigFor(size, live) && (hold || shown === "idle");
   useEffect(() => { setNode(host.current); }, [live, state, size, shown, layered]);
+  // The next layered bird is a new one, with pictures of its own to load.
+  useEffect(() => { if (!layered) setPlates((p) => (p === "ready" ? "loading" : p)); }, [layered]);
   if (style === "hidden") return label ? <span role="status" style={{ fontSize: 12 }}>{label}</span> : null;
   const calibrate = live && (
     !!calibrateProp
@@ -87,11 +91,12 @@ export function Pip({ state = "idle", size = 32, still, label, preview, id = "pi
       data-pip-id={live ? id : undefined}
       data-pip-mood={live ? mood : undefined}
       data-pip-hold={hold || undefined}
+      data-pip-loading={(layered && plates === "loading") || undefined}
       role={label ? "img" : undefined}
       aria-label={label}
       aria-hidden={!label}
     >
-      {live && node && <PipRig host={node} seedId={id} size={size} mood={mood} calibrate={!!calibrate} layered={layered} />}
+      {live && node && <PipRig host={node} seedId={id} size={size} mood={mood} calibrate={!!calibrate} layered={layered} onPlates={(ready) => setPlates(ready ? "ready" : "lost")} />}
     </span>
   );
 }
