@@ -38,8 +38,12 @@ vi.mock("../api", async (importOriginal) => {
 describe("Settings", () => {
   it("names the MCP and web search tab Servers & Search", async () => {
     render(<SettingsDialog open onClose={() => {}} workspace={null} initialTab="mcp" />);
-    expect(await screen.findByRole("tab", { name: "Servers & Search" })).toBeTruthy();
+    const tab = await screen.findByRole("tab", { name: "Servers & Search" });
+    expect(tab.textContent).toContain("Servers");
+    expect(tab.textContent).not.toContain("Search");
     expect(screen.queryByRole("tab", { name: "Connections" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Servers & Search" })).toBeTruthy();
     expect(screen.getByText("MCP servers and web search. Calendar, Reminders and other apps are on Connect apps.")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Advanced" })).toBeTruthy();
   });
 });

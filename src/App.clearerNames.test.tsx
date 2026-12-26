@@ -120,8 +120,18 @@ it("opens Settings › Servers & Search from the palette by the old Connections 
   await user.keyboard("{Meta>}k{/Meta}");
   await user.type(await screen.findByRole("textbox", { name: "Command" }), "connections");
   await user.click(await screen.findByRole("option", { name: /Servers & Search/ }));
-  expect(await screen.findByRole("tab", { name: "Servers & Search" })).toBeTruthy();
+  const tab = await screen.findByRole("tab", { name: "Servers & Search" });
+  expect(tab.textContent).toContain("Servers");
   expect(screen.queryByRole("tab", { name: "Connections" })).toBeNull();
+  expect(screen.getByRole("heading", { name: "Servers & Search" })).toBeTruthy();
+});
+
+it("still finds Servers & Search from the palette by search", async () => {
+  const user = userEvent.setup();
+  await openApp();
+  await user.keyboard("{Meta>}k{/Meta}");
+  await user.type(await screen.findByRole("textbox", { name: "Command" }), "search");
+  expect(await screen.findByRole("option", { name: /Servers & Search/ })).toBeTruthy();
 });
 
 it("opens Running now from the idle status line", async () => {
