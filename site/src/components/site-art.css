@@ -1,0 +1,279 @@
+/* Engraved site ornaments: feathers, plate, field guide, quill, ink. */
+
+.oh-feather {
+  display: block;
+  height: auto;
+  filter: var(--pip-filter, url("#pip-ink"));
+  pointer-events: none;
+  user-select: none;
+}
+
+.oh-hero-pip {
+  position: relative;
+  flex: none;
+  overflow: visible;
+}
+
+.oh-drift-feather {
+  position: absolute;
+  left: 58%;
+  top: 42%;
+  width: 42px;
+  height: auto;
+  opacity: 0;
+  transform: translate3d(0, 0, 0) rotate(-18deg);
+  animation: oh-feather-drift 2.6s ease-out forwards;
+  pointer-events: none;
+}
+
+@keyframes oh-feather-drift {
+  0% { opacity: 0; transform: translate3d(0, 0, 0) rotate(-18deg); }
+  12% { opacity: 0.96; }
+  68% { opacity: 0.78; }
+  100% { opacity: 0; transform: translate3d(28px, 148px, 0) rotate(28deg); }
+}
+
+.oh-plate {
+  position: relative;
+  margin: 0 auto;
+  max-width: 980px;
+  padding: 28px 22px 32px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--oh-elevated) 88%, var(--oh-content)), var(--oh-content));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--oh-engrave) 42%, transparent),
+    inset 0 0 0 7px var(--oh-content),
+    inset 0 0 0 8px color-mix(in srgb, var(--oh-engrave) 28%, transparent);
+}
+
+.oh-plate-no {
+  position: absolute;
+  top: 16px;
+  right: 22px;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--oh-label-3);
+}
+
+.oh-plate-kicker {
+  margin: 0;
+  text-align: center;
+  font-size: 12px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--oh-engrave);
+}
+
+.oh-plate-title {
+  margin: 8px 0 0;
+  text-align: center;
+  font-size: clamp(26px, 3.4vw, 36px);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--oh-label);
+}
+
+.oh-plate-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(188px, 220px) minmax(140px, 1fr);
+  grid-template-areas:
+    "primary pip tail"
+    "covert pip down"
+    "quill quill quill";
+  align-items: center;
+  justify-items: center;
+  gap: 10px 16px;
+  min-height: 620px;
+  margin-top: 18px;
+  padding: 8px 8px 4px;
+}
+
+.oh-plate-pip {
+  grid-area: pip;
+  position: relative;
+  z-index: 1;
+}
+
+.oh-specimen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: min(188px, 100%);
+  z-index: 1;
+}
+
+.oh-specimen-primary { grid-area: primary; }
+.oh-specimen-tail { grid-area: tail; }
+.oh-specimen-covert { grid-area: covert; }
+.oh-specimen-down { grid-area: down; }
+.oh-specimen-quill { grid-area: quill; }
+
+.oh-specimen img {
+  width: 118px;
+  max-height: 280px;
+  object-fit: contain;
+}
+
+.oh-specimen-covert img {
+  width: 148px;
+  max-height: 190px;
+}
+
+.oh-specimen-tail img {
+  width: 96px;
+  max-height: 250px;
+}
+
+.oh-specimen-quill img {
+  width: 96px;
+  max-height: 250px;
+}
+
+.oh-specimen-down img {
+  width: 148px;
+  max-height: 148px;
+}
+
+.oh-specimen figcaption {
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--oh-label-2);
+  text-align: center;
+  line-height: 1.35;
+}
+
+.oh-leader {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.oh-leader line {
+  stroke: color-mix(in srgb, var(--oh-engrave) 62%, transparent);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.oh-guide {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.oh-guide-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 20px 14px 22px;
+  background: var(--oh-elevated);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--oh-engrave) 28%, transparent),
+    var(--oh-shadow-card);
+  border-radius: 4px;
+}
+
+.oh-guide-card h3 {
+  margin: 12px 0 0;
+  font-size: 15px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+.oh-guide-card p {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--oh-label-2);
+}
+
+.oh-ink {
+  opacity: 1;
+}
+
+.oh-ink[data-ink="pending"] {
+  opacity: 0.2;
+}
+
+.oh-ink[data-ink="inked"] {
+  opacity: 1;
+  transition: opacity var(--oh-ink-ms, 560ms) ease;
+}
+
+.oh-quill {
+  position: relative;
+  display: block;
+  width: min(520px, 72%);
+  height: 28px;
+  margin: 0 auto;
+  overflow: hidden;
+}
+
+.oh-quill svg {
+  display: block;
+  width: 100%;
+  height: 28px;
+  overflow: visible;
+}
+
+.oh-quill path {
+  fill: none;
+  stroke: var(--oh-engrave);
+  stroke-width: 1.15;
+  stroke-linecap: round;
+  opacity: 0.88;
+}
+
+.oh-quill .oh-quill-hair {
+  stroke-width: 0.55;
+  opacity: 0.42;
+}
+
+.oh-quill-veil {
+  position: absolute;
+  inset: 0;
+  background: var(--oh-content);
+  transform: scaleX(1);
+  transform-origin: right center;
+  pointer-events: none;
+}
+
+.oh-quill[data-drawn] .oh-quill-veil {
+  transform: scaleX(0);
+  transition: transform var(--oh-quill-ms, 640ms) ease;
+}
+
+@media (max-width: 899px) {
+  .oh-plate-stage {
+    min-height: 0;
+    grid-template-columns: 1fr 1fr;
+    grid-template-areas:
+      "pip pip"
+      "primary tail"
+      "covert down"
+      "quill quill";
+    gap: 18px 10px;
+  }
+  .oh-leader { display: none; }
+  .oh-guide { grid-template-columns: 1fr 1fr; }
+}
+
+@media (max-width: 599px) {
+  .oh-guide { grid-template-columns: 1fr; }
+  .oh-plate { padding: 22px 14px 24px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oh-drift-feather { display: none; }
+  .oh-ink,
+  .oh-ink[data-ink="pending"],
+  .oh-ink[data-ink="inked"] { opacity: 1; transition: none; }
+  .oh-quill-veil { transform: scaleX(0); transition: none; }
+}

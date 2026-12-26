@@ -139,6 +139,8 @@ The app uses one shared visual system: spacing, type, radii, color, and motion t
 
 **Pip.** Illustrated Pip, at 40px and larger, has living eyes: it blinks, looks toward the pointer, and breathes very slightly. From 64px the idle drawing is cut into a head, wing, tail, body and perch, so the head can turn a little toward the gaze, the body can breathe on its own, a wing can ruffle now and then at idle, and the tail can flick when a run finishes. Between 40px and 64px the single drawing keeps the living eyes. The same eyes take on the mood of the moment — listening while you type, thinking after you send, working while a reply streams, a short happy squint or wide-eyed startle, and a curious lean when the pointer rests nearby. Assistant birds keep the same living eyes from 40px up, printed in each look’s ink; only the assistant running the chat takes those moods, and the others stay idle. Pixel, Still and Hidden stay as they are. The living eyes and layers rest with Reduce Motion, Low Power Mode, and when the window is hidden. Preview: `?preview=1#pip-rig`.
 
+The marketing site uses that same layered Pip in the hero, and `python3 scripts/art/feathers.py` draws Pip's engraved feathers for the field-guide plate. See [`site/README.md`](site/README.md).
+
 Screenshots of the app show the default sidebar, with Lab off and Library folded. Lab screens such as Runs turn Lab on, and Library opens so Model Lab is visible inside it.
 
 Home offers **Listen to a call**, and **Review changes** when a thread is waiting. **Compare models** is on Home when **Settings › General › Show Lab and learning** is on.
@@ -330,6 +332,7 @@ Builds are ad-hoc signed until Apple Developer ID secrets are added (listed at t
 ```
 brand/outrein/       Pip master art, app-icon.svg, generated desktop icons
 scripts/generate-icons.py  Rebuilds every app icon from the 1024 px master
+scripts/art/feathers.py    Draws Pip's engraved feathers for the marketing site
 scripts/release.mjs        Cuts a release: changelog, version, tag, and publish
 src/                 React + MUI frontend
   api.ts             Typed wrappers around the Rust commands

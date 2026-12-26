@@ -3,7 +3,8 @@ import { useState } from "react";
 import { Box, Button, Link, Typography } from "@mui/material";
 import AppleIcon from "@mui/icons-material/Apple";
 import PlayArrowRounded from "@mui/icons-material/PlayArrowRounded";
-import { Pip, type PipState } from "@/art/pip/Pip";
+import { type PipState } from "@/art/pip/Pip";
+import { HeroPip } from "./HeroPip";
 import { PhillyPlate } from "./PhillyPlate";
 import { BrewCopy } from "./BrewCopy";
 import type { Sky } from "@/lib/philly";
@@ -32,9 +33,9 @@ export function Hero() {
         <Typography sx={{ color: "var(--oh-accent)", fontSize: 13, fontWeight: 600, letterSpacing: "0.14em", textTransform: "uppercase", minHeight: 20 }}>
           {greetingFor(sky)}
         </Typography>
-        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", gap: { xs: 1.5, md: 2.5 }, mt: 1.5 }}>
-          <Box sx={{ display: { xs: "none", sm: "flex" }, flexShrink: 0, ml: "-6px" }}>
-            <Pip state={hover ? "listening" : pipFor(sky)} size={64} />
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", flexWrap: { xs: "wrap", sm: "nowrap" }, gap: { xs: 1.5, md: 2.5 }, mt: 1.5 }}>
+          <Box sx={{ display: "flex", flexShrink: 0, ml: { xs: 0, sm: "-6px" } }}>
+            <HeroPip state={hover ? "listening" : pipFor(sky)} size={88} />
           </Box>
           <Typography id="hero-title" variant="h1" sx={{ fontSize: "clamp(36px, 5.6vw, 64px)", textWrap: "balance", color: "var(--oh-label)", textAlign: { xs: "center", sm: "left" } }}>
             Private. Free. Gets smarter.

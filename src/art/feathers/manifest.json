@@ -1,0 +1,23 @@
+{
+  "seed": 19,
+  "scale": 2,
+  "files": {
+    "primary.png": "ff87b30e251ddaefb0110aa6b935e6ab6db39de135c08d9d14982fa56440e8b1",
+    "primary-light.png": "74ea887164be24a682a49e2637f0087e7c3e4f5464bf3edd72a7860ff2d72465",
+    "primary-dark.png": "73085d3602c305b7ee9f5aee7fbda3de58d0eb03062710e164fbe9d40b4f42a0",
+    "covert.png": "4609e4c9b3783afb13c8722d883ac4a0ec23a8283474dbde9406deefb8c0fb25",
+    "covert-light.png": "dfcd2fd366533e51bdbf8177b0423a954b89d55a4fd14baa0d51ab7549110334",
+    "covert-dark.png": "5fb22b23a7e5c1413de2e8f1ed802fcac5f3f0fba1073983956020c284ac0c8a",
+    "tail.png": "7941d28497feb065719d35f0944c7b32a2002187b50f6fc77b7ec0bdbf4214f4",
+    "tail-light.png": "1f593c9edd912871488462cbb361ebd88c744186a420728dd171b0db6f593203",
+    "tail-dark.png": "edcbf261e8c5ef04cd57f26b72d8531348d37b67acda80fa902a53d38cbb2f36",
+    "down.png": "6d5a30efa0db4dd995aa288d16293bc8a2a0d179a716cec8e076f2024304ab9c",
+    "down-light.png": "7ee2e7781417312d5f136ef6503dc1a5c9d90326c6d94d726ed515d9c6dc0726",
+    "down-dark.png": "21b2deea21334f5413d9b3727e3713c840cfda21c09829d3c6571fb9f5c4a5a9",
+    "quill.png": "be0850e911597e5f8e3c142be89667e4fdf3086a2da217679abb7ea0cfb2f0f8",
+    "quill-light.png": "1a36f279d49beae5975fca142630e728059fc56827678d044fd62983aa56e652",
+    "quill-dark.png": "b41cdf30452d7a62cd3379e051e92e7c6c75625488345e4467bbe734f4298222",
+    "sheet-light.png": "2cd6a615b291abbcbcea137f5a96bfe1588fbaa5eaa33b1c3810be6b8e95455f",
+    "sheet-dark.png": "582cb11378e763e7a2e74eef71525ac24bf3f76a9ffa9127ce7325960e14ac90"
+  }
+}
