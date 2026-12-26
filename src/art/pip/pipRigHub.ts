@@ -65,12 +65,17 @@ export interface RigBird {
 }
 
 const birds = new Map<string, RigBird>();
+const ruffleWatchers = new Set<(seedId: string) => void>();
 let raf = 0;
 let listening = false;
 let pointer: { x: number; y: number } | null = null;
 let pointerAt = 0;
 let lastTick = 0;
 let frames = 0;
+
+function noteRuffle(seedId: string) {
+  for (const watch of ruffleWatchers) watch(seedId);
+}
 
 function reducedMotion() {
   return !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
@@ -311,7 +316,12 @@ function stopLoop() {
   }
 }
 
+function coarsePointer() {
+  return !!window.matchMedia?.("(pointer: coarse)").matches;
+}
+
 function onPointer(event: PointerEvent) {
+  if (event.pointerType === "touch" || coarsePointer()) return;
   pointer = { x: event.clientX, y: event.clientY };
   pointerAt = performance.now();
 }
@@ -476,9 +486,13 @@ function driveLayers(
   if (forced && bird.ruffleStart === 0 && wingRuffleAllowed(mood)) {
     bird.ruffleStart = now;
     bird.el.dataset.pipRuffle = "0";
+    noteRuffle(bird.seedId);
   }
   if (wingRuffleAllowed(mood)) {
-    if (bird.ruffleStart === 0 && now >= bird.ruffleAt) bird.ruffleStart = now;
+    if (bird.ruffleStart === 0 && now >= bird.ruffleAt) {
+      bird.ruffleStart = now;
+      noteRuffle(bird.seedId);
+    }
     if (bird.ruffleStart) {
       const elapsed = now - bird.ruffleStart;
       bird.wing = wingRuffleAngle(elapsed);
@@ -560,8 +574,16 @@ export function pipRigForceRuffle(seedPrefix: string) {
   for (const bird of birds.values()) {
     if (bird.seedId.startsWith(seedPrefix) && bird.layered && wingRuffleAllowed(bird.mood)) {
       bird.ruffleStart = performance.now();
+      noteRuffle(bird.seedId);
     }
   }
+}
+
+export function subscribePipRuffle(fn: (seedId: string) => void) {
+  ruffleWatchers.add(fn);
+  return () => {
+    ruffleWatchers.delete(fn);
+  };
 }
 
 export function pipRigBirdCount() {
@@ -591,6 +613,7 @@ export function pipRigFrames() {
 
 export function resetPipRigHub() {
   birds.clear();
+  ruffleWatchers.clear();
   stopLoop();
   unlisten();
   pointer = null;
