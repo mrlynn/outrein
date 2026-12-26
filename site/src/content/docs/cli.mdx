@@ -36,6 +36,8 @@ One binary means the command line is always the same version as the app you inst
 | `ratchet charter\|backlog\|run\|status\|apply\|discard …` | [Ratchet](/docs/ratchet) self-improvement. |
 | `fitness --baseline BIN --candidate BIN -m MODEL` | Compares two builds on the bench. |
 | `art [PIECE]` | Prints the Outrein mark or an ASCII take on one of the app's plates. |
+| `backup export FILE` / `backup import FILE` | Exports or imports one `.outreinbackup` file. API keys are left out, so add them again after a restore. |
+| `tui` | Interactive terminal client, with tool approvals in the terminal. |
 
 Models are named by [backend key](/docs/glossary#backend-key), such as `ollama::qwen3:8b`. `outrein list models` prints them.
 
