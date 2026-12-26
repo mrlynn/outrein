@@ -14,6 +14,9 @@ edition = "2024"
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "outrein_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+# No example in the comments is a test, and looking for them takes seconds.
+# Remove this line to add one.
+doctest = false
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -24,7 +27,7 @@ tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-rusqlite = { version = "0.44", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled", "backup"] }
 reqwest = { version = "0.13", features = ["form", "json", "query", "stream", "multipart"] }
 tokio = { version = "1", features = ["sync", "macros", "rt-multi-thread", "process", "time", "signal", "io-util", "net"] }
 tauri-plugin-dialog = "2"
@@ -92,3 +95,8 @@ strip = true
 
 [dev-dependencies]
 tokio = { version = "1", features = ["net", "io-util", "rt-multi-thread", "macros"] }
+
+# SQLite is C code, slow without optimization, and nearly every test sets up a
+# database with it. It is built once and kept, so this costs nothing later.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3

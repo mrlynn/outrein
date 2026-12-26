@@ -139,6 +139,8 @@ mod synthesis;
 mod tables;
 mod tauri_events;
 mod telemetry;
+#[cfg(all(test, unix))]
+mod testscript;
 mod think;
 mod threads;
 mod tokens;

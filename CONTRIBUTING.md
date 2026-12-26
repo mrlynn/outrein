@@ -55,7 +55,7 @@ Linux CI builds the Rust code with macOS-only modules switched off by `cfg`. Tho
 - by hand from the Actions tab
 - on a pull request that carries the **`mac-ci`** label (and on later pushes while the label stays on)
 
-The run takes about 12 minutes, against 5 for Linux, so most pull requests don't need it: the run on `main` catches the rest soon after the merge. If that run fails, fix it before merging more.
+The Mac run is slower than Linux, and a pull request can be merged without waiting for it. Most don't need it at all: the run on `main` catches the rest soon after the merge. If that run fails, fix it before merging more.
 
 Add **`mac-ci`** only when you change macOS-only code: computer use, the menu bar, the keychain, Seatbelt, Listen, or anything behind `cfg(target_os = "macos")`. Helpers used only by tests still have to compile on Linux.
 

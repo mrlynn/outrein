@@ -66,14 +66,21 @@ jobs:
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "macOS checks: $run"
 
-  check:
-    name: Rust and frontend (macOS)
+  lint:
+    name: Frontend and Rust lint (macOS)
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: ${{ (vars.RUNNER == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "macOS", "outrein"]') || 'macos-latest' }}
-    timeout-minutes: ${{ vars.RUNNER == 'self-hosted' && 90 || 30 }}
+    timeout-minutes: ${{ vars.RUNNER == 'self-hosted' && 45 || 20 }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Half of the repository is pictures for the docs. No check reads them.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/screenshots/
+            !/docs/living-plates/
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -88,6 +95,34 @@ jobs:
           # request, and saving takes up to a minute. main's serves them all.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: npm ci
+      # Mac disks ignore case in file names, so this catches imports Linux allows.
+      - name: Frontend build
+        run: node scripts/check.mjs build
+      - name: Rust lint
+        run: node scripts/check.mjs lint
+
+  check:
+    name: Rust tests (macOS)
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ${{ (vars.RUNNER == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "macOS", "outrein"]') || 'macos-latest' }}
+    timeout-minutes: ${{ vars.RUNNER == 'self-hosted' && 90 || 30 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Half of the repository is pictures for the docs. No check reads them.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/screenshots/
+            !/docs/living-plates/
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          # A cache saved by a pull request is only visible to that pull
+          # request, and saving takes up to a minute. main's serves them all.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # The built-in engine with Metal, and a tiny model the engine test serves.
       - name: Cache the built-in engine
         uses: actions/cache@v4
@@ -112,12 +147,22 @@ jobs:
           key: voices-${{ runner.os }}-${{ runner.arch }}-native-${{ hashFiles('src-tauri/voices/*', 'scripts/build-voices.sh') }}
       - name: Build outrein-voices
         run: VOICES_BUILD_DIR=~/.cache/outrein-voices scripts/build-voices.sh native
-      - name: Frontend build
-        run: npm run build
-      - name: Rust lint
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      # GitHub's Macs spend most of a minute compiling the engine's Metal shaders
+      # each time it starts, and the tests start it over and over. One test runs
+      # it on Metal, as people do. The rest check Outrein, not the graphics chip,
+      # so for them the engine runs on the processor. Both go at the same time.
       - name: Rust tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: |
+          test() { cargo test --manifest-path src-tauri/Cargo.toml "$@"; }
+          test --no-run
+          test --lib serves_a_real_model_when_given_one > "$RUNNER_TEMP/metal.log" 2>&1 &
+          metal=$!
+          failed=0
+          GGML_METAL_DEVICES=0 test -- --skip serves_a_real_model_when_given_one || failed=1
+          wait $metal || failed=1
+          echo "Built-in engine on Metal:"
+          cat "$RUNNER_TEMP/metal.log"
+          exit $failed
       # After the tests, which have already built the program this runs.
       - name: Recipe gallery index
-        run: npm run gallery:check
+        run: node scripts/check.mjs gallery
