@@ -19,7 +19,7 @@ const app = join(site, "..");
 const from = join(app, "src", "art");
 const to = join(site, "src", "art");
 
-const FILES = ["OutreinStory.tsx", "story.css", "pip/pen.png", "engrave.ts", "land.ts", "landDetail.ts", "landCache.ts", "land.worker.ts", "raster.ts", "Panorama.tsx", "Logo.tsx", "pipMark.ts", "pip/Pip.tsx", "pip/PipInk.tsx", "pip/PipRig.tsx", "pip/pip.css", "pip/pip.png", "pip/engraved.css", "pip/engraved.png", "pip/pipEyes.ts", "pip/pipRig.ts", "pip/pipRigHub.ts", "pip/pipEnv.ts", "pip/pipRig.css"];
+const FILES = ["OutreinStory.tsx", "story.css", "pip/pen.png", "engrave.ts", "land.ts", "landDetail.ts", "landCache.ts", "land.worker.ts", "raster.ts", "Panorama.tsx", "Logo.tsx", "pipMark.ts", "pip/Pip.tsx", "pip/PipInk.tsx", "pip/PipRig.tsx", "pip/pip.css", "pip/pip.png", "pip/engraved.css", "pip/engraved.png", "pip/pipEyes.ts", "pip/pipRigMath.ts", "pip/pipRigHub.ts", "pip/pipEnv.ts", "pip/pipRig.css"];
 const BANNER = "// Copied from ../src/art by site/scripts/sync-art.mjs. Edit the app's copy, not this one.\n";
 
 rmSync(to, { recursive: true, force: true });

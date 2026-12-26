@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PIP_FRAME0_EYES } from "./pipEyes";
 import { PIP_PUPIL_TRAVEL } from "./pipEyes";
-import { clampPupil, lookOffset, nextBlink, pipSeed, rigAllowed } from "./pipRig";
+import { clampPupil, lookOffset, nextBlink, pipSeed, rigAllowed } from "./pipRigMath";
 
 describe("seeded blinks", () => {
   it("is deterministic per id and differs across ids", () => {

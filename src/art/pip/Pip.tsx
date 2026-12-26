@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useLowPower } from "../plates";
 import { PipRig } from "./PipRig";
 import { pipEnv, subscribePipEnv } from "./pipEnv";
-import { rigAllowed } from "./pipRig";
+import { rigAllowed } from "./pipRigMath";
 import "./pip.css";
 import "./engraved.css";
 

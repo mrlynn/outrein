@@ -8,7 +8,7 @@ import {
   lookOffset,
   nextBlink,
   type PupilOffset,
-} from "./pipRig";
+} from "./pipRigMath";
 
 export interface RigBird {
   id: string;
