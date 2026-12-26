@@ -69,6 +69,11 @@ export function tagName(version) {
   return `v${version}`;
 }
 
+/** The branch a release's pull request comes from. */
+export function releaseBranch(version) {
+  return `release/${tagName(version)}`;
+}
+
 /**
  * Parse `npm run release -- …` arguments.
  * `version` is an explicit X.Y.Z, a bump name, or null when omitted.
@@ -187,6 +192,7 @@ export function draftChangelogNotes({ unreleased = "", pullRequests = [], commit
 
   for (const pr of pullRequests) {
     const title = String(pr?.title ?? "").trim();
+    if (/^Release \d+\.\d+\.\d+$/.test(title)) continue;
     if (!title || !remember(title)) continue;
     const number = pr?.number != null ? ` (#${pr.number})` : "";
     lines.push(bullet(`${title}${number}`));
@@ -348,7 +354,7 @@ export function evaluatePreflight(state) {
     add(
       "ahead",
       `main has ${state.ahead} commit${state.ahead === 1 ? "" : "s"} that origin/main does not.`,
-      "git push origin main",
+      "Keep them on a branch: git branch my-change && git reset --keep origin/main. Then open a pull request from it.",
     );
   }
 
@@ -384,6 +390,49 @@ export function evaluatePreflight(state) {
   }
 
   return { ok: problems.length === 0, problems };
+}
+
+/**
+ * Where a release got to, so a second run carries on instead of starting over.
+ * Pull requests from forks never count: anyone can name a branch release/v1.2.3.
+ */
+export function releaseProgress({ pullRequests = [], remoteBranch = false, localBranch = false } = {}) {
+  const own = pullRequests.filter((pr) => pr.isCrossRepository === false && pr.baseRefName === "main");
+  const merged = own.find((pr) => pr.state === "MERGED");
+  if (merged) return { step: "tag", pr: merged };
+  const open = own.find((pr) => pr.state === "OPEN");
+  if (open) return { step: "merge", pr: open };
+  if (remoteBranch) return own.length ? { step: "leftover", where: "origin" } : { step: "open", pr: null };
+  if (localBranch) return { step: "leftover", where: "local" };
+  return { step: "start", pr: null };
+}
+
+/** The workflow in ci.yml. A release waits for it even when no check is required. */
+const CI_WORKFLOW = "CI";
+
+/**
+ * Whether a release's pull request can merge now. `all` and `required` are what
+ * `gh pr checks --json name,bucket,workflow` lists. When GitHub requires some
+ * checks, only those count; otherwise every check does.
+ */
+export function mergeDecision({ all = [], required = [], mergeState = "UNKNOWN" } = {}) {
+  const checks = required.length ? required : all;
+  const named = (...buckets) =>
+    checks.filter((check) => buckets.includes(check.bucket)).map((check) => check.name);
+
+  const failed = named("fail", "cancel");
+  if (failed.length) return { action: "stop", reason: "failed", names: failed };
+  if (mergeState === "DIRTY") return { action: "stop", reason: "conflict", names: [] };
+  if (mergeState === "BEHIND") return { action: "stop", reason: "behind", names: [] };
+
+  const pending = named("pending");
+  if (pending.length) return { action: "wait", reason: "running", names: pending };
+  if (!all.some((check) => check.workflow === CI_WORKFLOW)) {
+    return { action: "wait", reason: "not-started", names: [] };
+  }
+  if (mergeState === "BLOCKED") return { action: "wait", reason: "blocked", names: [] };
+  if (mergeState === "UNKNOWN") return { action: "wait", reason: "unknown", names: [] };
+  return { action: "merge", reason: "ready", names: [] };
 }
 
 export function missingReleaseAssets(assetNames, required = REQUIRED_RELEASE_ASSETS) {
@@ -489,8 +538,9 @@ export function helpText() {
   npm run release -- --publish    after the draft is built, publish it
 
 The script checks that you are on a clean, up-to-date main, joins the notes in
-changes/ into CHANGELOG.md, sets the version, commits, tags, and pushes. The Release
-workflow then builds a draft GitHub release. Publishing is what makes
+changes/ into CHANGELOG.md, sets the version, and opens a pull request from
+release/vX.Y.Z. When its checks pass, it merges that and pushes the tag. If it stops
+partway, run it again with the same version and it carries on. The Release workflow then builds a draft GitHub release. Publishing is what makes
 /releases/latest/download/latest.json available to installed copies.
 `;
 }
