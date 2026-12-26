@@ -118,7 +118,7 @@ function Result({
   open,
   onToggle,
 }: {
-  c: { name: string; run: string; pattern?: string };
+  c: { name: string; run: string; pattern?: string; hidden?: boolean };
   r: CommandResult | null;
   primary?: boolean;
   open: boolean;
