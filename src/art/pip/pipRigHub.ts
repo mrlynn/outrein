@@ -5,7 +5,6 @@ import {
   PIP_WAKE_BLINK_MS,
   PIP_CURIOUS_MS,
   clampTilt,
-  moodHoldsFrame,
   type PipMood,
 } from "./pipMoods";
 import {
@@ -18,6 +17,18 @@ import {
   nextBlink,
   type PupilOffset,
 } from "./pipRigMath";
+import {
+  PIP_TAIL_FLICK_MS,
+  PIP_WING_RUFFLE_MS,
+  fillOpacity,
+  lookAmount,
+  moodPartTargets,
+  pipRigEyesLive,
+  nextWingRuffle,
+  tailFlickAngle,
+  wingRuffleAllowed,
+  wingRuffleAngle,
+} from "./pipLayerMotion";
 
 export interface RigBird {
   id: string;
@@ -41,6 +52,16 @@ export interface RigBird {
   enteredAt: number;
   slowBlink: boolean;
   wakeLeft: number;
+  layered: boolean;
+  headTurn: number;
+  headTilt: number;
+  wing: number;
+  tail: number;
+  breath: number;
+  ruffleStep: number;
+  ruffleAt: number;
+  ruffleStart: number;
+  tailStart: number;
 }
 
 const birds = new Map<string, RigBird>();
@@ -194,20 +215,20 @@ function tick(now: number) {
     if (!bird.visible) {
       bird.svg.style.opacity = "0";
       bird.el.style.removeProperty("transform");
+      restLayers(bird);
       continue;
     }
     const mood = liveMood(bird, now);
     const params = PIP_MOODS[mood];
-    const hold = bird.el.hasAttribute("data-pip-hold") || moodHoldsFrame(mood);
-    const live = hold ? true : frontIdle(bird.el);
-    bird.shown = ease(bird.shown, live && (hold || frontIdle(bird.el)) ? 1 : 0, dt, 80);
-    if (hold && !frontIdle(bird.el) && moodHoldsFrame(bird.mood)) {
-      bird.shown = ease(bird.shown, 1, dt, 80);
-    }
+    const hold = bird.el.hasAttribute("data-pip-hold");
+    const idleDrawing = frontIdle(bird.el);
+    const live = pipRigEyesLive(hold, bird.layered, idleDrawing);
+    bird.shown = ease(bird.shown, live ? 1 : 0, dt, 80);
     bird.svg.style.opacity = bird.shown.toFixed(3);
     bird.svg.dataset.mood = mood;
     if (bird.shown < 0.02) {
       bird.el.style.removeProperty("transform");
+      restLayers(bird);
       continue;
     }
     const blinkMs = params.blinkMs;
@@ -262,7 +283,10 @@ function tick(now: number) {
       bird.pupil[i] = { x: ease(cur.x, target.x, dt, PIP_MOOD_EASE_MS), y: ease(cur.y, target.y, dt, PIP_MOOD_EASE_MS) };
       setEye(bird.svg, eye, i, bird.pupil[i], lid, bird.pupilScale);
     });
-    if (live && bird.shown > 0.2) {
+    if (bird.layered) {
+      bird.el.style.removeProperty("transform");
+      driveLayers(bird, mood, look, now, dt, live && bird.shown > 0.2);
+    } else if (live && bird.shown > 0.2) {
       const breath = breathe(now, params.breatheMs);
       bird.el.style.transform = `translateY(${breath.y.toFixed(2)}%) scale(${breath.scale.toFixed(4)}) rotate(${bird.tilt.toFixed(2)}deg)`;
     } else bird.el.style.removeProperty("transform");
@@ -283,6 +307,7 @@ function stopLoop() {
   for (const bird of birds.values()) {
     bird.svg.style.opacity = "0";
     bird.el.style.removeProperty("transform");
+    restLayers(bird);
   }
 }
 
@@ -330,12 +355,13 @@ function unlisten() {
   window.removeEventListener("focus", onFocus);
 }
 
-export function subscribePipRig(bird: Omit<RigBird, "step" | "nextAt" | "blinkAt" | "doubleLeft" | "pupil" | "shown" | "pupilScale" | "restLid" | "tilt" | "nearAt" | "enteredAt" | "slowBlink" | "wakeLeft" | "visible" | "eyes"> & { eyes?: readonly PipEye[] }) {
+export function subscribePipRig(bird: Omit<RigBird, "step" | "nextAt" | "blinkAt" | "doubleLeft" | "pupil" | "shown" | "pupilScale" | "restLid" | "tilt" | "nearAt" | "enteredAt" | "slowBlink" | "wakeLeft" | "visible" | "eyes" | "layered" | "headTurn" | "headTilt" | "wing" | "tail" | "breath" | "ruffleStep" | "ruffleAt" | "ruffleStart" | "tailStart"> & { eyes?: readonly PipEye[]; layered?: boolean }) {
   const now = performance.now();
   const eyes = bird.eyes ?? PIP_FRAME0_EYE_LIST;
   const next: RigBird = {
     ...bird,
     eyes,
+    layered: !!bird.layered,
     visible: true,
     step: 1,
     nextAt: now + nextBlink(bird.seedId, 0, PIP_MOODS[bird.mood].blink || 1).wait,
@@ -350,6 +376,15 @@ export function subscribePipRig(bird: Omit<RigBird, "step" | "nextAt" | "blinkAt
     enteredAt: now,
     slowBlink: bird.mood === "thinking",
     wakeLeft: bird.mood === "waking" ? 2 : 0,
+    headTurn: 0,
+    headTilt: 0,
+    wing: 0,
+    tail: 0,
+    breath: 1,
+    ruffleStep: 1,
+    ruffleAt: now + nextWingRuffle(bird.seedId, 0),
+    ruffleStart: 0,
+    tailStart: bird.mood === "done" ? now : 0,
   };
   enterMood(next, bird.mood, now);
   birds.set(bird.id, next);
@@ -369,6 +404,7 @@ export function subscribePipRig(bird: Omit<RigBird, "step" | "nextAt" | "blinkAt
     io?.disconnect();
     birds.delete(bird.id);
     bird.el.style.removeProperty("transform");
+    restLayers(next);
     if (!birds.size) {
       stopLoop();
       unlisten();
@@ -381,6 +417,151 @@ export function setPipRigMood(id: string, mood: PipMood) {
   if (!bird || bird.mood === mood) return;
   bird.mood = mood;
   enterMood(bird, mood, performance.now());
+  if (mood === "done") bird.tailStart = performance.now();
+  if (!wingRuffleAllowed(mood)) {
+    bird.ruffleStart = 0;
+    bird.wing = 0;
+  }
+}
+
+function part(bird: RigBird, name: string) {
+  return bird.el.querySelector<HTMLElement>(`[data-pip-part="${name}"]`);
+}
+
+function fill(bird: RigBird, name: string) {
+  return bird.el.querySelector<HTMLElement>(`[data-pip-fill="${name}"]`);
+}
+
+function restLayers(bird: RigBird) {
+  if (!bird.layered) return;
+  bird.el.querySelector("[data-pip-layers]")?.removeAttribute("data-pip-moving");
+  for (const name of ["body", "head", "wing", "tail"]) {
+    part(bird, name)?.style.removeProperty("transform");
+  }
+  for (const name of ["body", "wing", "tail", "head", "breath"]) {
+    const node = fill(bird, name);
+    if (node) node.style.opacity = "0";
+  }
+  bird.headTurn = 0;
+  bird.headTilt = 0;
+  bird.wing = 0;
+  bird.tail = 0;
+  bird.breath = 1;
+  bird.ruffleStart = 0;
+}
+
+function driveLayers(
+  bird: RigBird,
+  mood: PipMood,
+  look: { x: number; y: number } | null,
+  now: number,
+  dt: number,
+  live: boolean,
+) {
+  if (!live) {
+    restLayers(bird);
+    return;
+  }
+  const layers = bird.el.querySelector("[data-pip-layers]");
+  if (layers?.hasAttribute("data-pip-compare") && !layers.hasAttribute("data-pip-inspect")) {
+    restLayers(bird);
+    return;
+  }
+  const box = bird.el.getBoundingClientRect();
+  const targets = moodPartTargets(mood, lookAmount(box, look?.x ?? null));
+  bird.headTurn = ease(bird.headTurn, targets.headTurn, dt, targets.easeMs);
+  bird.headTilt = ease(bird.headTilt, targets.headTilt, dt, targets.easeMs);
+
+  const forced = bird.el.dataset.pipRuffle === "1";
+  if (forced && bird.ruffleStart === 0 && wingRuffleAllowed(mood)) {
+    bird.ruffleStart = now;
+    bird.el.dataset.pipRuffle = "0";
+  }
+  if (wingRuffleAllowed(mood)) {
+    if (bird.ruffleStart === 0 && now >= bird.ruffleAt) bird.ruffleStart = now;
+    if (bird.ruffleStart) {
+      const elapsed = now - bird.ruffleStart;
+      bird.wing = wingRuffleAngle(elapsed);
+      if (elapsed >= PIP_WING_RUFFLE_MS) {
+        bird.ruffleStart = 0;
+        bird.wing = 0;
+        bird.ruffleAt = now + nextWingRuffle(bird.seedId, bird.ruffleStep++);
+      }
+    }
+  } else {
+    bird.ruffleStart = 0;
+    bird.wing = 0;
+  }
+
+  if (bird.tailStart) {
+    const elapsed = now - bird.tailStart;
+    bird.tail = tailFlickAngle(elapsed);
+    if (elapsed >= PIP_TAIL_FLICK_MS) {
+      bird.tailStart = 0;
+      bird.tail = 0;
+    }
+  } else bird.tail = 0;
+
+  const breath = breathe(now, PIP_MOODS[mood].breatheMs);
+  bird.breath = breath.scale;
+
+  const body = part(bird, "body");
+  const head = part(bird, "head");
+  const wing = part(bird, "wing");
+  const tail = part(bird, "tail");
+  if (body) body.style.transform = `translateZ(0) scale(${bird.breath.toFixed(4)})`;
+  if (head) {
+    // Positive tilt lifts the head. Thinking looks up and away; error pulls back.
+    const lift = (-bird.headTilt * 0.85).toFixed(2);
+    head.style.transform = `translateZ(0) translateY(${lift}px) rotate(${(bird.headTurn + bird.headTilt * 0.35).toFixed(3)}deg)`;
+  }
+  if (wing) wing.style.transform = `translateZ(0) rotate(${bird.wing.toFixed(3)}deg)`;
+  if (tail) tail.style.transform = `translateZ(0) rotate(${bird.tail.toFixed(3)}deg)`;
+  const breathAway = Math.abs(bird.breath - 1);
+  const headAway = Math.max(Math.abs(bird.headTurn), Math.abs(bird.headTilt));
+  const partMoving = headAway > 0.04
+    || Math.abs(bird.wing) > 0.04
+    || Math.abs(bird.tail) > 0.04;
+  const moving = partMoving || breathAway > 0.0012;
+  bird.el.querySelector("[data-pip-layers]")?.toggleAttribute("data-pip-moving", moving);
+
+  const bodyFill = fill(bird, "body");
+  const breathFill = fill(bird, "breath");
+  const wingFill = fill(bird, "wing");
+  const tailFill = fill(bird, "tail");
+  const headFill = fill(bird, "head");
+  // Hidden plates stay off until the part that covers them moves. Breathing
+  // uses an unscaled copy of the body, so a 1% scale does not open paper seams.
+  if (breathFill) breathFill.style.opacity = breathAway > 0.0012 ? "1" : "0";
+  if (headFill) headFill.style.opacity = fillOpacity(headAway, 0.28).toFixed(3);
+  // The body plate has holes under the head and wing. Show the hatched fill
+  // only when those parts move far enough to uncover a hole.
+  if (bodyFill) bodyFill.style.opacity = Math.max(fillOpacity(headAway, 0.28), fillOpacity(bird.wing, 0.8)).toFixed(3);
+  if (wingFill) wingFill.style.opacity = Math.max(fillOpacity(headAway, 0.7), fillOpacity(bird.wing, 0.8)).toFixed(3);
+  if (tailFill) tailFill.style.opacity = fillOpacity(bird.tail, 0.8).toFixed(3);
+}
+
+export function pipRigParts(seedPrefix: string) {
+  for (const bird of birds.values()) {
+    if (!bird.seedId.startsWith(seedPrefix)) continue;
+    return {
+      layered: bird.layered,
+      headTurn: bird.headTurn,
+      headTilt: bird.headTilt,
+      wing: bird.wing,
+      tail: bird.tail,
+      ruffling: bird.ruffleStart > 0,
+    };
+  }
+  return undefined;
+}
+
+export function pipRigForceRuffle(seedPrefix: string) {
+  for (const bird of birds.values()) {
+    if (bird.seedId.startsWith(seedPrefix) && bird.layered && wingRuffleAllowed(bird.mood)) {
+      bird.ruffleStart = performance.now();
+    }
+  }
 }
 
 export function pipRigBirdCount() {

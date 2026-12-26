@@ -8,6 +8,69 @@
   pointer-events: none;
   opacity: 0;
 }
+.pip.pip-rigged.pip-layered {
+  background-image: none;
+  animation: none;
+  overflow: hidden;
+  /* Ink each plate on its own. Filtering the stacked bird stairs the fringe. */
+  filter: none;
+}
+.pip.pip-layered .pip-layers img,
+.pip.pip-layered .pip-rig {
+  filter: var(--pip-filter, url("#pip-ink"));
+}
+.pip-layers {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 627px;
+  height: 627px;
+  pointer-events: none;
+  transform: scale(var(--pip-layer-scale, 1));
+  transform-origin: 0 0;
+}
+.pip-layer-part {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  /* Keep a turned plate on its own layer so the etched fringe stays soft. */
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+.pip-layers img {
+  position: absolute;
+  inset: 0;
+  width: 627px;
+  height: 627px;
+  pointer-events: none;
+  user-select: none;
+}
+.pip-layers [data-pip-fill] { opacity: 0; }
+.pip-layers img[data-pip-layer] { opacity: 0; }
+.pip-layers img[data-pip-layer="rest"] { opacity: 1; }
+.pip-layers[data-pip-moving] img[data-pip-layer] { opacity: 1; }
+.pip-layers[data-pip-moving] img[data-pip-layer="rest"] { opacity: 0; }
+.pip-layers[data-pip-inspect] img[data-pip-layer] { opacity: 1; }
+.pip-layers[data-pip-inspect] img[data-pip-layer="rest"] { opacity: 0; }
+.pip-layers[data-pip-compare] .pip-rig { opacity: 0 !important; }
+.pip-layers .pip-rig {
+  position: absolute;
+  inset: 0;
+}
+.pip-layers[data-hide-head] [data-pip-part="head"],
+.pip-layers[data-hide-wing] [data-pip-part="wing"],
+.pip-layers[data-hide-tail] [data-pip-part="tail"],
+.pip-layers[data-hide-body] [data-pip-layer="body"],
+.pip-layers[data-hide-body] [data-pip-fill="breath"],
+.pip-layers[data-hide-feet] [data-pip-layer="feet"] { visibility: hidden; }
+.pip-layers[data-hide-wing] [data-pip-fill="body"],
+.pip-layers[data-hide-head] [data-pip-fill="body"],
+.pip-layers[data-hide-head] [data-pip-fill="head"],
+.pip-layers[data-hide-tail] [data-pip-fill="tail"] { opacity: 1 !important; }
+html[data-pip-motion="reduce"] .pip {
+  animation: none !important;
+  transform: none !important;
+}
 .pip-rig-paper { fill: #f4efe6; }
 .pip-rig-lid { fill: #f1ebe2; }
 .pip-rig-pupil { fill: #142820; }
@@ -51,4 +114,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .pip-rig { display: none; }
+  .pip-layers { display: none; }
 }

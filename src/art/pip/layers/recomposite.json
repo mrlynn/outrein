@@ -1,0 +1,52 @@
+{
+  "frame": 627,
+  "scale": 2,
+  "zOrder": [
+    "tail",
+    "body",
+    "feet",
+    "wing",
+    "head"
+  ],
+  "pivots": {
+    "head": {
+      "x": 372,
+      "y": 278
+    },
+    "wing": {
+      "x": 268,
+      "y": 214
+    },
+    "tail": {
+      "x": 176,
+      "y": 308
+    },
+    "body": {
+      "x": 340,
+      "y": 360
+    },
+    "feet": {
+      "x": 330,
+      "y": 530
+    }
+  },
+  "diff": {
+    "max": 0,
+    "mean": 0.0,
+    "meanLive": 0.0,
+    "over2": 0,
+    "over8": 0,
+    "pixels": 393129,
+    "live": 145913
+  },
+  "liveDiff": {
+    "max": 0,
+    "mean": 0.0,
+    "meanLive": 0.0,
+    "over2": 0,
+    "over8": 0,
+    "pixels": 393129,
+    "live": 145913
+  },
+  "fill": "separate plates, hidden at rest so semi-transparent etching stays identical"
+}

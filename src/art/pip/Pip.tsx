@@ -3,6 +3,7 @@ import { useLowPower } from "../plates";
 import { PipRig } from "./PipRig";
 import { pipEnv, subscribePipEnv } from "./pipEnv";
 import { PIP_DONE_SQUINT_MS, PIP_ERROR_WIDE_MS, moodHoldsFrame } from "./pipMoods";
+import { layeredRigFor } from "./pipLayerMotion";
 import { rigAllowed } from "./pipRigMath";
 import "./pip.css";
 import "./engraved.css";
@@ -68,7 +69,8 @@ export function Pip({ state = "idle", size = 32, still, label, preview, id = "pi
   const hold = live && (intro || (moodHoldsFrame(state) && state !== "done" && state !== "error") || state === "waking");
   const shown: PipState = intro || (live && state === "waking") ? "idle" : state;
   const mood = state;
-  useEffect(() => { setNode(host.current); }, [live, state, size, shown]);
+  const layered = layeredRigFor(size, live) && (hold || shown === "idle");
+  useEffect(() => { setNode(host.current); }, [live, state, size, shown, layered]);
   if (style === "hidden") return label ? <span role="status" style={{ fontSize: 12 }}>{label}</span> : null;
   const calibrate = live && (
     !!calibrateProp
@@ -79,7 +81,7 @@ export function Pip({ state = "idle", size = 32, still, label, preview, id = "pi
     <span
       key={oneShot ? `${shown}-sprite` : "mood"}
       ref={host}
-      className={`pip ${illustrated ? "engraved" : "pip"}-${shown}${live ? " pip-rigged" : ""}`}
+      className={`pip ${illustrated ? "engraved" : "pip"}-${shown}${live ? " pip-rigged" : ""}${layered ? " pip-layered" : ""}`}
       style={{ width: size, height: size }}
       data-still={still || prefs.paused || style === "still" || undefined}
       data-pip-id={live ? id : undefined}
@@ -89,7 +91,7 @@ export function Pip({ state = "idle", size = 32, still, label, preview, id = "pi
       aria-label={label}
       aria-hidden={!label}
     >
-      {live && node && <PipRig host={node} seedId={id} size={size} mood={mood} calibrate={!!calibrate} />}
+      {live && node && <PipRig host={node} seedId={id} size={size} mood={mood} calibrate={!!calibrate} layered={layered} />}
     </span>
   );
 }
