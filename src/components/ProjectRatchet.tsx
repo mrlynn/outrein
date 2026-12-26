@@ -348,7 +348,7 @@ export function ProjectRatchet({ projectId, model, models, fixture, backlogFixtu
       <RatchetRun projectId={projectId} approved={approved} ownProject={isProject(r.charter)} onOpenLogbook={onOpenLogbook} onOpenRatchet={onOpenRatchet} fixture={runFixture ?? (local ? IDLE : undefined)} nightFixture={nightFixture} digestFixture={digestFixture} logFixtures={logFixtures} />
     )}
     {r?.charter && r.state !== "interview" && !interviewing && (
-      <ProjectBacklog projectId={projectId} lanes={r.charter.lanes} menu={menu} fixture={backlogFixture ?? (local ? NO_BACKLOG : undefined)} />
+      <ProjectBacklog projectId={projectId} lanes={r.charter.lanes} menu={menu} commands={isProject(r.charter) ? r.charter.commands : undefined} fixture={backlogFixture ?? (local ? NO_BACKLOG : undefined)} />
     )}
     </>
   );
@@ -471,6 +471,8 @@ function CharterView({ charter: c, menu }: { charter: Charter; menu: CharterMenu
               <li key={x.id}>
                 {x.name} <Box component="span" sx={{ fontFamily: MONO, fontSize: 12.5, color: "var(--oh-label-2)" }}>{x.run}</Box>
                 {x.pattern && <span style={{ color: "var(--oh-label-2)" }}> · reads a number, {x.better} is better</span>}
+                {(x.repeat ?? 1) > 1 && <span style={{ color: "var(--oh-label-2)" }}> · {x.repeat} runs</span>}
+                {x.hidden && <Chip size="small" label="held out" sx={{ ml: 0.75, height: 18, fontSize: 11 }} />}
               </li>
             ))}
           </Box>
@@ -621,7 +623,8 @@ function EditCharter({
               Each runs in a copy of the project and passes when it exits 0. A pattern reads a number from its output, such as the test count. The primary one must get better; gates must keep passing.
             </Typography>
             {c.commands.map((k, i) => (
-              <Box key={i} sx={{ display: "grid", gridTemplateColumns: "auto 1fr 1.6fr 1.2fr 104px auto auto", gap: 1, alignItems: "center", mb: 1 }}>
+              <Box key={i} sx={{ mb: 1.25 }}>
+              <Box sx={{ display: "grid", gridTemplateColumns: "auto 1fr 1.6fr 1.2fr 104px auto auto", gap: 1, alignItems: "center" }}>
                 <Tooltip title="Primary: a kept change must improve this one">
                   <Radio size="small" checked={primary === k.id} onChange={() => setPrimary(k.id)} disabled={!k.id} slotProps={{ input: { "aria-label": `Make ${k.name || `command ${i + 1}`} primary` } }} />
                 </Tooltip>
@@ -640,6 +643,23 @@ function EditCharter({
                 <IconButton size="small" aria-label={`Remove ${k.name || `command ${i + 1}`}`} onClick={() => setC({ ...c, commands: c.commands.filter((_, j) => j !== i) })}>
                   <CloseIcon fontSize="small" />
                 </IconButton>
+              </Box>
+              <Box sx={{ display: "flex", gap: 2, alignItems: "center", pl: 5, mt: 0.5 }}>
+                <Tooltip title="For timings and other noisy numbers: the middle reading counts, and a change only counts when the runs don't overlap.">
+                  <TextField select size="small" label="Runs" value={k.repeat ?? 1} onChange={(e) => setCommand(i, { repeat: Number(e.target.value) })} sx={{ width: 96 }}>
+                    {[1, 3, 5].map((n) => (
+                      <MenuItem key={n} value={n}>
+                        {n}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                </Tooltip>
+                <FormControlLabel
+                  sx={{ m: 0 }}
+                  control={<Checkbox size="small" checked={!!k.hidden} onChange={(e) => setCommand(i, { hidden: e.target.checked })} />}
+                  label={<span style={{ fontSize: 13 }}>Held out: the worker never sees it</span>}
+                />
+              </Box>
               </Box>
             ))}
             <Box sx={{ display: "flex", gap: 1, alignItems: "center" }}>

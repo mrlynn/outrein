@@ -4319,6 +4319,15 @@ async fn ratchet_measure(
     .map_err(|e| AppError::Other(e.to_string()))?
 }
 
+/// Suggest Ideas: the worker model proposes tests and perf items.
+#[tauri::command]
+async fn ratchet_ideas(
+    state: State<'_, AppState>,
+    project: String,
+) -> AppResult<ratchet_backlog::Backlog> {
+    ratchet::suggest_ideas(&state, &project).await
+}
+
 #[tauri::command]
 fn ratchet_measurement(
     state: State<'_, AppState>,
@@ -4393,7 +4402,12 @@ fn ratchet_digest(
     project: String,
     days: Option<u32>,
 ) -> AppResult<ratchet::Digest> {
-    ratchet::digest(&state.db.lock().unwrap(), &project, days.unwrap_or(7))
+    ratchet::digest(
+        &state.db.lock().unwrap(),
+        &state.data_dir,
+        &project,
+        days.unwrap_or(7),
+    )
 }
 
 /// When this project's nights run, and whether they are on.
@@ -7921,6 +7935,7 @@ pub fn run() {
             ratchet_detect,
             ratchet_measure,
             ratchet_measurement,
+            ratchet_ideas,
             ratchet_begin,
             ratchet_answer,
             ratchet_draft,

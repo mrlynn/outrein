@@ -23,6 +23,8 @@ export const CHARTER_MENU: CharterMenu = {
     { id: "tune", what: "Settings only: prompts, tool descriptions, step limits, per-model options. No code.", targets: ["outrein", "project"] },
     { id: "fix", what: "Small bug fixes with a test that shows the bug.", targets: ["outrein", "project"] },
     { id: "tidy", what: "Lint warnings, type errors and dead code, with every gate still passing.", targets: ["project"] },
+    { id: "tests", what: "New tests for untested code. Only adds test files; the test count must go up.", targets: ["project"] },
+    { id: "perf", what: "Makes a measured number better (build size, time), beyond the noise of repeated runs.", targets: ["project"] },
     { id: "tool", what: "Better tool behaviour, with tests.", targets: ["outrein"] },
     { id: "bench", what: "Proposes new bench tasks from real failures. You add them.", targets: ["outrein"] },
   ],
@@ -111,6 +113,8 @@ export const RATCHET_PROJECT: Ratchet = {
       { id: "tests", name: "Unit tests", run: "npm test", pattern: "Tests\\s+(\\d+) passed", better: "higher", timeoutMin: 10 },
       { id: "types", name: "Type check", run: "npx tsc --noEmit", pattern: "", better: "higher", timeoutMin: 10 },
       { id: "build", name: "Build", run: "npm run build", pattern: "", better: "higher", timeoutMin: 10 },
+      { id: "size", name: "First load JS (kB)", run: "npm run build", pattern: "First Load JS shared by all\\s+([\\d.]+) kB", better: "lower", timeoutMin: 10, repeat: 3 },
+      { id: "e2e", name: "Reader journeys", run: "npm run e2e", pattern: "", better: "higher", timeoutMin: 15, hidden: true },
     ],
     mission: "The Riemann explorer stays correct and quick to load while new chapters land.",
     audience: "Readers on phones and laptops; me, adding a chapter a week.",
@@ -119,10 +123,10 @@ export const RATCHET_PROJECT: Ratchet = {
       { id: "cmd:types", model: null, note: "", primary: false },
       { id: "cmd:build", model: null, note: "", primary: false },
     ],
-    gates: ["cmd:tests", "cmd:types", "cmd:build"],
+    gates: ["cmd:tests", "cmd:types", "cmd:build", "cmd:e2e"],
     offLimits: ["data/**", "src/story/**"],
     nonGoals: ["New chapters: those are mine to write"],
-    lanes: ["fix", "tidy"],
+    lanes: ["fix", "tidy", "tests", "perf"],
     budget: { hoursPerNight: 4, nights: [0, 1, 2, 3, 4], acOnly: true, diskGb: 20, models: ["ollama::qwen4:latest"] },
     review: { mode: "draftPr", pauseAfter: 3 },
   },
@@ -151,6 +155,8 @@ export const MEASUREMENT: Measurement = {
     result("tests", "Unit tests", "npm test", true, 6.2, 41, " Test Files  6 passed (6)\n      Tests  41 passed (41)"),
     result("types", "Type check", "npx tsc --noEmit", false, 9.8, null, "src/components/ZetaPlot.tsx(88,14): error TS2532: Object is possibly 'undefined'.\nsrc/lib/li.ts(12,3): error TS7006: Parameter 'x' implicitly has an 'any' type.\n\nFound 2 errors in 2 files."),
     result("build", "Build", "npm run build", true, 48.1, null, "✓ Compiled successfully\n✓ Generating static pages (14/14)"),
+    { ...result("size", "First load JS (kB)", "npm run build", true, 47.6, 112, "First Load JS shared by all  112 kB"), values: [112, 112.4, 111.8] },
+    result("e2e", "Reader journeys", "npm run e2e", true, 71.0, null, "6 passed (1.2m)"),
   ],
   seconds: 85.5,
 };
@@ -362,7 +368,10 @@ export const RUN_NIGHTS: RatchetStatus = {
   review: [CYCLE_BENCH_KEPT, ...RUN_IDLE.review],
 };
 
-const delta = (name: string, verdict: "better" | "worse" | "same", text: string) => ({ id: name, name, gate: true, before: null, after: null, verdict, text });
+type Reading = { passed: boolean; value: number | null; values?: number[] };
+const delta = (name: string, verdict: "better" | "worse" | "same", text: string, before: Reading | null = null, after: Reading | null = null, gate = true) => ({ id: name, name, gate, before, after, verdict, text });
+const ok = (value: number | null = null, values?: number[]): Reading => ({ passed: true, value, ...(values ? { values } : {}) });
+const bad: Reading = { passed: false, value: null };
 
 /** Your own project: a tidy change kept as a draft pull request. */
 export const CYCLE_PROJECT_KEPT = cycle({
@@ -378,14 +387,107 @@ export const CYCLE_PROJECT_KEPT = cycle({
   branch: "outrein/ratchet-make-type-check-pass",
   files: ["src/components/ZetaPlot.tsx", "src/lib/li.ts"],
   result: "Type check now passing, and nothing got worse.",
-  fitness: { kind: "commands", deltas: [delta("Unit tests", "same", "Unit tests still passing"), delta("Type check", "better", "Type check now passing"), delta("Build", "same", "Build still passing")] },
+  fitness: {
+    kind: "commands",
+    deltas: [
+      delta("Unit tests", "same", "Unit tests still passing", ok(41), ok(41)),
+      delta("Type check", "better", "Type check now passing", bad, ok()),
+      delta("Build", "same", "Build still passing", ok(), ok()),
+      delta("First load JS (kB)", "same", "First load JS (kB) still passing", ok(112, [112, 112.4, 111.8]), ok(112, [111.9, 112, 112.3]), false),
+      delta("Reader journeys", "same", "Reader journeys still passing", ok(), ok()),
+    ],
+  },
   prUrl: "https://github.com/me/riemann-explorer/pull/5",
   startedAt: "2026-12-22T03:10:00Z",
   finishedAt: "2026-12-22T03:24:00Z",
   seconds: 840,
 });
 
-export const RUN_PROJECT: RatchetStatus = { active: false, running: null, stopRequested: false, review: [CYCLE_PROJECT_KEPT], counts: { kept: 1 }, recent: [CYCLE_PROJECT_KEPT], paused: null };
+/** Your own project: new tests for untested code, judged on the test count. */
+export const CYCLE_PROJECT_TESTS = cycle({
+  id: "c8",
+  projectId: "pp1",
+  itemTitle: "Add tests for src/lib/li.ts",
+  lane: "tests",
+  status: "kept",
+  proposedBy: "goal",
+  models: ["ollama::qwen4:latest"],
+  hypothesis: "The logarithmic integral has no tests, and the prime-counting chart leans on it.",
+  goalId: "g8",
+  branch: "outrein/ratchet-add-tests-for-src-lib-li-ts",
+  files: ["test/li.test.ts"],
+  result: "Unit tests 41 → 47, and nothing got worse.",
+  fitness: {
+    kind: "commands",
+    deltas: [
+      delta("Unit tests", "better", "Unit tests 41 → 47", ok(41), ok(47)),
+      delta("Type check", "same", "Type check still passing", ok(), ok()),
+      delta("Build", "same", "Build still passing", ok(), ok()),
+      delta("First load JS (kB)", "same", "First load JS (kB) still passing", ok(112, [112, 112.4, 111.8]), ok(112, [112.1, 111.9, 112]), false),
+      delta("Reader journeys", "same", "Reader journeys still passing", ok(), ok()),
+    ],
+  },
+  prUrl: "https://github.com/me/riemann-explorer/pull/6",
+  startedAt: "2026-12-22T03:30:00Z",
+  finishedAt: "2026-12-22T03:52:00Z",
+  seconds: 1320,
+});
+
+/** Your own project: a smaller bundle that wasn't clear of the noise. */
+export const CYCLE_PROJECT_PERF = cycle({
+  id: "c9",
+  projectId: "pp1",
+  itemTitle: "Load the zeta plot only when it scrolls into view",
+  lane: "perf",
+  status: "rejected",
+  proposedBy: "goal",
+  models: ["ollama::qwen4:latest"],
+  goalId: "g9",
+  branch: "outrein/ratchet-load-the-zeta-plot-lazily",
+  files: ["src/app/chapters/[slug]/page.tsx"],
+  result: "Not kept: First load JS (kB) 112 → 111.6, within the noise, and that's the number it had to move.",
+  fitness: {
+    kind: "commands",
+    deltas: [
+      delta("Unit tests", "same", "Unit tests still passing", ok(41), ok(41)),
+      delta("Type check", "same", "Type check still passing", ok(), ok()),
+      delta("Build", "same", "Build still passing", ok(), ok()),
+      delta("First load JS (kB)", "same", "First load JS (kB) 112 → 111.6, within the noise", ok(112, [112, 112.4, 111.8]), ok(111.6, [111.6, 112.1, 111.2]), false),
+      delta("Reader journeys", "same", "Reader journeys still passing", ok(), ok()),
+    ],
+  },
+  startedAt: "2026-12-22T04:00:00Z",
+  finishedAt: "2026-12-22T04:31:00Z",
+  seconds: 1860,
+});
+
+export const RUN_PROJECT: RatchetStatus = { active: false, running: null, stopRequested: false, review: [CYCLE_PROJECT_TESTS, CYCLE_PROJECT_KEPT], counts: { kept: 2, rejected: 1 }, recent: [CYCLE_PROJECT_PERF, CYCLE_PROJECT_TESTS, CYCLE_PROJECT_KEPT], paused: null };
+
+export const DIGEST_PROJECT: RatchetDigest = {
+  ...DIGEST,
+  cycles: 3,
+  waiting: 2,
+  applied: 0,
+  rejected: 1,
+  failed: 0,
+  minutes: 67,
+  trend: [],
+  stuck: [],
+  merged: [],
+  line: "3 cycles in 7 days, 2 waiting for you, 1 not kept.",
+  numbers: ["Unit tests 41", "Type check failing", "Build passing", "First load JS (kB) 112"],
+};
+
+/** Your own project's backlog: a failing command and the model's ideas. */
+export const BACKLOG_PROJECT: Backlog = {
+  items: [
+    item({ id: "bp1", dedupe: "commands:types", source: "commands", title: "Make `npx tsc --noEmit` pass", lane: "tidy", why: "`npx tsc --noEmit` fails on main: Found 2 errors in 2 files.", check: "npx tsc --noEmit", target: "cmd:types", evidence: 1, state: "approved", rank: -60 }),
+    item({ id: "bp2", dedupe: "model:tests:add-tests-for-src-lib-li-ts", source: "model", title: "Add tests for src/lib/li.ts", lane: "tests", why: "The logarithmic integral has no tests, and the prime-counting chart leans on it.", target: "cmd:tests", evidence: 1, rank: -26 }),
+    item({ id: "bp3", dedupe: "model:perf:load-the-zeta-plot-lazily", source: "model", title: "Load the zeta plot only when it scrolls into view", lane: "perf", why: "It's the biggest module in the first load.", target: "cmd:size", evidence: 1, rank: -25 }),
+  ],
+  counts: { approved: 1, proposed: 2 },
+  report: { found: { model: 2 }, added: 2, updated: 0, reopened: 0, blocked: 0 },
+};
 
 /** A line `sec` seconds into its log; `secs` is how long a finished step took. */
 const line = (start: string, sec: number, over: Partial<RatchetLogLine>, secs?: number): RatchetLogLine => {
