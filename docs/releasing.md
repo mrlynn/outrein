@@ -14,14 +14,20 @@ npm run release -- 0.4.0 --publish
 1. Suggests the next patch when you omit a version, or accepts `X.Y.Z`, `patch`, `minor`, or `major`.
 2. Checks that you are on `main`, the working tree is clean, `main` matches origin, the `vX.Y.Z` tag is new, `gh` is installed and signed in, and `plugins.updater.pubkey` in `src-tauri/tauri.conf.json` is not the placeholder.
 3. If `CHANGELOG.md` has no `## [X.Y.Z]` section, joins the note files in [`changes/`](../changes/README.md) with anything under Unreleased, and deletes those files in the release commit. With no notes at all, it drafts from merged pull request titles and commits since the last tag. It opens `$EDITOR` (or `$VISUAL`) when that command is available. If neither is set, or the editor cannot be found or fails to launch, it prints one line such as `Couldn't open code --wait, so here are the notes instead`, shows the draft, and asks `Use these notes? (Y/n)`.
-4. Runs `npm run version:set X.Y.Z`, commits `Release X.Y.Z`, tags `vX.Y.Z`, and pushes `main` and the tag.
-5. If you pass `--publish`, or say yes when asked, watches `.github/workflows/release.yml`, checks that the draft has `Outrein.dmg`, `Outrein.app.tar.gz`, `Outrein.app.tar.gz.sig`, and `latest.json`, then publishes the release (not as a prerelease) and prints the URL.
+4. Runs `npm run version:set X.Y.Z`, commits `Release X.Y.Z` on a branch named `release/vX.Y.Z`, and opens a pull request from it. Nothing is pushed straight to `main`, so the release follows the same branch rules as any other change.
+5. Waits for the checks, about 5 minutes, then merges the pull request. It never overrides a branch rule. When GitHub requires some checks on `main`, only those have to pass; otherwise every check does.
+6. Tags the release commit `vX.Y.Z` and pushes the tag, which starts the Release workflow. Anything merged to `main` while the checks ran waits for the next release.
+7. If you pass `--publish`, or say yes when asked, watches `.github/workflows/release.yml`, checks that the draft has `Outrein.dmg`, `Outrein.app.tar.gz`, `Outrein.app.tar.gz.sig`, and `latest.json`, then publishes the release (not as a prerelease) and prints the URL.
 
 Installed copies read `https://github.com/mrlynn/outrein/releases/latest/download/latest.json`. That URL works only after the release is published and not marked prerelease. A draft is never offered.
 
 The workflow builds one universal macOS app and attaches `Outrein.dmg`, `outrein-cli-macos-universal.tar.gz`, `SHA256SUMS.txt`, `outrein.rb` (the Homebrew cask with that disk image's SHA-256), and the updater files to the draft. After a published release, `.github/workflows/homebrew-tap.yml` writes `packaging/homebrew/Casks/outrein.rb` and pushes it to [mrlynn/homebrew-outrein](https://github.com/mrlynn/homebrew-outrein). `npm run release -- --publish` does the same push. Both need the repository secret `HOMEBREW_TAP_TOKEN`. When that secret is missing, the tap step prints a skip message and the release still succeeds. How to create the token, seed the empty tap, and add the secret is in [install.md](install.md). A tagged release needs the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Apple Developer ID secrets, when present, sign and notarize the same build. See [updater.md](updater.md) for the signing key, and the comments at the top of the workflow for the Apple secrets.
 
 `--dry-run` prints every step and changes nothing.
+
+## If it stops partway
+
+Run the same command with the same version, for example `npm run release -- 0.4.0`. The script finds the branch or pull request it left and carries on from there: it opens the pull request, waits for the checks, merges, or tags. You can also press Ctrl-C while it waits and come back later. If a check failed, re-run it on GitHub or push a fix to `release/vX.Y.Z` first.
 
 ## After a failed release
 
@@ -62,9 +68,10 @@ Releasing Outrein
 ✓ Would write those notes into CHANGELOG.md
 ✓ Would delete 3 note files from changes/
 ✓ Would run npm run version:set 0.3.1
-✓ Would commit "Release 0.3.1"
-✓ Would tag v0.3.1
-✓ Would push main and v0.3.1
+✓ Would commit "Release 0.3.1" on release/v0.3.1 and push it
+✓ Would open a pull request into main
+✓ Would merge it when its checks pass
+✓ Would tag v0.3.1 and push it
 ✓ Would watch the Release workflow
 ✓ Would check the draft for Outrein.dmg, the updater archive and signature, and latest.json
 ✓ Would publish the release, not as a prerelease

@@ -17,9 +17,12 @@ import {
   isChangeNote,
   isPlaceholderPubkey,
   joinReleaseNotes,
+  mergeDecision,
   missingReleaseAssets,
   orderChangeNotes,
   parseArgs,
+  releaseBranch,
+  releaseProgress,
   resolveVersionArg,
   unreleasedBody,
   unreleasedHasNotes,
@@ -310,6 +313,69 @@ describe("changelog editor fallback", () => {
     expect(
       editorCommandAvailable("/usr/bin/vim", { pathEnv: "", exists, delimiter: ":" }),
     ).toBe(true);
+  });
+});
+
+describe("release pull request", () => {
+  const own = { number: 7, state: "OPEN", baseRefName: "main", isCrossRepository: false };
+
+  it("starts, or carries on from where an earlier run stopped", () => {
+    expect(releaseBranch("0.7.0")).toBe("release/v0.7.0");
+    expect(releaseProgress({}).step).toBe("start");
+    expect(releaseProgress({ remoteBranch: true }).step).toBe("open");
+    expect(releaseProgress({ remoteBranch: true, pullRequests: [own] })).toEqual({ step: "merge", pr: own });
+    const merged = { ...own, state: "MERGED" };
+    expect(releaseProgress({ pullRequests: [merged] })).toEqual({ step: "tag", pr: merged });
+  });
+
+  it("never picks up a pull request from a fork, or one into another branch", () => {
+    for (const state of ["OPEN", "MERGED"]) {
+      expect(releaseProgress({ pullRequests: [{ ...own, state, isCrossRepository: true }] }).step).toBe("start");
+      expect(releaseProgress({ pullRequests: [{ ...own, state, baseRefName: "other" }] }).step).toBe("start");
+    }
+  });
+
+  it("asks about a branch it can't carry on from", () => {
+    const closed = { ...own, state: "CLOSED" };
+    expect(releaseProgress({ remoteBranch: true, pullRequests: [closed] })).toEqual({ step: "leftover", where: "origin" });
+    expect(releaseProgress({ localBranch: true })).toEqual({ step: "leftover", where: "local" });
+  });
+
+  const check = (name, bucket, workflow = "CI") => ({ name, bucket, workflow });
+  const passed = [check("Rust tests (Linux)", "pass"), check("Rust and frontend (macOS)", "skipping", "macOS checks")];
+
+  it("merges once CI has passed", () => {
+    expect(mergeDecision({ all: passed, mergeState: "CLEAN" }).action).toBe("merge");
+  });
+
+  it("waits for CI to start, to finish, and for GitHub to allow the merge", () => {
+    expect(mergeDecision({ mergeState: "CLEAN" }).reason).toBe("not-started");
+    expect(mergeDecision({ all: [check("Vercel", "pass", "")], mergeState: "CLEAN" }).reason).toBe("not-started");
+    expect(mergeDecision({ all: [...passed, check("Lint", "pending")], mergeState: "UNSTABLE" })).toEqual({
+      action: "wait",
+      reason: "running",
+      names: ["Lint"],
+    });
+    expect(mergeDecision({ all: passed, required: [passed[0]], mergeState: "BLOCKED" }).reason).toBe("blocked");
+    expect(mergeDecision({ all: passed }).reason).toBe("unknown");
+  });
+
+  it("stops on a failed check, but only a required one when some are required", () => {
+    const all = [...passed, check("Vercel", "fail", "")];
+    expect(mergeDecision({ all, mergeState: "UNSTABLE" })).toEqual({ action: "stop", reason: "failed", names: ["Vercel"] });
+    expect(mergeDecision({ all, required: [passed[0]], mergeState: "UNSTABLE" }).action).toBe("merge");
+    expect(mergeDecision({ all, required: [check("Lint", "cancel")], mergeState: "BLOCKED" }).names).toEqual(["Lint"]);
+  });
+
+  it("stops when the pull request conflicts with main or must be updated", () => {
+    expect(mergeDecision({ all: passed, mergeState: "DIRTY" }).reason).toBe("conflict");
+    expect(mergeDecision({ all: passed, mergeState: "BEHIND" }).reason).toBe("behind");
+  });
+
+  it("leaves release pull requests out of the drafted notes", () => {
+    expect(
+      draftChangelogNotes({ pullRequests: [{ number: 1, title: "Release 0.6.0" }, { number: 2, title: "Release notes in the app" }] }),
+    ).toBe("- Release notes in the app (#2)");
   });
 });
 
