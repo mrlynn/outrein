@@ -792,7 +792,8 @@ mod tests {
             auto: false,
             hosted: None,
         };
-        let list = tokio::time::timeout(std::time::Duration::from_secs(15), list_all(vec![config]))
+        let limit = std::time::Duration::from_millis(500);
+        let list = tokio::time::timeout(limit * 6, list_within(vec![config], limit))
             .await
             .unwrap();
         server.abort();

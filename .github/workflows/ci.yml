@@ -41,6 +41,13 @@ jobs:
     timeout-minutes: ${{ vars.RUNNER == 'self-hosted' && 30 || 15 }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Half of the repository is pictures for the docs. No check reads them.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/screenshots/
+            !/docs/living-plates/
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -59,6 +66,13 @@ jobs:
     timeout-minutes: ${{ vars.RUNNER == 'self-hosted' && 45 || 20 }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Half of the repository is pictures for the docs. No check reads them.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/screenshots/
+            !/docs/living-plates/
       - uses: ./.github/actions/tauri-libs
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -80,6 +94,13 @@ jobs:
     timeout-minutes: ${{ vars.RUNNER == 'self-hosted' && 90 || 45 }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Half of the repository is pictures for the docs. No check reads them.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/screenshots/
+            !/docs/living-plates/
       - uses: ./.github/actions/tauri-libs
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2

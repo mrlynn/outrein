@@ -940,6 +940,27 @@ pub fn faults(job: &Job) -> Vec<String> {
     out
 }
 
+/// [`faults`] of each job, in order. Every check starts programs of its own, so
+/// the jobs are shared out between the processor's cores.
+pub fn faults_of(jobs: &[&Job]) -> Vec<Vec<String>> {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let found = std::sync::Mutex::new(vec![Vec::new(); jobs.len()]);
+    std::thread::scope(|scope| {
+        for _ in 0..cores.min(jobs.len()) {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(job) = jobs.get(i) else { break };
+                    let faults = faults(job);
+                    found.lock().unwrap()[i] = faults;
+                }
+            });
+        }
+    });
+    found.into_inner().unwrap()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -976,12 +997,26 @@ mod tests {
                 if let Some(name) = &job.image {
                     assert!(image(name).is_some(), "no image {name}");
                 }
-                for fault in faults(job) {
+            }
+            let jobs: Vec<&Job> = kit.jobs.iter().collect();
+            for (job, faults) in jobs.iter().zip(faults_of(&jobs)) {
+                for fault in faults {
                     wrong.push(format!("{}/{}: {fault}", kit.id, job.id));
                 }
             }
         }
         assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn checking_jobs_together_keeps_each_ones_faults() {
+        let mut jobs = starter().unwrap().jobs.clone();
+        jobs.truncate(4);
+        jobs[2].checks.clear();
+        let found = faults_of(&jobs.iter().collect::<Vec<_>>());
+        assert_eq!(found, jobs.iter().map(faults).collect::<Vec<_>>());
+        assert!(found[2].contains(&"no checks".to_string()));
+        assert!(found[0].is_empty() && found[1].is_empty() && found[3].is_empty());
     }
 
     #[test]

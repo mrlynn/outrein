@@ -1006,9 +1006,22 @@ pub fn open(path: &Path) -> AppResult<Connection> {
 
 #[cfg(test)]
 pub fn open_in_memory() -> AppResult<Connection> {
-    let conn = Connection::open_in_memory()?;
+    // Hundreds of tests want an empty database. Running every migration is
+    // most of the work, so it is done once and copied.
+    static EMPTY: std::sync::OnceLock<std::sync::Mutex<Connection>> = std::sync::OnceLock::new();
+    let empty = EMPTY.get_or_init(|| {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        migrate(&conn).unwrap();
+        std::sync::Mutex::new(conn)
+    });
+    let mut conn = Connection::open_in_memory()?;
+    rusqlite::backup::Backup::new(&empty.lock().unwrap(), &mut conn)?.run_to_completion(
+        i32::MAX,
+        std::time::Duration::ZERO,
+        None,
+    )?;
     conn.execute_batch("PRAGMA foreign_keys = ON;")?;
-    migrate(&conn)?;
     Ok(conn)
 }
 
@@ -1775,10 +1788,7 @@ mod tests {
     use super::*;
 
     fn mem() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
-        migrate(&conn).unwrap();
-        conn
+        open_in_memory().unwrap()
     }
 
     #[test]

@@ -2684,12 +2684,18 @@ async fn run_kits(state: &AppState, cmd: KitsCmd, out: Out) -> AppResult<Outcome
         }
         KitsCmd::Check => {
             let gate = crate::kits::starter().map_err(AppError::Other)?;
-            let faults: Vec<Value> = all
+            let jobs: Vec<_> = all
                 .iter()
                 .chain([gate])
                 .flat_map(|kit| kit.jobs.iter().map(move |job| (kit, job)))
-                .flat_map(|(kit, job)| {
-                    crate::kits::faults(job)
+                .collect();
+            let found =
+                crate::kits::faults_of(&jobs.iter().map(|(_, job)| *job).collect::<Vec<_>>());
+            let faults: Vec<Value> = jobs
+                .iter()
+                .zip(found)
+                .flat_map(|((kit, job), faults)| {
+                    faults
                         .into_iter()
                         .map(move |fault| json!({ "kit": kit.id, "job": job.id, "fault": fault }))
                 })

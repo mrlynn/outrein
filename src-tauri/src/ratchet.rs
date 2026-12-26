@@ -3348,15 +3348,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_build_copies_the_binary_and_reports_failures() {
-        use std::os::unix::fs::PermissionsExt;
         let root = std::env::temp_dir().join(format!("oh-build-{}", uuid::Uuid::new_v4()));
         let src = root.join("src");
         std::fs::create_dir_all(src.join("src-tauri")).unwrap();
         std::fs::write(src.join("src-tauri/Cargo.toml"), "[package]\n").unwrap();
         let fake = |name: &str, body: &str| {
             let p = root.join(name);
-            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::testscript::write(&p, body);
             p.to_string_lossy().to_string()
         };
         let ok = fake(
