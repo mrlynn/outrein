@@ -12,6 +12,7 @@ const CONTENT: Record<string, () => Promise<{ default: React.ComponentType }>> =
   import: () => import("@/content/docs/import.mdx"),
   "model-servers": () => import("@/content/docs/model-servers.mdx"),
   "chat-and-agents": () => import("@/content/docs/chat-and-agents.mdx"),
+  mentions: () => import("@/content/docs/mentions.mdx"),
   assistants: () => import("@/content/docs/assistants.mdx"),
   listen: () => import("@/content/docs/listen.mdx"),
   recipes: () => import("@/content/docs/recipes.mdx"),
