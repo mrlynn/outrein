@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "install": "3f0f6f0e-6a55-4a7c-9d3c-2f5f0c7a1b11",
+  "day": "2026-12-26",
+  "app": "0.6.0",
+  "macos": "26",
+  "chip": "Apple M4 Pro",
+  "memoryGb": 48,
+  "chats": 1,
+  "messages": 2,
+  "tokens": 510,
+  "toolErrors": 1,
+  "tools": { "apps": 1, "files": 1, "shell": 1 },
+  "features": { "goals": 2, "project chats": 1 },
+  "servers": { "ollama": 2, "other": 1 },
+  "models": [
+    { "name": "qwen3 8b", "steps": 2, "tokensPerSecond": 60 },
+    { "name": "other", "steps": 1 }
+  ]
+}

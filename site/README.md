@@ -39,6 +39,7 @@ Environment variables (all optional):
 | `NEXT_PUBLIC_SITE_URL` | `https://outrein.com` |
 | `NEXT_PUBLIC_DOWNLOAD_URL` | GitHub releases, latest |
 | `NEXT_PUBLIC_SOURCE_URL` | the GitHub repository |
+| `MONGODB_URI`, `MONGODB_DB`, `ADMIN_PASSWORD` | none. For the usage map: see [docs/usage-sharing.md](../docs/usage-sharing.md) |
 
 ## Brand mark
 
@@ -59,6 +60,10 @@ The script reads `../src-tauri/icons/1024x1024.png`, downscales with premultipli
 | `public/apple-touch-icon.png` | 180×180 app icon. |
 
 `public/brand/` is still copied from `../brand/outrein` for lockups and the older tile files. Tab icons come from the files in the table above.
+
+## Usage map
+
+`/world` shows a few facts from Macs whose people chose to share, and `/admin` shows the details behind a password. Without a database, `/world` says that the first lamps are being lit and `/admin` is closed. Setup and rules are in [docs/usage-sharing.md](../docs/usage-sharing.md). `scripts/make-world.mjs` draws the map.
 
 ## Docs
 

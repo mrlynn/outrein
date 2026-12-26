@@ -71,6 +71,7 @@ export const DOC_GROUPS: DocGroup[] = [
     pages: [
       { slug: "menu-bar", title: "The menu bar and Pip", description: "Pip's moods, the menu bar menu, approvals from the menu, Running now, Activity and Quick Ask." },
       { slug: "settings-and-privacy", title: "Settings and privacy", description: "Every Settings tab, memory, what leaves your Mac and where your data lives." },
+      { slug: "usage-sharing", title: "Usage sharing", description: "Off unless you turn it on: exactly what is sent, what never is, and how to delete it." },
       { slug: "cli", title: "The command line", description: "The outrein command: run, import, listen, prove, kits, recipe, route, probes, lab, sleep and more." },
     ],
   },

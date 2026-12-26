@@ -115,6 +115,7 @@ import { DataReportDialog } from "./backup/DataReportDialog";
 import { snapshotInterface } from "./backup/interface";
 import { backupName, type DataFlow, type DataReport } from "./backup/types";
 import { sourceMark } from "./import/types";
+import { UsageAsk } from "./usage/UsageSharing";
 import { clearFirstChat, setupLaterHidden, wantsFirstChat } from "./firstrun/setupItems";
 import { DownloadBar } from "./firstrun/steps";
 import { engineDownload, stopEngineDownload, useDownloadEnd, useEngineDownload } from "./ui/engineDownload";
@@ -3846,6 +3847,7 @@ export default function App() {
                       }}
                     />
                   )}
+                  {onboarded && setupLaterHidden() && <UsageAsk />}
                   {onboarded && !setupLaterHidden() && (
                     <SetUpLater
                       done={{ cli: cliStatus?.state === "installed" }}

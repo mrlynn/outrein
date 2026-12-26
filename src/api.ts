@@ -1,3 +1,4 @@
+import type { UsageSharingView } from "./usage/types";
 import type { SynthesisIdea } from "./sleep/synthesis";
 import type { NewsSettings, NewsFeed } from "./morning/news";
 import type { KnowledgeData, KnowledgeConnection, KnowledgeContextLayer } from "./sleep/knowledge";
@@ -4216,6 +4217,10 @@ export const api = {
   writeChatTitle: (id: string) => invoke<string | null>("write_chat_title", { id }),
   getAutoTitles: () => invoke<boolean>("get_auto_titles"),
   setAutoTitles: (on: boolean) => invoke<void>("set_auto_titles", { on }),
+  getUsageSharing: () => invoke<UsageSharingView>("get_usage_sharing"),
+  setUsageSharing: (on: boolean) => invoke<UsageSharingView>("set_usage_sharing", { on }),
+  /** Turns sharing off and deletes every report this Mac sent. */
+  forgetUsage: () => invoke<UsageSharingView>("forget_usage"),
   getUpdateSettings: () => invoke<{ checkAutomatically: boolean; downloadAutomatically: boolean }>("get_update_settings"),
   setUpdateSettings: (checkAutomatically: boolean, downloadAutomatically: boolean) =>
     invoke<{ checkAutomatically: boolean; downloadAutomatically: boolean }>("set_update_settings", {

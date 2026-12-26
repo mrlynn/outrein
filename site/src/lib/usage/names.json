@@ -1,0 +1,6 @@
+{
+  "families": ["codegemma", "codellama", "codestral", "command-r", "deepseek", "devstral", "dolphin", "ernie", "exaone", "falcon", "gemma", "glm", "gpt-oss", "granite", "hermes", "hunyuan", "internlm", "kimi", "lfm", "llama", "llava", "magistral", "mimo", "minicpm", "minimax", "ministral", "mistral", "mixtral", "nemotron", "olmo", "openhermes", "phi", "qwen", "qwq", "seed-oss", "smollm", "solar", "starcoder", "step", "tinyllama", "vicuna", "yi"],
+  "servers": ["built-in", "ollama", "lm studio", "mlx", "omlx", "cloud", "other"],
+  "features": ["assistants", "auto", "calls", "comparisons", "goals", "inbox", "job tests", "lab", "project chats", "quick ask", "ratchet", "recipes", "sleep"],
+  "tools": ["apps", "computer", "files", "git", "images", "knowledge", "shell", "skills", "subagents", "web"]
+}

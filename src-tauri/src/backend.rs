@@ -227,6 +227,28 @@ pub fn saved_keys(conn: &Connection) -> AppResult<Vec<(String, String)>> {
         .collect())
 }
 
+/// What usage sharing calls each server, by its id. Never the name or the
+/// address a person gave it.
+pub fn public_labels(
+    conn: &Connection,
+) -> AppResult<std::collections::HashMap<String, &'static str>> {
+    let mut labels = std::collections::HashMap::from([
+        ("engine".to_string(), "built-in"),
+        ("ollama".into(), "ollama"),
+        ("lmstudio".into(), "lm studio"),
+        ("mlx".into(), "mlx"),
+        ("omlx".into(), "omlx"),
+    ]);
+    // Read as it is saved: `load` may stop at the Keychain.
+    let saved: Vec<BackendConfig> = db::get_setting(conn, SETTING_BACKENDS)?
+        .and_then(|json| serde_json::from_str(&json).ok())
+        .unwrap_or_default();
+    for c in saved.into_iter().filter(|c| c.hosted.is_some()) {
+        labels.insert(c.id, "cloud");
+    }
+    Ok(labels)
+}
+
 pub fn save(conn: &Connection, list: &[BackendConfig]) -> AppResult<()> {
     let before = load(conn)?;
     let mut list = list.to_vec();

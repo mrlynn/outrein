@@ -162,6 +162,7 @@ fn blank_map(raw: &str, keep: impl Fn(&str, &str) -> bool) -> (String, bool) {
 /// Blanks the keys in a snapshot of the database, and lists them together with
 /// the ones that are in the Keychain.
 pub fn leave_out(copy: &Connection, data_dir: &Path) -> AppResult<Vec<KeyGap>> {
+    crate::telemetry::leave_out(copy)?;
     let mut gaps: Vec<KeyGap> = Vec::new();
     let settings: Vec<(String, String)> = copy
         .prepare("SELECT key, value FROM settings")?
