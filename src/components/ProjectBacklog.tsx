@@ -20,7 +20,7 @@ import {
 import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
 import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
-import { api, type Backlog, type BacklogAction, type BacklogInput, type BacklogItem, type BacklogReport, type CharterMenu } from "../api";
+import { api, type Backlog, type BacklogAction, type BacklogInput, type BacklogItem, type BacklogReport, type CharterMenu, type ProjectCommand } from "../api";
 import { modelSettingsChanged } from "../ui/modelSettings";
 import { CARD_SX, CARD_TITLE_SX } from "../ui/surfaces";
 
@@ -31,7 +31,14 @@ interface Props {
   menu: CharterMenu;
   /** A fixed backlog for the preview and tests; actions then stay local. */
   fixture?: Backlog;
+  /** Your own project: the charter's commands, for the number a tests or perf idea moves. */
+  commands?: ProjectCommand[];
 }
+
+/** Lanes judged on one command's number (`charter::TARGETED_LANES`). */
+export const TARGETED = ["tests", "perf"];
+/** Commands a tests or perf idea may target: they read a number and aren't held out. */
+export const movable = (commands: ProjectCommand[]) => commands.filter((k) => !k.hidden && k.pattern.trim());
 
 const clean = (e: unknown) => String(e).replace(/^Error: /, "");
 const shortModel = (key: string | null) => (key ? key.replace(/^[^:]+::/, "") : "");
@@ -42,9 +49,10 @@ const SOURCE: Record<BacklogItem["source"], string> = {
   bench: "Bench",
   goals: "Goal",
   commands: "Measure Now",
+  model: "Suggested",
   lab: "Lab",
 };
-const FOUND_IN: Record<string, string> = { bench: "bench misses", goals: "stuck goals", commands: "failing commands", lab: "Lab results" };
+const FOUND_IN: Record<string, string> = { bench: "bench misses", goals: "stuck goals", commands: "failing commands", model: "the model's suggestions", lab: "Lab results" };
 const ORDER = ["approved", "proposed", "blocked", "parked", "dropped", "done"];
 
 /** One sentence on what a collection found. */
@@ -76,6 +84,7 @@ function actLocally(items: BacklogItem[], id: string, action: BacklogAction, not
       if (item.change) return set({ state: "done", note: "Accepted. The model uses this setting now." });
       if (!lanes.includes(item.lane)) throw new Error(`The charter doesn't allow the ${item.lane} lane. Edit the charter to turn it on.`);
       if ((item.lane === "fix" || item.lane === "tool") && !item.check.trim()) throw new Error("Add a check first: a command that fails now and should pass after the change.");
+      if (TARGETED.includes(item.lane) && !item.target) throw new Error("Pick the command whose number it should move.");
       return set({ state: "approved", note: null });
     case "park":
       return set({ state: "parked", note });
@@ -96,7 +105,7 @@ function actLocally(items: BacklogItem[], id: string, action: BacklogAction, not
   }
 }
 
-export function ProjectBacklog({ projectId, lanes, menu, fixture }: Props) {
+export function ProjectBacklog({ projectId, lanes, menu, fixture, commands }: Props) {
   const local = fixture !== undefined;
   const [items, setItems] = useState<BacklogItem[]>(fixture?.items ?? []);
   const [loaded, setLoaded] = useState(local);
@@ -151,6 +160,19 @@ export function ProjectBacklog({ projectId, lanes, menu, fixture }: Props) {
       setView("now");
     });
 
+  const suggest = () =>
+    run("ideas", async () => {
+      if (local) {
+        setReport({ found: { model: 0 }, added: 0, updated: 0, reopened: 0, blocked: 0 });
+        return;
+      }
+      const b = await api.ratchetIdeas(projectId);
+      setItems(b.items);
+      setReport(b.report);
+      setView("now");
+    });
+  const canSuggest = !!commands && lanes.some((l) => TARGETED.includes(l));
+
   const act = (item: BacklogItem, action: BacklogAction, note: string | null = null) =>
     run(item.id + action, async () => {
       if (local) {
@@ -200,6 +222,15 @@ export function ProjectBacklog({ projectId, lanes, menu, fixture }: Props) {
         <Button size="small" variant="outlined" disabled={busy !== null} onClick={() => void collect()} startIcon={busy === "collect" ? <CircularProgress size={14} color="inherit" /> : undefined}>
           {busy === "collect" ? "Collecting…" : "Collect Ideas"}
         </Button>
+        {canSuggest && (
+          <Tooltip title="The charter's model reads the project and suggests tests and perf ideas. You approve each one.">
+            <span>
+              <Button size="small" variant="outlined" disabled={busy !== null} onClick={() => void suggest()} startIcon={busy === "ideas" ? <CircularProgress size={14} color="inherit" /> : undefined}>
+                {busy === "ideas" ? "Thinking…" : "Suggest Ideas"}
+              </Button>
+            </span>
+          </Tooltip>
+        )}
         <Button size="small" onClick={() => setEditing("new")}>
           Add Idea…
         </Button>
@@ -282,7 +313,7 @@ export function ProjectBacklog({ projectId, lanes, menu, fixture }: Props) {
         ]}
       </Menu>
 
-      {editing && <EditItem item={editing === "new" ? null : editing} lanes={lanes} menu={menu} saving={busy === "save"} onClose={() => setEditing(null)} onSave={(input) => void save(input)} />}
+      {editing && <EditItem item={editing === "new" ? null : editing} lanes={lanes} menu={menu} commands={commands} saving={busy === "save"} onClose={() => setEditing(null)} onSave={(input) => void save(input)} />}
     </Box>
   );
 }
@@ -382,27 +413,47 @@ function ItemRow({
 
 const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
 
-function EditItem({ item, lanes, menu, saving, onClose, onSave }: { item: BacklogItem | null; lanes: string[]; menu: CharterMenu; saving: boolean; onClose: () => void; onSave: (input: BacklogInput) => void }) {
+function EditItem({ item, lanes, menu, commands, saving, onClose, onSave }: { item: BacklogItem | null; lanes: string[]; menu: CharterMenu; commands?: ProjectCommand[]; saving: boolean; onClose: () => void; onSave: (input: BacklogInput) => void }) {
   const [title, setTitle] = useState(item?.title ?? "");
   const [lane, setLane] = useState(item?.lane ?? lanes[0] ?? "tune");
   const [why, setWhy] = useState(item?.why ?? "");
   const [check, setCheck] = useState(item?.check ?? "");
   const [files, setFiles] = useState((item?.files ?? []).join("\n"));
   const [size, setSize] = useState<string>(item?.size ?? "S");
+  const options = movable(commands ?? []);
+  const [target, setTarget] = useState<string>(item?.target ?? (options[0] ? `cmd:${options[0].id}` : ""));
+  const targeted = TARGETED.includes(lane);
   const needsCheck = (lane === "fix" || lane === "tool") && !check.trim();
+  const shownLanes = commands ? menu.lanes.filter((l) => !l.targets || l.targets.includes("project")) : menu.lanes.filter((l) => !l.targets || l.targets.includes("outrein"));
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <DialogTitle sx={{ fontSize: 17 }}>{item ? "Edit Idea" : "Add an Idea"}</DialogTitle>
       <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2, pt: "8px !important" }}>
         <TextField label="Idea" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus size="small" placeholder="Small enough for one night's work" />
         <TextField select label="Lane" value={lane} onChange={(e) => setLane(e.target.value)} size="small" helperText={menu.lanes.find((l) => l.id === lane)?.what}>
-          {menu.lanes.map((l) => (
+          {shownLanes.map((l) => (
             <MenuItem key={l.id} value={l.id}>
               {l.id}
               {lanes.includes(l.id) ? "" : " (not allowed by the charter)"}
             </MenuItem>
           ))}
         </TextField>
+        {targeted && (
+          <TextField
+            select
+            label="Number to move"
+            value={target}
+            onChange={(e) => setTarget(e.target.value)}
+            size="small"
+            helperText={options.length ? "Kept only when this number gets better and nothing else gets worse." : "Give a command a pattern that reads a number first."}
+          >
+            {options.map((k) => (
+              <MenuItem key={k.id} value={`cmd:${k.id}`}>
+                {k.name} ({k.better} is better)
+              </MenuItem>
+            ))}
+          </TextField>
+        )}
         <TextField label="Why" value={why} onChange={(e) => setWhy(e.target.value)} size="small" multiline minRows={2} placeholder="What you saw that makes it worth doing" />
         <TextField
           label="Check"
@@ -410,7 +461,13 @@ function EditItem({ item, lanes, menu, saving, onClose, onSave }: { item: Backlo
           onChange={(e) => setCheck(e.target.value)}
           size="small"
           placeholder="cargo test --lib prompt_tools"
-          helperText={needsCheck ? "Needed before it can be approved: a command that fails now and should pass after." : "A command that fails now and should pass after."}
+          helperText={
+            targeted
+              ? "Optional. Without one, the number's own command must keep passing."
+              : needsCheck
+                ? "Needed before it can be approved: a command that fails now and should pass after."
+                : "A command that fails now and should pass after."
+          }
           slotProps={{ htmlInput: { style: { fontFamily: "var(--oh-mono, ui-monospace, monospace)" } } }}
         />
         <TextField label="Files it may change" value={files} onChange={(e) => setFiles(e.target.value)} size="small" multiline minRows={2} placeholder="One per line, if you know" />
@@ -427,7 +484,7 @@ function EditItem({ item, lanes, menu, saving, onClose, onSave }: { item: Backlo
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Cancel</Button>
-        <Button variant="contained" disabled={!title.trim() || saving} onClick={() => onSave({ title: title.trim(), lane, why: why.trim(), check: check.trim(), target: item?.target ?? null, files: lines(files), size })}>
+        <Button variant="contained" disabled={!title.trim() || saving} onClick={() => onSave({ title: title.trim(), lane, why: why.trim(), check: check.trim(), target: targeted ? target || null : (item?.target ?? null), files: lines(files), size })}>
           {item ? "Save" : "Add"}
         </Button>
       </DialogActions>

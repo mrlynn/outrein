@@ -6726,6 +6726,7 @@ pub(crate) mod tests {
             worktree: true,
             folder: None,
             protected: Vec::new(),
+            keep_passing: false,
         }
     }
 

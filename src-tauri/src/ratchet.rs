@@ -975,7 +975,7 @@ pub async fn run(state: &crate::AppState, project: &str, opts: RunOptions) -> Ap
                 "Runs on your project need a model to do the work: add one to the charter's budget.".into(),
             ));
         }
-        lanes.extend(["fix", "tidy"]);
+        lanes.extend(["fix", "tidy", "tests", "perf"]);
     }
     if repo && worker.is_some() {
         // Bench drafts need only a model: nothing is built or measured.
@@ -1520,6 +1520,7 @@ async fn code_cycle(
         worktree: true,
         folder: None,
         protected: protected(charter),
+        keep_passing: false,
     };
     let name = format!("ratchet {}", crate::goal::short_title(&item.title));
     let g = match crate::goal::create_named(state, &goal.id, spec, &name, Some(base)) {
@@ -1665,14 +1666,62 @@ async fn code_cycle(
     Ok(c)
 }
 
-/// What the Goal is asked to do for an item in your own project.
-pub fn project_objective(item: &Item, charter: &Charter) -> String {
-    let lane = match item.lane.as_str() {
-        "tidy" => {
-            "Fix what this check reports, in the code itself. Don't silence it: no disable comments, no ignores, no changes to its config."
+/// The command a tests or perf item is judged by: its target, which must be
+/// one of the charter's commands, read a number, and not be held out.
+pub fn target_command<'a>(
+    item: &Item,
+    charter: &'a Charter,
+) -> Result<&'a charter::ProjectCommand, String> {
+    let id = item
+        .target
+        .as_deref()
+        .and_then(|t| t.strip_prefix(crate::ratchet_project::CMD_PREFIX))
+        .ok_or("Pick the command whose number it should move.")?;
+    let k = charter
+        .commands
+        .iter()
+        .find(|k| k.id == id)
+        .ok_or_else(|| format!("The charter has no command \"{id}\"."))?;
+    if k.hidden {
+        return Err(format!(
+            "{} is held out, so the worker can't be told to move it.",
+            k.name
+        ));
+    }
+    if k.pattern.trim().is_empty() {
+        return Err(format!(
+            "{} doesn't read a number, so there's nothing to move. Give it a pattern.",
+            k.name
+        ));
+    }
+    Ok(k)
+}
+
+/// What the Goal is asked to do for an item in your own project. `now` is
+/// the target's latest reading, for the tests and perf lanes.
+pub fn project_objective(item: &Item, charter: &Charter, now: Option<f64>) -> String {
+    let target = target_command(item, charter).ok();
+    let reading = |k: &charter::ProjectCommand| match now {
+        Some(v) => format!("{} reads {} now", k.name, v),
+        None => k.name.clone(),
+    };
+    let lane = match (item.lane.as_str(), target) {
+        ("tidy", _) => {
+            "Fix what this check reports, in the code itself. Don't silence it: no disable comments, no ignores, no changes to its config.".to_string()
         }
+        ("tests", Some(k)) => format!(
+            "Add tests for code that has none. Only add new test files: don't change the code under test or any existing test. {} (`{}`), and it must go up, with every test passing.",
+            reading(k),
+            k.run
+        ),
+        ("perf", Some(k)) => format!(
+            "Make this number {}: {} (`{}`). It is measured several times, so the change must be clear, not noise. Keep behaviour the same and every check passing.",
+            if k.better == "lower" { "lower" } else { "higher" },
+            reading(k),
+            k.run
+        ),
         _ => {
-            "Fix this. If a test can show the problem, add a new test file for it first, then make the smallest change that fixes it."
+            "Fix this. If a test can show the problem, add a new test file for it first, then make the smallest change that fixes it.".to_string()
         }
     };
     let mut out = format!("{lane}\n\n{}", item.title);
@@ -1742,6 +1791,29 @@ async fn project_cycle(
     };
     let base_sha_now = crate::git::rev_parse(&repo, base).unwrap_or_default();
     let protected = rp::protected_paths(&repo, charter, &base_sha_now);
+    let targeted = charter::TARGETED_LANES.contains(&item.lane.as_str());
+    let target = if targeted {
+        match target_command(item, charter) {
+            Ok(k) => Some(k.clone()),
+            Err(why) => {
+                finish(&mut c, FAILED, why)?;
+                return Ok(c);
+            }
+        }
+    } else {
+        None
+    };
+    let now_reading = target.as_ref().and_then(|k| {
+        rp::last(&state.data_dir, &project.id)
+            .and_then(|m| m.results.into_iter().find(|r| r.id == k.id))
+            .and_then(|r| r.value)
+    });
+    // Tests and perf: the target command is the finish line when the item
+    // has no check of its own, and it passes already: it must keep passing.
+    let check = match &target {
+        Some(k) if item.check.trim().is_empty() => k.run.clone(),
+        _ => item.check.clone(),
+    };
 
     // 1. The Goal: a branch off main, the item's check as its finish line.
     let goal = {
@@ -1757,8 +1829,8 @@ async fn project_cycle(
         conv
     };
     let spec = crate::goal::GoalSpec {
-        objective: project_objective(item, charter),
-        check_command: item.check.clone(),
+        objective: project_objective(item, charter, now_reading),
+        check_command: check,
         setup_command: Some(charter.setup.clone()).filter(|s| !s.trim().is_empty()),
         max_turns: GOAL_TURNS,
         max_minutes: GOAL_MINUTES,
@@ -1770,6 +1842,7 @@ async fn project_cycle(
         worktree: true,
         folder: None,
         protected: protected.clone(),
+        keep_passing: targeted,
     };
     let name = format!("ratchet {}", crate::goal::short_title(&item.title));
     let g = match crate::goal::create_named(state, &goal.id, spec, &name, Some(base)) {
@@ -1860,6 +1933,18 @@ async fn project_cycle(
         finish(&mut c, REJECTED, why)?;
         return Ok(c);
     }
+    if item.lane == "tests"
+        && let Some(f) = c.files.iter().find(|f| !rp::is_test_path(f)).cloned()
+    {
+        finish(
+            &mut c,
+            REJECTED,
+            format!(
+                "It changed {f}, which isn't a test. The tests lane only adds tests. Not measured."
+            ),
+        )?;
+        return Ok(c);
+    }
     let silenced = rp::suppressions(&repo, &base_sha, &branch);
     if !silenced.is_empty() {
         finish(
@@ -1919,7 +2004,13 @@ async fn project_cycle(
         )?;
         return Ok(c);
     }
-    let j = rp::judge(charter, &before, &after, !item.check.trim().is_empty());
+    let j = rp::judge(
+        charter,
+        &before,
+        &after,
+        !targeted && !item.check.trim().is_empty(),
+        item.target.as_deref().filter(|_| targeted),
+    );
     c.fitness = serde_json::json!({ "kind": "commands", "deltas": j.deltas });
     if !j.keep {
         finish(&mut c, REJECTED, j.text)?;
@@ -1953,6 +2044,231 @@ async fn project_cycle(
     }
     finish(&mut c, KEPT, text)?;
     Ok(c)
+}
+
+// ---- Ideas from the worker model (tests and perf lanes) ----
+
+/// One idea the worker model suggests for your project.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Idea {
+    pub lane: String,
+    pub title: String,
+    pub why: String,
+    pub target: String,
+}
+
+fn ideas_schema() -> Value {
+    serde_json::json!({
+        "type": "object",
+        "properties": {
+            "ideas": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "lane": {"type": "string"},
+                        "title": {"type": "string"},
+                        "why": {"type": "string"},
+                        "target": {"type": "string"}
+                    },
+                    "required": ["lane", "title", "why", "target"]
+                }
+            }
+        },
+        "required": ["ideas"]
+    })
+}
+
+/// What the worker sees: the mission, the commands it may move (held-out
+/// ones left out) with their latest readings, and the files, marked where
+/// they are tests.
+pub fn ideas_prompt(
+    charter: &Charter,
+    readings: &BTreeMap<String, f64>,
+    files: &[String],
+) -> String {
+    let lanes: Vec<&str> = charter::TARGETED_LANES
+        .iter()
+        .copied()
+        .filter(|l| charter.lanes.iter().any(|x| x == l))
+        .collect();
+    let mut out = format!(
+        "You suggest work for a loop that improves a software project one small change at a time. Lanes you may use: {}.\n- tests: add tests for code that has none. Its target is the test command's count, which must go up.\n- perf: make a measured number better (size, time). Its target is that number's command.\n\nMission: {}\n\nCommands that read a number (target them as cmd:<id>):\n",
+        lanes.join(", "),
+        if charter.mission.trim().is_empty() {
+            "(none given)"
+        } else {
+            charter.mission.trim()
+        }
+    );
+    for k in charter
+        .commands
+        .iter()
+        .filter(|k| !k.hidden && !k.pattern.trim().is_empty())
+    {
+        let now = readings
+            .get(&k.id)
+            .map(|v| format!(", now {v}"))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "- cmd:{} ({}): `{}`, {} is better{now}\n",
+            k.id, k.name, k.run, k.better
+        ));
+    }
+    if !charter.non_goals.is_empty() {
+        out.push_str(&format!("\nNever: {}\n", charter.non_goals.join("; ")));
+    }
+    out.push_str("\nFiles (tests marked [test]):\n");
+    for f in files.iter().take(400) {
+        if crate::ratchet_project::is_test_path(f) {
+            out.push_str(&format!("- {f} [test]\n"));
+        } else {
+            out.push_str(&format!("- {f}\n"));
+        }
+    }
+    out.push_str(
+        "\nSuggest up to 5 ideas, each one small change. Name real files from the list in the title (\"Add tests for src/lib/zeta.ts\"). Prefer code that has no test next to it. Answer with JSON only: {\"ideas\": [{\"lane\": \"tests\", \"title\": \"...\", \"why\": \"...\", \"target\": \"cmd:tests\"}]}",
+    );
+    out
+}
+
+/// The model's ideas that fit the charter, as backlog candidates.
+pub fn vet_ideas(reply: &str, charter: &Charter) -> Vec<backlog::Candidate> {
+    let Some(v) = crate::llmjson::extract(reply, &["ideas"]) else {
+        return Vec::new();
+    };
+    let list: Vec<Idea> = crate::llmjson::field(&v, "ideas", &["items", "suggestions"])
+        .and_then(|x| serde_json::from_value(x.clone()).ok())
+        .unwrap_or_default();
+    let mut out: Vec<backlog::Candidate> = Vec::new();
+    for idea in list.into_iter().take(5) {
+        let lane = idea.lane.trim().to_lowercase();
+        let title: String = idea.title.trim().chars().take(120).collect();
+        if title.is_empty()
+            || !charter::TARGETED_LANES.contains(&lane.as_str())
+            || !charter.lanes.iter().any(|l| l == &lane)
+        {
+            continue;
+        }
+        let target = idea.target.trim().to_string();
+        let probe = Item {
+            lane: lane.clone(),
+            target: Some(target.clone()),
+            ..Item::default()
+        };
+        if target_command(&probe, charter).is_err() {
+            continue;
+        }
+        let slug: String = title
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect::<String>()
+            .split('-')
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join("-");
+        let dedupe = format!("model:{lane}:{slug}");
+        if out.iter().any(|c| c.dedupe == dedupe) {
+            continue;
+        }
+        out.push(backlog::Candidate {
+            dedupe,
+            title,
+            lane,
+            why: idea.why.trim().chars().take(400).collect(),
+            check: String::new(),
+            target: Some(target),
+            source: "model".into(),
+            model: None,
+            evidence: 1,
+            change: None,
+        });
+    }
+    out
+}
+
+/// Suggest Ideas: the worker model reads the project and proposes tests
+/// and perf items. They arrive proposed; you approve each before it runs.
+pub async fn suggest_ideas(state: &crate::AppState, project: &str) -> AppResult<backlog::Backlog> {
+    let (charter, folder, fallback) = {
+        let conn = state.db.lock().unwrap();
+        let c = crate::charter::get(&conn, project)?
+            .and_then(|r| r.charter)
+            .ok_or_else(|| AppError::Other("Write the charter first.".into()))?;
+        let p = crate::projects::get(&conn, project)?
+            .ok_or_else(|| AppError::Other("That project no longer exists.".into()))?;
+        (c, p.workspace, p.model)
+    };
+    if charter.target != crate::ratchet_project::TARGET_PROJECT {
+        return Err(AppError::Other(
+            "Ideas from the model are for your own project's tests and perf lanes.".into(),
+        ));
+    }
+    if !charter
+        .lanes
+        .iter()
+        .any(|l| charter::TARGETED_LANES.contains(&l.as_str()))
+    {
+        return Err(AppError::Other(
+            "Turn on the tests or perf lane in the charter first.".into(),
+        ));
+    }
+    let worker = charter
+        .budget
+        .models
+        .first()
+        .cloned()
+        .or(fallback)
+        .filter(|m| state.client_for(m).is_ok())
+        .ok_or_else(|| AppError::Other("Add a model to the charter's budget first.".into()))?;
+    let folder = folder.ok_or_else(|| AppError::Other("Set the project's folder first.".into()))?;
+    let files: Vec<String> = std::process::Command::new("git")
+        .args(["ls-files"])
+        .current_dir(&folder)
+        .output()
+        .ok()
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .filter(|l| !l.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let readings: BTreeMap<String, f64> = crate::ratchet_project::last(&state.data_dir, project)
+        .map(|m| {
+            m.results
+                .into_iter()
+                .filter_map(|r| r.value.map(|v| (r.id, v)))
+                .collect()
+        })
+        .unwrap_or_default();
+    let prompt = ideas_prompt(&charter, &readings, &files);
+    let (client, name) = state.client_for(&worker)?;
+    let num_ctx = crate::effective_prefs(state, &worker)
+        .await
+        .map(|p| p.num_ctx)
+        .unwrap_or(crate::context::DEFAULT_NUM_CTX);
+    let reply = charter::ask_turn(
+        &client,
+        &name,
+        num_ctx,
+        &[ChatMessage::text("user", prompt)],
+        &ideas_schema(),
+        1200,
+    )
+    .await?;
+    let found = vet_ideas(&reply, &charter);
+    if found.is_empty() {
+        return Err(AppError::Other(format!(
+            "{worker} didn't suggest anything usable. Try again, or add an idea yourself."
+        )));
+    }
+    let conn = state.db.lock().unwrap();
+    let report = backlog::merge(&conn, project, Some(&charter), found)?;
+    backlog::with_report(&conn, project, report)
 }
 
 /// The tiers a cycle runs. Tier 3 needs held-out tasks; without them the
@@ -2377,6 +2693,9 @@ pub struct Digest {
     pub merged: Vec<String>,
     /// One line, for a card.
     pub line: String,
+    /// Your own project: each command's latest reading, such as "Unit
+    /// tests 44" or "Type check passing" (held-out commands left out).
+    pub numbers: Vec<String>,
 }
 
 fn baseline_of(c: &Cycle) -> Vec<(String, u64, u64, u64)> {
@@ -2493,12 +2812,35 @@ pub fn digest_of(all: &[Cycle], days: u32, now: chrono::DateTime<chrono::Utc>) -
     d
 }
 
-pub fn digest(conn: &Connection, project: &str, days: u32) -> AppResult<Digest> {
-    Ok(digest_of(
+pub fn digest(conn: &Connection, data_dir: &Path, project: &str, days: u32) -> AppResult<Digest> {
+    let mut d = digest_of(
         &cycles(conn, project)?,
         days.clamp(1, 90),
         chrono::Utc::now(),
-    ))
+    );
+    if let Some(c) = charter::get(conn, project)?.and_then(|r| r.charter)
+        && c.target == crate::ratchet_project::TARGET_PROJECT
+        && let Some(m) = crate::ratchet_project::last(data_dir, project)
+    {
+        d.numbers = project_numbers(&c, &m);
+    }
+    Ok(d)
+}
+
+/// Each command's latest reading in words, in the charter's order.
+pub fn project_numbers(c: &Charter, m: &crate::ratchet_project::Measurement) -> Vec<String> {
+    c.commands
+        .iter()
+        .filter(|k| !k.hidden)
+        .filter_map(|k| {
+            let r = m.results.iter().find(|r| r.id == k.id)?;
+            Some(match (r.passed, r.value) {
+                (true, Some(v)) => format!("{} {}", k.name, v),
+                (true, None) => format!("{} passing", k.name),
+                (false, _) => format!("{} failing", k.name),
+            })
+        })
+        .collect()
 }
 
 pub fn digest_markdown(d: &Digest, project: &str) -> String {
@@ -2508,6 +2850,12 @@ pub fn digest_markdown(d: &Digest, project: &str) -> String {
         project,
         d.line
     );
+    if !d.numbers.is_empty() {
+        out.push_str("\n## Your project now\n\n");
+        for t in &d.numbers {
+            out.push_str(&format!("- {t}\n"));
+        }
+    }
     if !d.trend.is_empty() {
         out.push_str("\n## Bench, baseline at the start and end\n\n");
         for t in &d.trend {
@@ -2548,7 +2896,7 @@ pub fn weekly_digest(state: &crate::AppState, project: &str) -> AppResult<Option
     if !crate::wiki::enabled(&conn, project)? {
         return Ok(None);
     }
-    let d = digest(&conn, project, 7)?;
+    let d = digest(&conn, &state.data_dir, project, 7)?;
     if d.cycles == 0 {
         return Ok(None);
     }
@@ -3043,6 +3391,109 @@ mod tests {
         chrono::Local
             .with_ymd_and_hms(2026, 12, d, h, m, 0)
             .unwrap()
+    }
+
+    fn site_charter() -> Charter {
+        let k = |id: &str, name: &str, run: &str, pattern: &str, better: &str| {
+            charter::ProjectCommand {
+                id: id.into(),
+                name: name.into(),
+                run: run.into(),
+                pattern: pattern.into(),
+                better: better.into(),
+                ..Default::default()
+            }
+        };
+        let mut secret = k(
+            "e2e",
+            "End to end",
+            "npm run e2e",
+            r"(\d+) passed",
+            "higher",
+        );
+        secret.hidden = true;
+        Charter {
+            target: crate::ratchet_project::TARGET_PROJECT.into(),
+            mission: "Keep the site fast.".into(),
+            commands: vec![
+                k(
+                    "tests",
+                    "Unit tests",
+                    "npm test",
+                    r"Tests\s+(\d+) passed",
+                    "higher",
+                ),
+                k("build", "Build", "npm run build", "", "higher"),
+                k("size", "Bundle size", "du -sk .next", r"(\d+)", "lower"),
+                secret,
+            ],
+            lanes: vec!["fix".into(), "tests".into(), "perf".into()],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn ideas_leave_out_held_out_commands_and_mark_tests() {
+        let c = site_charter();
+        let mut now = BTreeMap::new();
+        now.insert("tests".to_string(), 41.0);
+        let p = ideas_prompt(
+            &c,
+            &now,
+            &["src/zeta.ts".into(), "test/zeta.test.ts".into()],
+        );
+        assert!(p.contains("cmd:tests (Unit tests): `npm test`, higher is better, now 41"));
+        assert!(p.contains("cmd:size"));
+        assert!(!p.contains("e2e"), "held out: {p}");
+        assert!(!p.contains("cmd:build"), "reads no number");
+        assert!(p.contains("- test/zeta.test.ts [test]"));
+    }
+
+    #[test]
+    fn only_ideas_that_fit_the_charter_are_kept() {
+        let c = site_charter();
+        let reply = r#"{"ideas": [
+            {"lane": "tests", "title": "Add tests for src/zeta.ts", "why": "no test", "target": "cmd:tests"},
+            {"lane": "tests", "title": "Add tests for src/zeta.ts", "why": "again", "target": "cmd:tests"},
+            {"lane": "perf", "title": "Split the big chunk", "why": "size", "target": "cmd:size"},
+            {"lane": "perf", "title": "Game the e2e", "why": "", "target": "cmd:e2e"},
+            {"lane": "perf", "title": "Faster build", "why": "", "target": "cmd:build"},
+            {"lane": "feature", "title": "Dark mode", "why": "", "target": "cmd:tests"}
+        ]}"#;
+        let got = vet_ideas(reply, &c);
+        let titles: Vec<&str> = got.iter().map(|x| x.title.as_str()).collect();
+        assert_eq!(titles, ["Add tests for src/zeta.ts", "Split the big chunk"]);
+        assert_eq!(got[0].source, "model");
+        assert_eq!(got[1].target.as_deref(), Some("cmd:size"));
+    }
+
+    #[test]
+    fn targeted_objectives_name_the_number() {
+        let c = site_charter();
+        let item = Item {
+            lane: "tests".into(),
+            title: "Add tests for src/zeta.ts".into(),
+            target: Some("cmd:tests".into()),
+            ..Item::default()
+        };
+        let o = project_objective(&item, &c, Some(41.0));
+        assert!(o.contains("Unit tests reads 41 now (`npm test`)"), "{o}");
+        assert!(o.contains("Only add new test files"));
+        let perf = Item {
+            lane: "perf".into(),
+            target: Some("cmd:size".into()),
+            ..item.clone()
+        };
+        assert!(project_objective(&perf, &c, None).contains("Make this number lower"));
+        let hidden = Item {
+            target: Some("cmd:e2e".into()),
+            ..perf
+        };
+        assert!(
+            target_command(&hidden, &c)
+                .unwrap_err()
+                .contains("held out")
+        );
     }
 
     #[cfg(unix)]

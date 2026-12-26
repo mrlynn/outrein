@@ -2437,6 +2437,10 @@ export interface ProjectCommand {
   pattern: string;
   better: "higher" | "lower";
   timeoutMin: number;
+  /** Runs per measurement, 1-5; over 1 the middle reading counts and a number only moves when the runs don't overlap. */
+  repeat?: number;
+  /** Held out: never shown to the worker, never an item's check. */
+  hidden?: boolean;
 }
 
 /** What Find Commands saw in the project's folder. */
@@ -2457,6 +2461,8 @@ export interface CommandResult {
   value: number | null;
   timedOut: boolean;
   tail: string;
+  /** Every reading, when it ran more than once. */
+  values?: number[];
 }
 
 /** Measure Now's result: the charter's commands on main (`ratchet_project::Measurement`). */
@@ -2530,7 +2536,7 @@ export interface BacklogItem {
   target: string | null;
   files: string[];
   size: "S" | "M" | "L";
-  source: "repairs" | "bench" | "goals" | "commands" | "lab" | "person";
+  source: "repairs" | "bench" | "goals" | "commands" | "model" | "lab" | "person";
   model: string | null;
   evidence: number;
   state: BacklogState;
@@ -2644,6 +2650,8 @@ export interface RatchetDigest {
   stuck: string[];
   merged: string[];
   line: string;
+  /** Your own project: each command's latest reading ("Unit tests 44"). */
+  numbers?: string[];
 }
 
 /** When a project's nights run (`ratchet::NightPlan`). */
@@ -4019,6 +4027,8 @@ export const api = {
   /** Runs the charter's commands on main in a separate copy; resolves when they finish. */
   ratchetMeasure: (project: string) => invoke<Measurement>("ratchet_measure", { project }),
   ratchetMeasurement: (project: string) => invoke<Measurement | null>("ratchet_measurement", { project }),
+  /** Suggest Ideas: the worker model proposes tests and perf items. */
+  ratchetIdeas: (project: string) => invoke<Backlog>("ratchet_ideas", { project }),
   ratchetBacklog: (project: string) => invoke<Backlog>("ratchet_backlog", { project }),
   /** Gathers ideas from repairs, bench misses and stuck goals, checked against the charter. */
   ratchetBacklogCollect: (project: string) => invoke<Backlog>("ratchet_backlog_collect", { project }),

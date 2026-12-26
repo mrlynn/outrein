@@ -133,7 +133,7 @@ pub fn metric_kind(id: &str) -> Option<&'static MetricKind> {
 
 /// Lanes a charter may allow. `refactor` and `ui` aren't offered: they are
 /// hard to measure and easy to make worse (plan §8.3).
-pub const LANES: [(&str, &str); 5] = [
+pub const LANES: [(&str, &str); 7] = [
     (
         "tune",
         "Settings only: prompts, tool descriptions, step limits, per-model options. No code.",
@@ -142,6 +142,14 @@ pub const LANES: [(&str, &str); 5] = [
     (
         "tidy",
         "Lint warnings, type errors and dead code, with every gate still passing.",
+    ),
+    (
+        "tests",
+        "New tests for untested code. Only adds test files; the test count must go up.",
+    ),
+    (
+        "perf",
+        "Makes a measured number better (build size, time), beyond the noise of repeated runs.",
     ),
     ("tool", "Better tool behaviour, with tests."),
     (
@@ -153,7 +161,10 @@ pub const LANES: [(&str, &str); 5] = [
 /// Lanes that only make sense in an Outrein checkout, judged by the bench.
 pub const OUTREIN_ONLY_LANES: [&str; 2] = ["tool", "bench"];
 /// Lanes that only make sense in your own project, judged by its commands.
-pub const PROJECT_ONLY_LANES: [&str; 1] = ["tidy"];
+pub const PROJECT_ONLY_LANES: [&str; 3] = ["tidy", "tests", "perf"];
+/// Project lanes judged on one command's number: their item names it as
+/// its target, and the change is kept only when that number got better.
+pub const TARGETED_LANES: [&str; 2] = ["tests", "perf"];
 const NOT_OFFERED: [&str; 2] = ["refactor", "ui"];
 
 /// Paths that judge the loop or guard it. Always off limits, whatever the
@@ -241,6 +252,13 @@ pub struct ProjectCommand {
     /// `higher` or `lower`: which way the number should go.
     pub better: String,
     pub timeout_min: u32,
+    /// Runs per measurement, 1 to 5. Over 1, the middle reading counts and
+    /// a number only moves when the runs don't overlap (timings, flaky
+    /// counts).
+    pub repeat: u32,
+    /// Held out: the worker never sees it. It never becomes a backlog
+    /// item's check and is never named to the Goal, so it can't be learned.
+    pub hidden: bool,
 }
 
 impl Default for ProjectCommand {
@@ -252,6 +270,8 @@ impl Default for ProjectCommand {
             pattern: String::new(),
             better: "higher".into(),
             timeout_min: 10,
+            repeat: 1,
+            hidden: false,
         }
     }
 }
@@ -574,6 +594,7 @@ pub fn normalize(mut c: Charter) -> Charter {
             cmd.better = "higher".into();
         }
         cmd.timeout_min = cmd.timeout_min.clamp(1, 120);
+        cmd.repeat = cmd.repeat.clamp(1, 5);
         commands.push(cmd);
     }
     c.commands = commands;
@@ -657,6 +678,17 @@ pub fn lint(c: &Charter) -> Vec<Flag> {
         ));
     }
     for cmd in &c.commands {
+        if cmd.hidden
+            && !c
+                .gates
+                .iter()
+                .any(|g| g == &format!("{}{}", crate::ratchet_project::CMD_PREFIX, cmd.id))
+        {
+            flags.push(warn(format!(
+                "{} is held out but not a gate, so it can't stop a change. Make it a gate.",
+                cmd.name
+            )));
+        }
         if !cmd.pattern.is_empty() && regex::Regex::new(&cmd.pattern).is_err() {
             flags.push(error(format!(
                 "The pattern for {} isn't a valid regular expression.",
@@ -809,7 +841,20 @@ pub fn render(c: &Charter, r: &Ratchet) -> String {
             } else {
                 format!(", reads a number ({} is better)", x.better)
             };
-            out.push_str(&format!("- {}: `{}`{reads}\n", x.name, x.run));
+            let repeat = if x.repeat > 1 {
+                format!(", {} runs", x.repeat)
+            } else {
+                String::new()
+            };
+            let hidden = if x.hidden {
+                " (held out: the worker never sees it)"
+            } else {
+                ""
+            };
+            out.push_str(&format!(
+                "- {}: `{}`{reads}{repeat}{hidden}\n",
+                x.name, x.run
+            ));
         }
         out.push('\n');
     }

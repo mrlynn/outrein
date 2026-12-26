@@ -59,6 +59,7 @@ fn cmd(id: &str, name: &str, run: String, pattern: &str, better: &str) -> Projec
         pattern: pattern.into(),
         better: better.into(),
         timeout_min: 10,
+        ..ProjectCommand::default()
     }
 }
 
@@ -340,6 +341,10 @@ pub struct CommandResult {
     pub timed_out: bool,
     /// The end of its output, for "why did it fail?".
     pub tail: String,
+    /// Every reading when the command runs more than once; `value` is the
+    /// middle one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<f64>,
 }
 
 /// A whole measurement of one commit.
@@ -550,6 +555,7 @@ pub fn run_command(dir: &Path, c: &ProjectCommand, stop: &dyn Fn() -> bool) -> C
             value,
             timed_out,
             tail,
+            values: Vec::new(),
         }
     };
     let Ok(file) = std::fs::File::create(&log) else {
@@ -689,6 +695,7 @@ pub fn measure(
                     pattern: String::new(),
                     better: "higher".into(),
                     timeout_min: 20,
+                    ..ProjectCommand::default()
                 },
                 stop,
                 on,
@@ -729,9 +736,88 @@ fn run_all(
         if stop() {
             return Err(AppError::Other(STOPPED.into()));
         }
-        results.push(run_told(dir, cmd, stop, on));
+        results.push(run_repeated(dir, cmd, stop, on));
     }
     Ok(results)
+}
+
+/// Runs a command `repeat` times (stopping at the first failure) and keeps
+/// the middle reading, with every reading in `values`.
+fn run_repeated(
+    dir: &Path,
+    cmd: &ProjectCommand,
+    stop: &dyn Fn() -> bool,
+    on: OnCommand<'_>,
+) -> CommandResult {
+    let mut first = run_told(dir, cmd, stop, on);
+    if cmd.repeat <= 1 || !first.passed {
+        return first;
+    }
+    let mut readings: Vec<f64> = first.value.into_iter().collect();
+    let mut seconds = vec![first.seconds];
+    for _ in 1..cmd.repeat {
+        if stop() {
+            break;
+        }
+        let r = run_told(dir, cmd, stop, on);
+        if !r.passed {
+            return r;
+        }
+        readings.extend(r.value);
+        seconds.push(r.seconds);
+    }
+    first.value = median(&readings);
+    first.seconds = median(&seconds).unwrap_or(first.seconds);
+    first.values = readings;
+    first
+}
+
+fn median(xs: &[f64]) -> Option<f64> {
+    if xs.is_empty() {
+        return None;
+    }
+    let mut v = xs.to_vec();
+    v.sort_by(|a, b| a.total_cmp(b));
+    let n = v.len();
+    Some(if n % 2 == 1 {
+        v[n / 2]
+    } else {
+        (v[n / 2 - 1] + v[n / 2]) / 2.0
+    })
+}
+
+/// Which way a number moved: `Some(true)` the right way, `Some(false)` the
+/// wrong way, `None` not at all or within the noise. With repeated runs it
+/// only moves when every reading after is past every reading before.
+fn moved(b: &CommandResult, a: &CommandResult, higher: bool) -> Option<(f64, f64, bool)> {
+    let (x, y) = (b.value?, a.value?);
+    if (x - y).abs() <= f64::EPSILON {
+        return None;
+    }
+    let up = (y > x) == higher;
+    if b.values.len() > 1 || a.values.len() > 1 {
+        let before = if b.values.is_empty() {
+            vec![x]
+        } else {
+            b.values.clone()
+        };
+        let after = if a.values.is_empty() {
+            vec![y]
+        } else {
+            a.values.clone()
+        };
+        let (bmin, bmax) = before
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+        let (amin, amax) = after
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+        let apart = if y > x { amin > bmax } else { amax < bmin };
+        if !apart {
+            return None;
+        }
+    }
+    Some((x, y, up))
 }
 
 pub const STOPPED: &str = "Stopped.";
@@ -942,7 +1028,16 @@ fn fmt_num(v: f64) -> String {
 /// pass). Kept when nothing got worse and something got better: a command
 /// that failed now passes, a number moved the right way, or the item's own
 /// check passed (`check_passed`, the Goal's finish line).
-pub fn judge(c: &Charter, base: &Measurement, cand: &Measurement, check_passed: bool) -> Judgement {
+///
+/// `must_improve` (the tests and perf lanes) names the one command whose
+/// number has to get better; then nothing else counts towards keeping.
+pub fn judge(
+    c: &Charter,
+    base: &Measurement,
+    cand: &Measurement,
+    check_passed: bool,
+    must_improve: Option<&str>,
+) -> Judgement {
     let gate = |id: &str| c.gates.iter().any(|g| g == &format!("{CMD_PREFIX}{id}"));
     let mut deltas = Vec::new();
     for k in &c.commands {
@@ -960,12 +1055,7 @@ pub fn judge(c: &Charter, base: &Measurement, cand: &Measurement, check_passed: 
             ),
             (Some(b), Some(a)) => {
                 let higher = k.better != "lower";
-                let num = match (b.value, a.value) {
-                    (Some(x), Some(y)) if (x - y).abs() > f64::EPSILON => {
-                        Some((x, y, (y > x) == higher))
-                    }
-                    _ => None,
-                };
+                let num = moved(b, a, higher);
                 if b.passed && !a.passed {
                     ("worse", format!("{} now failing", k.name))
                 } else if !b.passed && a.passed {
@@ -974,6 +1064,18 @@ pub fn judge(c: &Charter, base: &Measurement, cand: &Measurement, check_passed: 
                     (
                         if up { "better" } else { "worse" },
                         format!("{} {} → {}", k.name, fmt_num(x), fmt_num(y)),
+                    )
+                } else if let (Some(x), Some(y)) = (b.value, a.value)
+                    && (x - y).abs() > f64::EPSILON
+                {
+                    (
+                        "same",
+                        format!(
+                            "{} {} → {}, within the noise",
+                            k.name,
+                            fmt_num(x),
+                            fmt_num(y)
+                        ),
                     )
                 } else {
                     (
@@ -1003,6 +1105,8 @@ pub fn judge(c: &Charter, base: &Measurement, cand: &Measurement, check_passed: 
         .collect();
     let better: Vec<&Delta> = deltas.iter().filter(|d| d.verdict == "better").collect();
     let worse_any = deltas.iter().any(|d| d.verdict == "worse");
+    let target = must_improve.map(|t| t.strip_prefix(CMD_PREFIX).unwrap_or(t));
+    let target_delta = target.and_then(|t| deltas.iter().find(|d| d.id == t));
     let (keep, text) = if !broken.is_empty() {
         (
             false,
@@ -1027,6 +1131,19 @@ pub fn judge(c: &Charter, base: &Measurement, cand: &Measurement, check_passed: 
                     .collect::<Vec<_>>()
                     .join("; ")
             ),
+        )
+    } else if let Some(t) = target
+        && target_delta.is_none_or(|d| d.verdict != "better")
+    {
+        (
+            false,
+            match target_delta {
+                Some(d) => format!(
+                    "Not kept: {}, and that's the number it had to move.",
+                    d.text
+                ),
+                None => format!("Not kept: the charter has no command \"{t}\" to judge it by."),
+            },
         )
     } else if !better.is_empty() {
         (
@@ -1059,6 +1176,8 @@ pub fn candidates(m: &Measurement, c: &Charter) -> Vec<crate::ratchet_backlog::C
     m.results
         .iter()
         .filter(|r| !r.passed)
+        // A held-out command is never shown to the worker as a check.
+        .filter(|r| !c.commands.iter().any(|k| k.id == r.id && k.hidden))
         .map(|r| {
             let tidy = ["lint", "types", "clippy", "ruff", "go-vet", "typecheck"]
                 .iter()
@@ -1434,6 +1553,15 @@ mod tests {
             value,
             timed_out: false,
             tail: "line one\nerror: two".into(),
+            values: vec![],
+        }
+    }
+
+    fn repeated(id: &str, values: &[f64]) -> CommandResult {
+        CommandResult {
+            value: median(values),
+            values: values.to_vec(),
+            ..result(id, true, None)
         }
     }
 
@@ -1488,7 +1616,7 @@ mod tests {
             result("types", true, None),
             result("size", true, Some(900.0)),
         ]);
-        let j = judge(&c, &before, &after, true);
+        let j = judge(&c, &before, &after, true, None);
         assert!(j.keep, "{}", j.text);
         assert_eq!(
             j.text,
@@ -1509,7 +1637,7 @@ mod tests {
             result("types", true, None),
             result("size", true, Some(900.0)),
         ]);
-        let j = judge(&c, &before, &broke, true);
+        let j = judge(&c, &before, &broke, true, None);
         assert!(!j.keep);
         assert!(j.text.contains("Unit tests now failing"), "{}", j.text);
         let fewer = meas(vec![
@@ -1517,7 +1645,7 @@ mod tests {
             result("types", true, None),
             result("size", true, Some(900.0)),
         ]);
-        let j = judge(&c, &before, &fewer, true);
+        let j = judge(&c, &before, &fewer, true, None);
         assert!(
             !j.keep && j.text.contains("Unit tests 41 → 39"),
             "fewer tests is worse: {}",
@@ -1529,7 +1657,7 @@ mod tests {
             result("size", true, Some(950.0)),
         ]);
         assert!(
-            !judge(&c, &before, &bigger, true).keep,
+            !judge(&c, &before, &bigger, true, None).keep,
             "lower-is-better numbers count too"
         );
     }
@@ -1542,9 +1670,9 @@ mod tests {
             result("types", false, None),
             result("size", true, Some(900.0)),
         ]);
-        assert!(!judge(&c, &m, &m, false).keep);
+        assert!(!judge(&c, &m, &m, false, None).keep);
         assert!(
-            judge(&c, &m, &m, true).keep,
+            judge(&c, &m, &m, true, None).keep,
             "the item's own check passing is the improvement"
         );
     }
@@ -1566,6 +1694,77 @@ mod tests {
         assert_eq!(found[1].lane, "tidy", "a type check goes to tidy");
         assert_eq!(found[1].dedupe, "commands:types");
         assert!(found[1].why.contains("error: two"));
+    }
+
+    #[test]
+    fn repeated_runs_only_move_when_they_do_not_overlap() {
+        let c = site();
+        let before = meas(vec![
+            result("tests", true, Some(41.0)),
+            result("types", true, None),
+            repeated("size", &[900.0, 910.0, 905.0]),
+        ]);
+        let overlap = meas(vec![
+            result("tests", true, Some(41.0)),
+            result("types", true, None),
+            repeated("size", &[895.0, 903.0, 899.0]),
+        ]);
+        let j = judge(&c, &before, &overlap, false, Some("cmd:size"));
+        assert!(!j.keep);
+        assert!(j.text.contains("within the noise"), "{}", j.text);
+        let apart = meas(vec![
+            result("tests", true, Some(41.0)),
+            result("types", true, None),
+            repeated("size", &[850.0, 860.0, 855.0]),
+        ]);
+        let j = judge(&c, &before, &apart, false, Some("cmd:size"));
+        assert!(j.keep, "{}", j.text);
+        assert!(j.text.contains("Bundle size 905 → 855"), "{}", j.text);
+    }
+
+    #[test]
+    fn a_targeted_lane_must_move_its_own_number() {
+        let c = site();
+        let before = meas(vec![
+            result("tests", true, Some(41.0)),
+            result("types", false, None),
+            result("size", true, Some(900.0)),
+        ]);
+        let other = meas(vec![
+            result("tests", true, Some(41.0)),
+            result("types", true, None),
+            result("size", true, Some(900.0)),
+        ]);
+        let j = judge(&c, &before, &other, true, Some("cmd:tests"));
+        assert!(!j.keep, "fixing something else isn't adding tests");
+        assert!(j.text.contains("the number it had to move"), "{}", j.text);
+        let more = meas(vec![
+            result("tests", true, Some(44.0)),
+            result("types", false, None),
+            result("size", true, Some(900.0)),
+        ]);
+        assert!(judge(&c, &before, &more, true, Some("cmd:tests")).keep);
+    }
+
+    #[test]
+    fn a_held_out_command_never_becomes_an_item() {
+        let mut c = site();
+        c.commands[1].hidden = true;
+        let m = meas(vec![
+            result("tests", false, None),
+            result("types", false, None),
+            result("size", true, Some(1.0)),
+        ]);
+        let found = candidates(&m, &c);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].dedupe, "commands:tests");
+    }
+
+    #[test]
+    fn median_and_repeats() {
+        assert_eq!(median(&[3.0, 1.0, 2.0]), Some(2.0));
+        assert_eq!(median(&[1.0, 4.0]), Some(2.5));
+        assert_eq!(median(&[]), None);
     }
 
     #[test]

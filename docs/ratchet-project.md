@@ -58,6 +58,21 @@ One cycle:
 
 The tune lane still works in a project charter if you turn it on: it tunes Outrein's settings for your models, measured on the bundled bench.
 
-## What comes next
+## Tests and perf lanes
 
-More lanes: `tests` (add tests for untested code) and `perf` (make a measured number better, compared with the same sign test as the bench), and the worker model proposing items from the mission.
+Two more lanes for your own project, off until you turn them on in the charter. Each item names one command's number (its **target**, "Number to move" in Add Idea), and the change is kept only when that number got better and nothing else got worse. Anything else getting better doesn't count.
+
+- **tests**: add tests for code that has none. The change may only add test files (anything else is rejected before measuring), and the test count must go up with every test passing.
+- **perf**: make a number better, such as build size or time. Give the command 3 or 5 **Runs** in the charter: the middle reading counts, and the number only moves when every run after is past every run before. Otherwise the result says "within the noise" and it isn't kept.
+
+For these lanes the Goal's check is the target command itself (or the item's own check): it passes already and must still pass, so the Goal is done once it has changed something and the check passes.
+
+**Suggest Ideas** on the Backlog card asks the charter's model to read the file list, the mission and the latest numbers and suggest up to five tests and perf items. They arrive as proposed ("Suggested"); you approve each one. Headless: `outrein ratchet ideas PROJECT`.
+
+## Held-out commands
+
+Tick **Held out** on a command to keep it from the worker: it never becomes a backlog item's check, never appears in a Goal's instructions or the model's suggestions, and an item whose check is that command can't be approved. It still runs on both sides of every change, so as a gate it stops a change that games the visible commands. The charter warns when a held-out command isn't a gate.
+
+## Review
+
+Each kept change shows its commands in a table, before and after, on the Runs card and in the Logbook, along with its draft pull request. The weekly digest (Runs card "This week" and the wiki page) adds each command's latest reading.
