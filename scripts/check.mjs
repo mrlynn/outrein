@@ -19,6 +19,7 @@ const manifest = ["--manifest-path", "src-tauri/Cargo.toml"];
 /** In the order they run: quick ones first within each half. */
 export const CHECKS = [
   { id: "build", group: "web", command: ["npm", "run", "build"] },
+  { id: "mobile", group: "web", command: ["npm", "run", "mobile:build"] },
   { id: "tests", group: "web", command: ["npm", "test"] },
   { id: "bench", group: "web", command: ["npm", "run", "bench", "--", "--self-test"] },
   { id: "format", group: "rust", command: ["cargo", "fmt", ...manifest, "--", "--check"] },

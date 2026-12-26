@@ -17,7 +17,10 @@
     "voices:build": "scripts/build-voices.sh",
     "icons": "python3 scripts/generate-icons.py",
     "gallery:build": "node scripts/gallery-build.mjs",
-    "gallery:check": "node scripts/gallery-build.mjs --check"
+    "gallery:check": "node scripts/gallery-build.mjs --check",
+    "mobile:dev": "vite -c mobile/vite.config.ts",
+    "mobile:build": "tsc -p mobile && vite build -c mobile/vite.config.ts",
+    "mobile": "cd mobile && tauri"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
@@ -27,6 +30,7 @@
     "@mui/material": "^9.6.0",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-haptics": "^2.4.2",
     "@tauri-apps/plugin-notification": "^2.8.1",
     "@tauri-apps/plugin-opener": "^2",
     "@tauri-apps/plugin-process": "^2.4.0",
