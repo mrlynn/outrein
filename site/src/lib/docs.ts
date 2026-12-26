@@ -31,6 +31,7 @@ export const DOC_GROUPS: DocGroup[] = [
     title: "Working with agents",
     pages: [
       { slug: "chat-and-agents", title: "Chat and agent runs", description: "Chat, Auto, the Tools switch, the built-in tools, plan mode, review, goals, subagents and Quick Ask." },
+      { slug: "mentions", title: "Mentions", description: "Type @ to attach a file, folder, symbol, skill, or another chat to your message." },
       { slug: "assistants", title: "Assistants", description: "A name, a job, a voice and limits. On Home, every chat, Quick Ask and the menu bar." },
       { slug: "listen", title: "Listen", description: "Transcribe a call on this Mac, tell speakers apart, and write the notes afterwards." },
       { slug: "recipes", title: "Recipes", description: "Guided local projects with starters, a builder, Shared recipes, and import from a file." },
