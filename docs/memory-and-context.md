@@ -39,7 +39,7 @@ The record lives in `context_records` (migration 51). Deleting a chat deletes it
 
 ## Memory
 
-**Memory** under **Library** in the sidebar lists every saved fact. Search it with ⌘F, edit the text, pin one so it stays near the top, or forget it. Settings › Memory still holds About you, how you like answers, and the switches for using and suggesting memories.
+**Memory** under **Library** in the sidebar lists every saved fact. Search it with ⌘F, edit the text, pin one so it stays near the top, or forget it. The **Dreams** tab is the Dream Journal: nights of sleep and Morning review. Settings › Memory still holds About you, how you like answers, and the switches for using and suggesting memories.
 
 Each memory shows where it came from (you, a chat, or a dream) and when it was last used.
 
@@ -47,6 +47,6 @@ A memory is scoped to **Everywhere**, or to one project. A project memory is use
 
 From the inspector you can **Don't remember this**, which forgets the memory, or **Leave this out next time**, which keeps a memory or a file out of this chat only.
 
-Preview: `?preview=1#memory-view` and `?preview=1#memory-scope`.
+Preview: `?preview=1#memory-view`, `?preview=1#memory-scope`, and `?preview=1#memory-dreams`. The old `#journal` preview still opens Dreams.
 
-Dreaming still proposes memory changes in the [Dream Journal](prd-sleep-mode.md). Morning review is unchanged.
+Dreaming still proposes memory changes in the Dream Journal, on Memory › Dreams. Morning review is unchanged.

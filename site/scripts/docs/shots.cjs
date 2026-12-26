@@ -37,7 +37,7 @@ const VIEWS = [
   "recipe-builder-filled", "recipe-import-preview",
   "running", "prove-setup", "prove-score", "job-scores",
   "cli-installed",
-  "activity", "memory-view", "context-chip", "context-inspector",
+  "activity", "memory-view", "memory-dreams", "context-chip", "context-inspector",
   "auto", "auto-menu",
 ];
 

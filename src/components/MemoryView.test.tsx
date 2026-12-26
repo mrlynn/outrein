@@ -1,7 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Memory, Project } from "../api";
+import { JOURNAL_NIGHTS, NIGHT_MAP, journalDetails } from "../sleep/fixture";
 import { MemoryView } from "./MemoryView";
 
 const memories: Memory[] = [
@@ -84,5 +85,49 @@ describe("Memory", () => {
     await user.type(screen.getByRole("textbox", { name: "Search memories" }), "no-such-memory");
     expect(screen.getByText("No memories match")).toBeTruthy();
     expect(screen.getByText("Try another word, or clear the search.")).toBeTruthy();
+  });
+
+  it("shows a Dreams tab and opens the Dream Journal there", async () => {
+    const user = userEvent.setup();
+    const onTabChange = vi.fn();
+    render(
+      <MemoryView
+        fixture={memories}
+        projects={projects}
+        onTabChange={onTabChange}
+        journal={{
+          onOpenChat: () => {},
+          onSleep: () => {},
+          fixture: { nights: JOURNAL_NIGHTS, details: journalDetails(), maps: { n1: NIGHT_MAP } },
+          stillMap: true,
+        }}
+      />,
+    );
+    expect(screen.getByRole("tab", { name: "Memory" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Dreams" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Search memories" })).toBeTruthy();
+    await user.click(screen.getByRole("tab", { name: "Dreams" }));
+    expect(onTabChange).toHaveBeenCalledWith("dreams");
+    expect(screen.queryByRole("textbox", { name: "Search memories" })).toBeNull();
+    expect(await screen.findByRole("heading", { name: "Good morning" })).toBeTruthy();
+  });
+
+  it("opens on Dreams when asked, and marks the tab when something needs attention", () => {
+    render(
+      <MemoryView
+        fixture={memories}
+        projects={projects}
+        tab="dreams"
+        dreamsDot
+        journal={{
+          onOpenChat: () => {},
+          onSleep: () => {},
+          fixture: { nights: JOURNAL_NIGHTS, details: journalDetails(), maps: { n1: NIGHT_MAP } },
+          stillMap: true,
+        }}
+      />,
+    );
+    expect(screen.getByRole("tab", { name: "Dreams, something needs attention" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByRole("textbox", { name: "Search memories" })).toBeNull();
   });
 });

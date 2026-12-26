@@ -77,7 +77,6 @@ import { BACKLOG, DIGEST, LOGBOOK, LOGBOOK_RUNNING, MEASUREMENT, RUN_PROJECT, NI
 import { overviewLine } from "./ratchet/cycles";
 import { ASLEEP, DROWSY, JOURNAL_NIGHTS, NIGHT_MAP, SLEEP_SETTINGS, journalDetails } from "./sleep/fixture";
 import { SleepScreen } from "./components/SleepScreen";
-import { DreamJournal } from "./components/DreamJournal";
 import { ConnectView } from "./components/ConnectView";
 import { MemoryView } from "./components/MemoryView";
 import { ContextInspector } from "./components/ContextInspector";
@@ -2300,6 +2299,7 @@ type Screen =
   | "drowsy"
   | "journal"
   | "journal-empty"
+  | "memory-dreams"
   | "go-to-sleep"
   | "sleep-settings"
   | "memory"
@@ -2605,6 +2605,7 @@ function screenFromHash(): Screen {
     case "project-empty":
     case "memory":
     case "memory-view":
+    case "memory-dreams":
     case "connect":
     case "connect-on":
     case "connect-code":
@@ -2879,6 +2880,7 @@ function sectionFor(screen: Screen): Section {
     case "project-empty":
     case "memory":
     case "memory-view":
+    case "memory-dreams":
     case "connect":
     case "connect-on":
     case "connect-code":
@@ -3470,7 +3472,7 @@ function HomeScreen() {
           {id:"site", projectId:"pp2", title:"Review the new landing page", state:"working", updatedAt:new Date().toISOString()},
         ],
         night: {id:"last", endedAt:new Date().toISOString(), summary:"Three chats point to the same streaming bug.", pending:3},
-        project: () => {}, chat: () => {}, journal: () => {},
+        project: () => {}, chat: () => {}, journal: () => { window.location.hash = "journal"; },
       }}
       greeting={assistant ? (assistant.greeting ?? undefined) : g?.text}
       standing={assistant ? <AssistantBird who={assistant} size={80} /> : undefined}
@@ -3506,7 +3508,7 @@ function HomeScreen() {
         { id: "listen", label: "Listen to a call", icon: <GraphicEqRounded />, onClick: () => {} },
         { id: "review", label: "Review changes", icon: <ForkRightRounded />, onClick: () => {} },
       ]}
-      dream={{ line: "Three chats point to the same streaming bug.", onOpen: () => {} }}
+      dream={{ line: "Three chats point to the same streaming bug.", onOpen: () => { window.location.hash = "journal"; } }}
       ratchet={new URLSearchParams(window.location.search).get("ratchet") === "1" ? { line: overviewLine(OVERVIEW) ?? "", onOpen: () => {} } : null}
       news={
         new URLSearchParams(window.location.search).get("news") === "0" ? null : (
@@ -3579,10 +3581,8 @@ function PreviewScreens() {
           onNewChatInProject={() => setScreen("chat")}
           onMoveToProject={() => {}}
           onSleep={() => setScreen("go-to-sleep")}
-          onOpenJournal={() => setScreen("journal")}
-          journalActive={screen === "journal" || screen === "journal-empty" || screen === "journal-logbook"}
           onOpenMemory={() => setScreen("memory-view")}
-          memoryActive={screen === "memory-view" || screen === "memory-scope"}
+          memoryActive={screen === "memory-view" || screen === "memory-scope" || screen === "memory-dreams" || screen === "journal" || screen === "journal-empty" || screen === "journal-logbook"}
           onOpenConnect={() => setScreen("connect")}
           connectActive={screen === "connect" || screen === "connect-on" || screen === "connect-code"}
           activityBadge={screen === "activity" || screen === "activity-failed" ? ACTIVITY_FEED.badge : 0}
@@ -4387,11 +4387,31 @@ function PreviewScreens() {
             </Box>
           </ScreenFrame>
         )}
-        {(screen === "memory-view" || screen === "memory-scope") && (
+        {(screen === "memory-view" || screen === "memory-scope" || screen === "memory-dreams" || screen === "journal" || screen === "journal-empty" || screen === "journal-logbook") && (
           <MemoryView
             fixture={PREVIEW_MEMORIES}
             projects={PREVIEW_PROJECTS}
             startEditingScope={screen === "memory-scope" ? "m-beds" : null}
+            tab={screen === "memory-view" || screen === "memory-scope" ? "memory" : "dreams"}
+            dreamsDot={screen !== "journal-empty"}
+            onTabChange={(next) => {
+              const nextHash = next === "dreams" ? "memory-dreams" : "memory-view";
+              if (window.location.hash.replace("#", "") === nextHash) setScreen(nextHash);
+              else window.location.hash = nextHash;
+            }}
+            journal={{
+              initialTab: screen === "journal-logbook" ? "logbook" : "nights",
+              logFixtures: RUN_LOGS,
+              onOpenRatchet: () => setScreen("project-runs"),
+              logbookFixture: screen === "journal-empty" ? [] : new URLSearchParams(window.location.search).get("running") === "1" ? LOGBOOK_RUNNING : LOGBOOK,
+              onOpenChat: () => setScreen("chat"),
+              onSleep: () => setScreen("go-to-sleep"),
+              fixture:
+                screen === "journal" || screen === "memory-dreams"
+                  ? { nights: JOURNAL_NIGHTS, details: journalDetails(), maps: { n1: NIGHT_MAP } }
+                  : { nights: [], details: {} },
+              stillMap: new URLSearchParams(window.location.search).has("still"),
+            }}
           />
         )}
         {(screen === "connect" || screen === "connect-on" || screen === "connect-code") && (
@@ -4453,22 +4473,6 @@ function PreviewScreens() {
               />
             </Box>
           </ScreenFrame>
-        )}
-        {(screen === "journal" || screen === "journal-empty" || screen === "journal-logbook") && (
-          <DreamJournal
-            initialTab={screen === "journal-logbook" ? "logbook" : "nights"}
-            logFixtures={RUN_LOGS}
-            onOpenRatchet={() => setScreen("project-runs")}
-            logbookFixture={screen === "journal-empty" ? [] : new URLSearchParams(window.location.search).get("running") === "1" ? LOGBOOK_RUNNING : LOGBOOK}
-            onOpenChat={() => setScreen("chat")}
-            onSleep={() => setScreen("go-to-sleep")}
-            fixture={
-              screen === "journal"
-                ? { nights: JOURNAL_NIGHTS, details: journalDetails(), maps: { n1: NIGHT_MAP } }
-                : { nights: [], details: {} }
-            }
-            stillMap={new URLSearchParams(window.location.search).has("still")}
-          />
         )}
         {(screen === "sleep" || screen === "sleep-dream" || screen === "drowsy") && (
           <SleepScreen

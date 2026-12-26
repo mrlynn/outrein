@@ -425,6 +425,86 @@ describe("Sidebar", () => {
     expect(screen.getByRole("button", { name: "Activity, 4 to look at" })).toBeTruthy();
   });
 
+  it("keeps Dream Journal off the top level", async () => {
+    const user = userEvent.setup();
+    render(
+      <StaticFeatures lab={false}>
+        <Sidebar
+          conversations={[]}
+          selectedId={null}
+          search=""
+          onSearch={() => {}}
+          onSelect={() => {}}
+          onDelete={() => {}}
+          onRename={() => {}}
+          onOpenSettings={() => {}}
+          onOpenMemory={() => {}}
+          onSleep={() => {}}
+          status={status}
+          section="chat"
+          onSection={() => {}}
+        />
+      </StaticFeatures>,
+    );
+    expect(screen.queryByRole("button", { name: "Dream Journal" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Dream Journal/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Library" }));
+    expect(screen.getByRole("button", { name: "Memory" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Dream Journal/ })).toBeNull();
+  });
+
+  it("bubbles unread dreams to Memory and to the collapsed Library row", async () => {
+    const user = userEvent.setup();
+    render(
+      <StaticFeatures lab={false}>
+        <Sidebar
+          conversations={[]}
+          selectedId={null}
+          search=""
+          onSearch={() => {}}
+          onSelect={() => {}}
+          onDelete={() => {}}
+          onRename={() => {}}
+          onOpenSettings={() => {}}
+          onOpenMemory={() => {}}
+          status={status}
+          section="chat"
+          onSection={() => {}}
+          journalBadge={3}
+        />
+      </StaticFeatures>,
+    );
+    expect(screen.getByRole("button", { name: "Library, something needs attention" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Memory, 3 to review" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Library, something needs attention" }));
+    expect(screen.getByRole("button", { name: "Library" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Memory, 3 to review" })).toBeTruthy();
+  });
+
+  it("opens Library on Memory", () => {
+    render(
+      <StaticFeatures lab={false}>
+        <Sidebar
+          conversations={[]}
+          selectedId={null}
+          search=""
+          onSearch={() => {}}
+          onSelect={() => {}}
+          onDelete={() => {}}
+          onRename={() => {}}
+          onOpenSettings={() => {}}
+          onOpenMemory={() => {}}
+          memoryActive
+          status={status}
+          section="chat"
+          onSection={() => {}}
+        />
+      </StaticFeatures>,
+    );
+    expect(screen.getByRole("button", { name: "Library" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "Memory" }).getAttribute("aria-current")).toBe("page");
+  });
+
   it("shows Update ready in the footer without hiding the server status", async () => {
     const user = userEvent.setup();
     const onOpenUpdate = vi.fn();

@@ -86,9 +86,9 @@ import { runState } from "./runState";
 import { ProjectView } from "./components/ProjectView";
 import { NewProjectDialog, type NewProject } from "./components/NewProjectDialog";
 import { DeleteProjectDialog } from "./components/DeleteProjectDialog";
-import { DreamJournal, type JournalTab } from "./components/DreamJournal";
+import { type JournalTab } from "./components/DreamJournal";
 import { ConnectView } from "./components/ConnectView";
-import { MemoryView } from "./components/MemoryView";
+import { MemoryView, type MemoryTab } from "./components/MemoryView";
 import { ActivityView } from "./components/ActivityView";
 import { QuitConfirm } from "./components/QuitConfirm";
 import { ContextInspector } from "./components/ContextInspector";
@@ -781,11 +781,12 @@ export default function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectPage, setProjectPage] = useState<string | null>(null);
   const [projectTab, setProjectTab] = useState<"overview" | "improve">("overview");
-  // Sleep: the Dream Journal page ("latest" opens the newest night), the
+  // Sleep: Dreams lives on Memory ("latest" opens the newest night), the
   // Go to Sleep dialog, and the saved settings it starts from.
   const [journal, setJournal] = useState<string | null>(null);
   const [journalTab, setJournalTab] = useState<JournalTab>("nights");
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [memoryTab, setMemoryTab] = useState<MemoryTab>("memory");
   const [connectOpen, setConnectOpen] = useState(false);
   const [memoryFocus, setMemoryFocus] = useState<string | null>(null);
   const [contextChips, setContextChips] = useState<ContextChip[]>([]);
@@ -1376,8 +1377,10 @@ export default function App() {
     setView("chat");
     setSelectedId(null);
     setProjectPage(null);
-    setMemoryOpen(false);
+    setMemoryFocus(null);
     setConnectOpen(false);
+    setMemoryTab("dreams");
+    setMemoryOpen(true);
     setJournal(night);
   };
   const openMemory = (id?: string) => {
@@ -1388,6 +1391,7 @@ export default function App() {
     setJournal(null);
     setMemoryFocus(id ?? null);
     setConnectOpen(false);
+    setMemoryTab("memory");
     setMemoryOpen(true);
   };
   const openConnect = () => {
@@ -2469,7 +2473,7 @@ export default function App() {
         section: "Go",
         title: "Dream Journal",
         icon: <BookIcon />,
-        keywords: "sleep dreams morning review night",
+        keywords: "sleep dreams dream journal morning review night",
         run: () => openJournal(),
       },
       {
@@ -3136,8 +3140,6 @@ export default function App() {
             onOpenModels={() => openSettings("models")}
             onOpenRunning={() => setRunningOpen(true)}
             onSleep={() => void openSleepDialog()}
-            onOpenJournal={() => openJournal()}
-            journalActive={section === "chat" && !!journal}
             onOpenMemory={() => openMemory()}
             memoryActive={section === "chat" && memoryOpen}
             onOpenConnect={openConnect}
@@ -3228,7 +3230,7 @@ export default function App() {
                   currentId={pageProject?.id ?? (selectedId ? (conversations.find((c) => c.id === selectedId)?.projectId ?? null) : (draftProject?.id ?? null))}
                   onOpen={openProject}
                   onNew={newProject}
-                  onChoose={view === "chat" && !pageProject && !selectedId && !journal ? chooseDraftProject : undefined}
+                  onChoose={view === "chat" && !pageProject && !selectedId && !memoryOpen ? chooseDraftProject : undefined}
                 />
                 <Box sx={{ width: "1px", height: 22, bgcolor: "var(--oh-separator)", flexShrink: 0 }} />
                 <Tooltip title="New chat (⌘N)">
@@ -3647,22 +3649,32 @@ export default function App() {
         {seen.includes("chat") && (
           <SectionHost active={!learning && section === "chat"}>
             {welcome ? null : memoryOpen ? (
-              <MemoryView highlightId={memoryFocus} />
+              <MemoryView
+                highlightId={memoryFocus}
+                tab={memoryTab}
+                dreamsDot={sleep.pending > 0}
+                onTabChange={(next) => {
+                  setMemoryTab(next);
+                  if (next === "dreams") setJournal((cur) => cur ?? "latest");
+                  else {
+                    setJournal(null);
+                    setJournalTab("nights");
+                  }
+                }}
+                journal={{
+                  initialNight: !journal || journal === "latest" ? null : journal,
+                  initialTab: journalTab,
+                  onOpenProject: (id) => openProject(id),
+                  onOpenRatchet: openRatchet,
+                  onOpenChat: selectChat,
+                  onSleep: () => void openSleepDialog(),
+                  onChanged: sleep.refreshPending,
+                }}
+              />
             ) : connectOpen ? (
               <ConnectView
                 onTry={askInNewChat}
                 onOpenPlugins={() => openSettings("plugins")}
-              />
-            ) : journal ? (
-              <DreamJournal
-                key={`${journal}-${journalTab}`}
-                initialNight={journal === "latest" ? null : journal}
-                initialTab={journalTab}
-                onOpenProject={(id) => openProject(id)}
-                onOpenRatchet={openRatchet}
-                onOpenChat={selectChat}
-                onSleep={() => void openSleepDialog()}
-                onChanged={sleep.refreshPending}
               />
             ) : pageProject ? (
               <ProjectView
