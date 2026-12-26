@@ -22,7 +22,7 @@ Add these to the address to jump to a state:
 
 ## Run it on an iPhone or in the simulator
 
-You need Xcode, and Rust's iPhone targets: `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
+You need Xcode, CocoaPods (`brew install cocoapods`), and Rust's iPhone targets: `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
 
 ```sh
 npm run mobile -- ios init    # once: makes the Xcode project
@@ -30,6 +30,8 @@ npm run mobile -- ios dev     # asks which simulator or phone
 ```
 
 After Xcode updates itself, simulators hang until you run `sudo xcodebuild -runFirstLaunch`.
+
+If Tauri says a simulator SDK is not installed, your newest simulator is older than Xcode. `ios dev` then opens Xcode instead: leave it running, pick a simulator there and press Run.
 
 ## Where things are
 

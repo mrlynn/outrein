@@ -10,7 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "title": "Outrein", "width": 393, "height": 852 }],
+    "windows": [{ "title": "Outrein", "width": 393, "height": 852, "disableInputAccessoryView": true }],
     "security": { "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; worker-src 'self' blob:; connect-src ipc: http://ipc.localhost" }
   },
   "bundle": {

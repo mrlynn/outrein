@@ -105,7 +105,7 @@ body { font-size: 17px; line-height: 1.45; -webkit-tap-highlight-color: transpar
 }
 html[data-typing] .composer { margin-bottom: 10px; }
 .composer .MuiInputBase-root { font: inherit; padding: 8px 0; color: inherit; }
-.composer:focus-within { box-shadow: 0 0 0 1.5px var(--oh-accent), var(--oh-shadow-card); }
+.composer:has(textarea:focus) { box-shadow: 0 0 0 1.5px var(--oh-accent), var(--oh-shadow-card); }
 .composer textarea:focus-visible { outline: none; }
 .send { width: 44px; height: 44px; flex: none; border-radius: 50%; color: var(--oh-label); transition: background 160ms, transform 160ms; }
 .send:not(:disabled) { background: var(--oh-accent); --feather-paper: var(--oh-accent); }

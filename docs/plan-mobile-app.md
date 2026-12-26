@@ -108,6 +108,8 @@ A phone gets lost more easily than a Mac, and approving on a small screen invite
 
 The keyboard bug matters because this is a chat app. It is the first thing to test, on a real iPhone. If we can't make typing feel right, we switch to Expo. The Mac bridge and the Rust crate stay as they are.
 
+**Tried on 26 December 2026** in the iPhone 17 simulator (iOS 27.0): the page stays in place, the box sits just above the keyboard and grows with the text, and long chats scroll with the keyboard open. So we stay with Tauri, unless a real iPhone shows something the simulator can't.
+
 ## Phases
 
 Each one is useful by itself and ends with a test you can do.
