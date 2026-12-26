@@ -321,7 +321,7 @@ export const GLOSSARY: Term[] = [
     term: "Pip",
     kind: "outrein",
     definition:
-      "Outrein's bird. Illustrated Pip, from 40px up, has living eyes that blink, follow the pointer and take on the mood of the work: listening, thinking, streaming, done or gone wrong. They rest with Reduce Motion or Low Power Mode. Pip greets you on Home, works beside a running reply, dreams on the Sleep screen and sits in the menu bar, where its pose says what Outrein is doing. See [The menu bar and Pip](/docs/menu-bar).",
+      "Outrein's bird. Illustrated Pip, from 40px up, has living eyes that blink, follow the pointer and take on the mood of the work: listening, thinking, streaming, done or gone wrong. Assistant birds use the same living eyes in their own ink; only the assistant running the chat takes those moods. They rest with Reduce Motion or Low Power Mode. Pip greets you on Home, works beside a running reply, dreams on the Sleep screen and sits in the menu bar, where its pose says what Outrein is doing. See [The menu bar and Pip](/docs/menu-bar).",
   },
   {
     id: "plan-mode",

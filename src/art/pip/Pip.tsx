@@ -31,7 +31,7 @@ interface PipProps {
   label?: string;
 }
 
-function usePipEnv() {
+export function usePipEnv() {
   const [env, setEnv] = useState(pipEnv);
   useEffect(() => subscribePipEnv(() => setEnv(pipEnv())), []);
   return env;

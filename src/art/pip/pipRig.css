@@ -41,6 +41,11 @@
   animation-duration: 4.4s;
   background-position: 0 0;
 }
+.pip.pip-scene.pip-rigged,
+.pip.pip-scene.pip-rigged[data-pip-hold] {
+  animation: none;
+  background-position: var(--first) var(--scene-row);
+}
 @keyframes pip-rig-hold {
   from, to { background-position: 0 0; }
 }

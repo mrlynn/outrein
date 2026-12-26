@@ -1,8 +1,13 @@
 .pip.pip-scene {
   flex: none;
+  position: relative;
   background-image: url("./pip/scenes.png");
   background-position: var(--first) var(--scene-row);
   image-rendering: auto;
+}
+.pip.pip-scene.pip-rigged {
+  animation: none;
+  background-position: var(--first) var(--scene-row);
 }
 @media (prefers-reduced-motion: no-preference) {
   .pip.pip-scene:not([data-still]) {

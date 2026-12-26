@@ -68,7 +68,7 @@ import { GoalPanel, goalTitle } from "./components/GoalPanel";
 import { Composer, ComposerChip, ComposerModelButton, ComposerSummary, VisionWarning, type SlashCommand } from "./components/Composer";
 import { NIGHT_FRESH_MS, greetingPip, lastSeen, pickGreeting } from "./ui/greeting";
 import { livePip } from "./ui/work";
-import { publishPipSignals, usePipMood } from "./art/pip/usePipMood";
+import { publishPipAssistant, publishPipSignals, usePipMood } from "./art/pip/usePipMood";
 import { dreamLine } from "./sleep/dreamLine";
 import { FooterColumn, ScreenFrame, SectionHost, useChromeState } from "./components/frame";
 import { modelSettingsChanged, useModelSettingsChanged } from "./ui/modelSettings";
@@ -3046,7 +3046,8 @@ export default function App() {
       sleep: sleep.status.state,
       greeting: greetingPip(greeting.why),
     });
-  }, [draft, busy, run.messages, run.streamingText, run.streamingThink, run.error, pipDone, download, model, sleep.status.state, greeting.why]);
+    publishPipAssistant(profileId);
+  }, [draft, busy, run.messages, run.streamingText, run.streamingThink, run.error, pipDone, download, model, sleep.status.state, greeting.why, profileId]);
   const homePip = usePipMood();
 
   // What the home screen offers besides the composer.

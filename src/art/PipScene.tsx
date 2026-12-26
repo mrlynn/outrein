@@ -1,4 +1,4 @@
-import { useContext, useState, type CSSProperties } from "react";
+import { useContext, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { Pip, PipPreferences, type PipState } from "./pip/Pip";
 import "./pipScene.css";
 
@@ -9,8 +9,9 @@ export const scenes = {
 } satisfies Record<string, PipState>;
 export type Scene = keyof typeof scenes;
 
-export function PipScene({ scene, size = 64, preview = false, active = false }: {
-  scene: Scene; size?: number; preview?: boolean; active?: boolean;
+export function PipScene({ scene, size = 64, preview = false, active = false, live = false, hostRef, children }: {
+  scene: Scene; size?: number; preview?: boolean; active?: boolean; live?: boolean;
+  hostRef?: Ref<HTMLSpanElement>; children?: ReactNode;
 }) {
   const { style, paused } = useContext(PipPreferences);
   const [finished, setFinished] = useState(false);
@@ -19,17 +20,20 @@ export function PipScene({ scene, size = 64, preview = false, active = false }: 
   const index = Object.keys(scenes).indexOf(scene);
   const x = (index % 2) * 2;
   return (
-    <span aria-hidden className="pip pip-scene" data-scene={scene} data-active={active || undefined}
+    <span ref={hostRef} aria-hidden className={`pip pip-scene${live ? " pip-rigged" : ""}`} data-scene={scene} data-active={active || undefined}
       onAnimationEnd={() => setFinished(true)}
       onPointerEnter={() => setFinished(false)}
       data-still={finished || paused || (!preview && style === "still") || undefined}
+      data-pip-hold={live || undefined}
       style={{
         width: size, height: size,
         "--first": (x * 100 / 3) + "%",
         "--second": ((x + 1) * 100 / 3) + "%",
         "--scene-row": (Math.floor(index / 2) * 100 / 3) + "%",
       } as CSSProperties}
-    />
+    >
+      {children}
+    </span>
   );
 }
 
