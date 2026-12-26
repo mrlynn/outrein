@@ -1165,7 +1165,7 @@ export default function App() {
 
   const windowTitle =
     section === "explore"
-      ? "Model Hub"
+      ? "Models"
       : section === "compare"
         ? (current?.title ?? "Compare")
         : section === "test"
@@ -2397,7 +2397,7 @@ export default function App() {
 
   const commands: Command[] = useMemo(
     () => [
-      { id: "go-explore", section: "Go", title: "Model hub", hint: "⌘1", icon: <ExploreIcon />, keywords: "models library explore discover", run: () => go("explore") },
+      { id: "go-explore", section: "Go", title: "Models", hint: "⌘1", icon: <ExploreIcon />, keywords: "model hub models library explore discover", run: () => go("explore") },
       { id: "go-compare", section: "Go", title: "Compare", hint: "⌘2", icon: <CompareArrowsIcon />, run: () => go("compare") },
       { id: "go-test", section: "Go", title: "Test", hint: "⌘3", icon: <ScienceIcon />, keywords: "probes", run: () => go("test") },
       { id: "go-lab", section: "Go", title: "Harness lab", hint: "⌘3", icon: <ScienceIcon />, keywords: "a/b dial experiment probes", run: openLab },
@@ -2630,7 +2630,15 @@ export default function App() {
         keywords: "cli path terminal command line install uninstall outrein",
         run: () => openCliTool(),
       },
-      { id: "a-set", section: "Actions", title: "Settings…", hint: "⌘,", icon: <SettingsIcon />, run: () => setSettingsOpen(true) },
+      { id: "a-set", section: "Actions", title: "Settings…", hint: "⌘,", icon: <SettingsIcon />, keywords: "preferences", run: () => setSettingsOpen(true) },
+      {
+        id: "a-servers-search",
+        section: "Actions",
+        title: "Servers & Search…",
+        icon: <SettingsIcon />,
+        keywords: "connections mcp web search searxng brave servers",
+        run: () => openSettings("mcp"),
+      },
       ...(
         [
           ["light", "Use Light Appearance", <AppearanceLightIcon />],

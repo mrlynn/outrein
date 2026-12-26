@@ -109,6 +109,37 @@ describe("Sidebar", () => {
     expect(onOpenModels).toHaveBeenCalled();
   });
 
+  it("always opens Running now from the status line, with a label that says so", async () => {
+    const user = userEvent.setup();
+    const onOpenRunning = vi.fn();
+    const onOpenModels = vi.fn();
+    const at = (modelCount: number) => (
+      <Sidebar
+        conversations={[]}
+        selectedId={null}
+        search=""
+        onSearch={() => {}}
+        onSelect={() => {}}
+        onDelete={() => {}}
+        onRename={() => {}}
+        onOpenSettings={() => {}}
+        onOpenModels={onOpenModels}
+        onOpenRunning={onOpenRunning}
+        status={{ ...status, modelCount }}
+        section="chat"
+        onSection={() => {}}
+      />
+    );
+    const { rerender } = render(at(2));
+    const idle = screen.getByRole("button", { name: "Ollama connected. Show running work" });
+    expect(idle).toBeTruthy();
+    await user.click(idle);
+    rerender(at(0));
+    await user.click(screen.getByRole("button", { name: /Show running work/ }));
+    expect(onOpenRunning).toHaveBeenCalledTimes(2);
+    expect(onOpenModels).not.toHaveBeenCalled();
+  });
+
   it("says what is running on the status line, and opens the list from it", async () => {
     const user = userEvent.setup();
     const onOpenRunning = vi.fn();
@@ -136,10 +167,11 @@ describe("Sidebar", () => {
     act(() => activity.set({ jobs: [], loaded: [] }));
     await user.click(screen.getByRole("button", { name: /^Ollama connected/ }));
     expect(onOpenRunning).toHaveBeenCalledTimes(2);
-    // Without a model the line still leads to where that is fixed.
+    // Without a model the line still opens Running now, which has Model settings.
     rerender(at(0));
     await user.click(screen.getByRole("button", { name: /no models/ }));
-    expect(onOpenModels).toHaveBeenCalledTimes(1);
+    expect(onOpenRunning).toHaveBeenCalledTimes(3);
+    expect(onOpenModels).not.toHaveBeenCalled();
   });
 
   it("keeps Lab rows off the top level when Lab is on and Library is folded", () => {

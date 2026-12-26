@@ -45,8 +45,8 @@ export const DOC_GROUPS: DocGroup[] = [
     title: "Models",
     pages: [
       { slug: "auto", title: "Auto", description: "Pip picks a model from the ones on this Mac, and says which one and why." },
-      { slug: "model-lab", title: "Models and the Model Lab", description: "The model hub, Family, Fingerprint, Compare, Test, Runs, Lessons and the token lens." },
-      { slug: "job-kits", title: "Job kits", description: "Twelve real jobs with automatic checks, and scores in the Model hub." },
+      { slug: "model-lab", title: "Models and the Model Lab", description: "Models, Family, Fingerprint, Compare, Test, Runs, Lessons and the token lens." },
+      { slug: "job-kits", title: "Job kits", description: "Twelve real jobs with automatic checks, and scores in Models." },
       { slug: "adaptive-harness", title: "The adaptive harness", description: "Guard, tuning, self-check, handoff to a bigger model, and learning suggestions." },
       { slug: "prove", title: "Before and after", description: "outrein prove and Lab › Before and after: whether the adaptive harness helped on this Mac." },
       { slug: "discovery", title: "New model discovery", description: "The release feed, the Home ticker, what gets featured, and a quick check against your current model." },

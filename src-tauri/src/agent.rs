@@ -2777,7 +2777,11 @@ async fn stream_once(
             context::estimate_tokens(&serde_json::to_string(tool_defs).unwrap_or_default()),
         );
     }
-    let budget = context::input_budget_for(prefs)
+    // The estimate is by length. Ids and links take many more tokens than
+    // prose, so it is corrected by what this chat's last step really took.
+    let real = context::Drift::of(env.conv, model_key);
+    let budget = real
+        .shrink(context::input_budget_for(prefs))
         .saturating_sub(tool_tokens)
         .max(128);
     // In a call's chat the model reads what was said, so a question during the
@@ -2894,13 +2898,13 @@ async fn stream_once(
     send(
         env.on_event,
         ChatEvent::Context {
-            used,
+            used: real.grow(used),
             window: prefs.num_ctx,
             prompt_eval_count: None,
             truncated: false,
         },
     )?;
-    let mut params = GenParams::from_prefs(prefs, used);
+    let mut params = GenParams::from_prefs(prefs, real.grow(used));
     if let Some(seed) = crate::prove::current_seed() {
         params.seed = Some(seed);
     }
@@ -3054,6 +3058,12 @@ async fn stream_once(
         }
     };
 
+    if let Some(took) = stats.prompt_eval_count {
+        context::Drift::learn(env.conv, model_key, used, took);
+        if let Some(rec) = env.pending_seen.lock().unwrap().as_mut() {
+            rec.used = rec.used.max(took as u32);
+        }
+    }
     let _ = send(
         env.on_event,
         ChatEvent::Context {
@@ -5506,8 +5516,8 @@ async fn call_web_app(
     clock: &ToolClock,
 ) -> AppResult<(bool, String)> {
     use crate::connect::web::{self, Said};
-    if crate::connect::gmail::is_archive(tool) {
-        return crate::connect::gmail::archive(state, app, ctx.conv, args).await;
+    if crate::connect::gmail::is_own(tool) {
+        return crate::connect::gmail::run(state, app, tool, ctx.conv, args).await;
     }
     let mut said = web::call(&state.mcp, app, tool, args).await;
     // Once is what Google does. More would be a loop.
@@ -5518,7 +5528,7 @@ async fn call_web_app(
         };
         let here = watched(&state.db.lock().unwrap(), ctx.conv)?;
         let yes = here && !cancel.load(Ordering::SeqCst) && {
-            let ask = question.ask(app.id, app.name);
+            let ask = question.ask(app.id, app.name, &web::lowered(&web::plain_name(tool)));
             ask_connected(state, ctx, call, ask, on_event, cancel, clock).await?
         };
         said = web::answer(&state.mcp, app, tool, args, &question, yes).await;
@@ -9398,7 +9408,7 @@ for line in sys.stdin:
             .map(|m| m.content.as_str())
             .collect();
         assert!(told[0].contains("call archive_emails once"), "{}", told[0]);
-        assert!(told[1].contains("Archived 3 emails"), "{}", told[1]);
+        assert!(told[1].contains("3 emails archived"), "{}", told[1]);
     }
 
     async fn with_notion(url: &str) -> (AppState, String) {
@@ -9926,7 +9936,7 @@ for line in sys.stdin:
             .id;
         let sink = |_: ChatEvent| Ok(());
         let failed = crate::auto::run(&state, ask(&conv, "m"), Some(true), &sink).await;
-        assert!(failed.unwrap_err().to_string().contains("Model hub"));
+        assert!(failed.unwrap_err().to_string().contains("Models"));
         let conn = state.db.lock().unwrap();
         assert!(db::list_messages(&conn, &conv).unwrap().is_empty());
     }

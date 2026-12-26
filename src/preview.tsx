@@ -5348,7 +5348,7 @@ function PreviewScreens() {
           onClose={() => setScreen("home")}
           commands={[
             { id: "new", section: "Actions", title: "New chat", hint: "⌘N", run: () => setScreen("home") },
-            { id: "hub", section: "Go", title: "Model hub", hint: "⌘1", run: () => setScreen("explore") },
+            { id: "hub", section: "Go", title: "Models", hint: "⌘1", run: () => setScreen("explore") },
             { id: "recipes", section: "Go", title: "Recipes", run: () => setScreen("recipes") },
             { id: "runs", section: "Go", title: "Runs", hint: "⌘4", run: () => setScreen("runs") },
             { id: "settings", section: "Go", title: "Settings", hint: "⌘,", run: () => setScreen("settings") },
@@ -5404,7 +5404,12 @@ function PreviewScreens() {
         )}
         {screen === "usage" && <UsageSheet open io={USAGE_IO} onClose={() => {}} />}
         {(screen === "settings" || screen === "update-settings" || screen === "cli-settings") && (
-          <SettingsDialog open onClose={() => {}} workspace={null} />
+          <SettingsDialog
+            open
+            onClose={() => {}}
+            workspace={null}
+            initialTab={new URLSearchParams(window.location.search).get("tab") === "mcp" ? "mcp" : undefined}
+          />
         )}
         {(screen === "import" || screen === "import-preview" || screen === "import-progress" || screen === "import-done" || screen === "import-error") && (
           <ImportSheet

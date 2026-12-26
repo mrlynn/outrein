@@ -1,6 +1,6 @@
 # Connect apps
 
-**Connect apps** under **Library** in the sidebar (or ⌘K, *Connect Apps*) lets Pip work with apps you already use: Calendar and Reminders on this Mac, and Notion, Linear, Todoist, GitHub, Gmail and Google Drive on the web.
+**Connect apps** under **Library** in the sidebar (or ⌘K, *Connect Apps*) lets Pip work with apps you already use: Calendar and Reminders on this Mac, and Notion, Linear, Todoist, GitHub, Gmail and Google Drive on the web. MCP servers and web search live in Settings › Servers & Search.
 
 ## Calendar and Reminders
 
@@ -49,18 +49,18 @@ Then ask in any chat: "What unread email in Gmail needs an answer?", "Draft a re
 
 | | Pip can read | Pip can change, when you say yes |
 | --- | --- | --- |
-| Gmail | Threads, emails, labels | Write a draft, send, reply, forward, add or remove labels, archive one or thousands at once, move to the trash |
+| Gmail | Threads, emails, labels | Write a draft, send, reply, forward, add or remove labels, archive or trash one or thousands at once |
 | Google Drive | Docs, sheets, slides, PDFs and other files with text, and their comments | Make a new Google Doc |
 
 Pip can't delete email for good, attach files, share a file, or change a file it didn't make: Outrein doesn't ask Google for those permissions, or doesn't offer the tool.
 
 The card for a change looks up what it is about, so a reply says which email it answers and which address it goes to. Google may then ask once more by itself, and that question comes as a second card. Google also offers to remember a yes there. Outrein doesn't use that.
 
-**Archiving asks once for all of them.** Google's server for assistants changes one email per call and asks about each, which is no way to clear an inbox. So `archive_emails` is Outrein's own tool and uses Gmail's regular API, with the permission you already gave. One card says how many emails leave and which search or picks they come from, and names the first 200. Exactly those are moved, not ones that arrive later. Starred email stays. They go to All Mail, under a label if you like, and **Undo** under the answer brings them back. The Gmail API has to be switched on in the Google Cloud project Outrein is registered in; if it isn't, the answer says so with a link. Sending, replying and the trash still go through Google's server and ask each time.
+**Archiving and trashing ask once for all of them.** Google's server for assistants changes one email per call and asks about each, which is no way to clear an inbox. So `archive_emails` and `trash_emails` are Outrein's own tools and use Gmail's regular API, with the permission you already gave. One card says how many emails leave and which search or picks they come from, and names the first 200. Exactly those are moved, not ones that arrive later. Starred email stays. Archived ones go to All Mail, under a label if you like. Trashed ones are deleted for good by Gmail after 30 days. **Undo** under the answer brings either back. The Gmail API has to be switched on in the Google Cloud project Outrein is registered in; if it isn't, the answer says so with a link. Sending and replying, and trashing an email outside the inbox, still go through Google's server and ask each time.
 
 ![One card for 1,284 emails](connect-apps/archive-many-light.webp)
 
-Google describes its 48 tools at length, about 28,000 tokens, more than many local models can hold. Outrein offers 15 of them, and one of its own, in short words, about 1,800 tokens. Long emails are cut, and a thread starts with its newest email.
+Google describes its 48 tools at length, about 28,000 tokens, more than many local models can hold. Outrein offers 15 of them, and two of its own, in short words, about 1,800 tokens. A list of threads is one line each, so 50 take under 10,000 characters where Google's answer has about 30,000. Long emails are cut, and a thread starts with its newest email.
 
 Google wants a client secret from every app, and wants it kept out of public code. A copy you build yourself has no Gmail and Google Drive cards until you put one in `src-tauri/google.key` (git ignores it) or in `OUTREIN_GOOGLE_SECRET`. The release workflow reads the repository secret of that name. The secret ends up inside the app, so it guards nothing: your sign-in is protected by PKCE and the key in your Keychain.
 

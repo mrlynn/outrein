@@ -31,6 +31,11 @@ interface Props {
   stillMap?: boolean;
   /** Which tab opens first. */
   initialTab?: JournalTab;
+  /** Controlled journal section, when the parent draws the switcher. */
+  tab?: JournalTab;
+  onTabChange?: (tab: JournalTab) => void;
+  /** Hide the built-in switcher, for Memory › Dreams where it sits on the tab row. */
+  hideSwitcher?: boolean;
   /** Logbook entries without asking the app, for previews and tests. */
   logbookFixture?: RatchetLogEntry[];
   /** Opens a project page, from the logbook. */
@@ -208,8 +213,42 @@ function Stat({ value, label }: { value: number | string | undefined; label: str
  * The Dream Journal: nights of sleep, and (once self-improvement has run)
  * a second tab with its logbook.
  */
-export function DreamJournal({ initialTab = "nights", logbookFixture, logFixtures, onOpenProject, onOpenRatchet, ...props }: Props) {
-  const [tab, setTab] = useState<JournalTab>(initialTab);
+export function JournalSwitcher({ value, onChange }: { value: JournalTab; onChange: (tab: JournalTab) => void }) {
+  return (
+    <ToggleButtonGroup
+      exclusive
+      size="small"
+      value={value}
+      onChange={(_, next: JournalTab | null) => next && onChange(next)}
+      aria-label="Journal"
+      sx={{
+        "& .MuiToggleButton-root": {
+          px: 1.25,
+          py: 0.15,
+          fontSize: 12.5,
+          fontWeight: 500,
+          textTransform: "none",
+          color: "var(--oh-label-2)",
+          borderColor: "var(--oh-separator)",
+        },
+        "& .Mui-selected": { color: "var(--oh-label)", fontWeight: 600 },
+      }}
+    >
+      <ToggleButton value="nights">Nights</ToggleButton>
+      <ToggleButton value="knowledge">Knowledge</ToggleButton>
+      <ToggleButton value="ideas">Ideas</ToggleButton>
+      <ToggleButton value="logbook">Ratchet</ToggleButton>
+    </ToggleButtonGroup>
+  );
+}
+
+export function DreamJournal({ initialTab = "nights", tab: tabProp, onTabChange, hideSwitcher, logbookFixture, logFixtures, onOpenProject, onOpenRatchet, ...props }: Props) {
+  const [innerTab, setInnerTab] = useState<JournalTab>(initialTab);
+  const tab = tabProp ?? innerTab;
+  const setTab = (next: JournalTab) => {
+    setInnerTab(next);
+    onTabChange?.(next);
+  };
   const [knowledgeNight, setKnowledgeNight] = useState<string | null>(null);
   const [log, setLog] = useState<RatchetLogEntry[] | null>(logbookFixture ?? null);
   const loadLog = useCallback(() => {
@@ -221,24 +260,23 @@ export function DreamJournal({ initialTab = "nights", logbookFixture, logFixture
   }, [logbookFixture]);
   useEffect(loadLog, [loadLog]);
   useRatchetChanged(loadLog);
-  const tabs = true;
   return (
     <Box sx={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
-      {tabs && (
-        <Box sx={{ display: "flex", justifyContent: "center", py: 1, borderBottom: "0.5px solid var(--oh-separator)", flexShrink: 0 }}>
-          <ToggleButtonGroup
-            exclusive
-            size="small"
-            value={tab}
-            onChange={(_, v: JournalTab | null) => v && setTab(v)}
-            aria-label="Journal"
-            sx={{ "& .MuiToggleButton-root": { px: 2, py: 0.25, fontSize: 13, textTransform: "none" } }}
-          >
-            <ToggleButton value="nights">Nights</ToggleButton>
-            <ToggleButton value="knowledge">Knowledge</ToggleButton>
-            <ToggleButton value="ideas">Ideas</ToggleButton>
-            <ToggleButton value="logbook">Ratchet</ToggleButton>
-          </ToggleButtonGroup>
+      {!hideSwitcher && (
+        <Box
+          sx={{
+            display: "flex",
+            justifyContent: "flex-start",
+            px: { xs: 3, sm: 5 },
+            pt: 1.5,
+            pb: 0.5,
+            flexShrink: 0,
+            maxWidth: 1680,
+            width: "100%",
+            mx: "auto",
+          }}
+        >
+          <JournalSwitcher value={tab} onChange={setTab} />
         </Box>
       )}
       {tab === "ideas" ? (

@@ -937,6 +937,8 @@ export interface ConnectAsk {
 export interface MailMove {
   id: string;
   emails: number;
+  /** To the trash, not the archive. */
+  trash: boolean;
   /** It was undone. */
   back: boolean;
 }

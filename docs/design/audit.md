@@ -8,11 +8,11 @@ The recipe branch `cursor/poetry-recipe-loop-0410` is already merged into `main`
 
 **Two page shells.** Document screens used either `Page` in `learn.tsx` or `ScreenFrame` in `frame.tsx`. Titles, gutters, and max widths drifted. Both now read the shared type and layout tokens.
 
-**Sidebar.** New chat, Model hub, Recipes, Search, Lab, and Dream Journal sat in one cramped stack. Shortcut hints (`⌘N`, `⌘1`) stayed visible and competed with labels. Groups are now Start, Library, Lab, and Night. Hints appear on hover or keyboard focus.
+**Sidebar.** New chat, Models, Recipes, Search, Lab, and Dream Journal sat in one cramped stack. Shortcut hints (`⌘N`, `⌘1`) stayed visible and competed with labels. Groups are now Start, Library, Lab, and Night. Hints appear on hover or keyboard focus.
 
 **Home and Chat.** Home was already the strongest screen. Chat keeps a readable column and the same composer. The grouped sidebar makes Chat feel like the place everything starts from. The model picker is the composer control (`Model: … Choose model`). Preview stubs that click, so the open menu is not in the screenshot set; Settings › Models covers servers and budgets.
 
-**Model hub.** The Discover list and the model page used a custom split. Family nodes clipped long names (`Qwen2.5-7B-Instru…`). Discover names now wrap to two lines. Family nodes are wider and taller, and names wrap. The hub list uses the shared `SplitPane` at 400px.
+**Models.** The Discover list and the model page used a custom split. Family nodes clipped long names (`Qwen2.5-7B-Instru…`). Discover names now wrap to two lines. Family nodes are wider and taller, and names wrap. The hub list uses the shared `SplitPane` at 400px.
 
 **Compare, Test, Lab, Bake-off, Recall, leaderboard, Cost, Cards, Packs.** These share the Test tab bar and `ScreenFrame`. Empty Cards, Test, and leaderboard states were a single grey sentence. They now use `EmptyState`. Leaderboard “Last run” dates wrapped onto two lines; they stay on one line. Cost still appears as a chip on a run, with the same estimate wording.
 
