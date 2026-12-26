@@ -1,0 +1,26 @@
+## Mention a file, folder, or symbol
+
+Type `@` in the composer and keep typing to search your project. Pick a result and Outrein attaches it to your message, so the agent reads exactly that file, folder, or symbol instead of guessing which one you mean.
+
+```text
+Fix the retry loop in @src/net/client.ts
+```
+
+Mentions work in the desktop app, the web companion, and the terminal client.
+
+## What you can mention
+
+- **Files and folders** in the current project. A folder mention attaches its listing, not the contents of every file inside it.
+- **Symbols** such as a function, class, or type, when the project has been indexed.
+- **Skills**, by name, to load that skill for the turn.
+- **Another chat**, to bring its summary into this one.
+
+## What happens when you send
+
+The mention is resolved at send time and the current contents are attached, so if the file changed while you were typing, the agent sees the new version. Large files are trimmed to the relevant part and the trim is shown in the transcript.
+
+If a mention no longer resolves, for example because the file was renamed, it is sent as plain text and flagged in the transcript rather than failing the message.
+
+## Privacy
+
+A mention only attaches what you picked. Nothing is uploaded beyond the provider you already use for the chat, and folders are never attached recursively.
