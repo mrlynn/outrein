@@ -12,6 +12,11 @@
   animation-name: engraved-listen, pip-lean;
   animation-duration: 2.4s;
 }
+.pip-brand:hover > .engraved-idle.pip-rigged {
+  animation-name: pip-rig-hold;
+  animation-duration: 4.4s;
+  background-position: 0 0;
+}
 #root:has(.pip:not([data-still], .pip-brand > .pip)) .pip-brand > .pip,
 #root[data-pip-still] .pip,
 body .pip[data-still] { animation: none !important; }

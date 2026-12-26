@@ -530,6 +530,7 @@ export function MessageBubble({
       {!empty && !(lab && tokensOn) && (
         <Box
           className="selectable"
+          data-pip-gaze={streaming ? "stream" : undefined}
           sx={{
             fontSize: 17,
             lineHeight: 1.62,

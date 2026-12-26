@@ -30,8 +30,16 @@
   stroke: #000;
   stroke-width: 1.4;
 }
-.pip.pip-rigged.engraved-idle {
+.pip.pip-rigged.engraved-idle,
+.pip.pip-rigged[data-pip-hold],
+.pip.pip-rigged.engraved-listening,
+.pip.pip-rigged.engraved-thinking,
+.pip.pip-rigged.engraved-working,
+.pip.pip-rigged.engraved-curious,
+.pip.pip-rigged.engraved-waking {
   animation-name: pip-rig-hold;
+  animation-duration: 4.4s;
+  background-position: 0 0;
 }
 @keyframes pip-rig-hold {
   from, to { background-position: 0 0; }

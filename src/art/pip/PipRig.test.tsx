@@ -134,6 +134,40 @@ describe("Pip rig rendering", () => {
     expect(pipRigBirdCount()).toBe(0);
     expect(pipRigListening()).toBe(false);
   });
+
+  it("holds living moods on frame 0 and hands done and error to the sprite", () => {
+    vi.useFakeTimers();
+    const done = render(<Pip size={64} preview="illustrated" state="done" id="cheer" />);
+    expect(done.container.querySelector("[data-pip-mood='done']")).toBeTruthy();
+    expect(done.container.querySelector(".engraved-idle")).toBeTruthy();
+    expect(done.container.querySelector(".engraved-done")).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(done.container.querySelector(".engraved-done")).toBeTruthy();
+    done.unmount();
+
+    const error = render(<Pip size={64} preview="illustrated" state="error" id="startle" />);
+    expect(error.container.querySelector("[data-pip-mood='error']")).toBeTruthy();
+    expect(error.container.querySelector(".engraved-idle")).toBeTruthy();
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(error.container.querySelector(".engraved-error")).toBeTruthy();
+    error.unmount();
+
+    const gated = render(<Pip size={32} preview="illustrated" state="done" />);
+    expect(gated.container.querySelector(".engraved-done")).toBeTruthy();
+    expect(gated.container.querySelector("[data-pip-rig]")).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it("keeps listening on the idle drawing while the rig is live", () => {
+    const { container } = render(<Pip size={64} preview="illustrated" state="listening" />);
+    expect(container.querySelector("[data-pip-hold]")).toBeTruthy();
+    expect(container.querySelector("[data-pip-mood='listening']")).toBeTruthy();
+    expect(container.querySelector("[data-pip-rig]")).toBeTruthy();
+  });
 });
 
 describe("low power", () => {
