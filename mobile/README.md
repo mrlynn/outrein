@@ -1,0 +1,45 @@
+# Outrein on your phone
+
+A trial of the phone app: every screen, with a demo in place of the Mac. The plan is in [docs/plan-mobile-app.md](../docs/plan-mobile-app.md).
+
+## Look at it in a browser
+
+```sh
+npm install
+npm run mobile:dev     # http://localhost:1430, best in a phone-sized window
+```
+
+Add these to the address to jump to a state:
+
+| Address | Shows |
+| --- | --- |
+| `?pair=0` | Perch, as if already paired |
+| `?pair=0&ask=1` | A question from Pip |
+| `?pair=0&chat=flaky` | A chat |
+| `?pair=0&mac=asleep` | The Mac asleep |
+| `?pair=0&quiet=1` | Nothing going on |
+| `&scheme=dark`, `&hour=21` | Dark, and the light at 9 pm |
+
+## Run it on an iPhone or in the simulator
+
+You need Xcode, and Rust's iPhone targets: `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
+
+```sh
+npm run mobile -- ios init    # once: makes the Xcode project
+npm run mobile -- ios dev     # asks which simulator or phone
+```
+
+After Xcode updates itself, simulators hang until you run `sudo xcodebuild -runFirstLaunch`.
+
+## Where things are
+
+| Path | What |
+| --- | --- |
+| `src/art/` | Feathers, the land seen through a tall window, Pip flying |
+| `src/screens/` | Pair, Perch, a chat, and a question |
+| `src/link/link.ts` | All the phone may ask of the Mac |
+| `src/link/demo.ts` | The stand-in for the Mac |
+| `src/useKeyboard.ts` | Keeps the page in place when the iPhone keyboard opens |
+| `src-tauri/` | The shell. It is a package of its own, because the Mac app's can't be built for a phone |
+
+Pip, the land, the theme and the colors come straight from the Mac app in `../src`, so a change there shows up here too. `npm run check -- mobile` checks types and the build. CI doesn't build the shell yet.

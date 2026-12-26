@@ -1,0 +1,31 @@
+[package]
+name = "outrein-mobile"
+version = "0.1.0"
+description = "Outrein on your phone: a window onto the agent on your own Mac"
+authors = ["Michael Lynn"]
+license = "MIT"
+edition = "2024"
+
+# Its own package, not a feature of src-tauri: the Mac app starts other programs,
+# which phones don't allow, so it can't be built for one.
+[workspace]
+
+[lib]
+name = "outrein_mobile_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+tauri-plugin-haptics = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

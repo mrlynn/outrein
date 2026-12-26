@@ -55,6 +55,8 @@ jobs:
       - run: npm ci
       - name: Frontend type-check and build
         run: npm run check -- build
+      - name: Phone app type-check and build
+        run: npm run check -- mobile
       - name: Frontend tests
         run: npm run check -- tests
       - name: Bench checks (each fails on its fixture, passes on its solution)
