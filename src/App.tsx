@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { Box, Button, IconButton, ListSubheader, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
@@ -67,6 +67,8 @@ import { GoalDialog } from "./components/GoalDialog";
 import { GoalPanel, goalTitle } from "./components/GoalPanel";
 import { Composer, ComposerChip, ComposerModelButton, ComposerSummary, VisionWarning, type SlashCommand } from "./components/Composer";
 import { NIGHT_FRESH_MS, greetingPip, lastSeen, pickGreeting } from "./ui/greeting";
+import { livePip } from "./ui/work";
+import { publishPipSignals, usePipMood } from "./art/pip/usePipMood";
 import { dreamLine } from "./sleep/dreamLine";
 import { FooterColumn, ScreenFrame, SectionHost, useChromeState } from "./components/frame";
 import { modelSettingsChanged, useModelSettingsChanged } from "./ui/modelSettings";
@@ -526,6 +528,8 @@ export default function App() {
   const run = useAgentRun(view === "chat" ? selectedId : null);
   const busy = run.busy;
   const updater = useUpdater(busy);
+  const [pipDone, setPipDone] = useState(false);
+  const pipWasBusy = useRef(false);
 
   // After a reply, the model may name the chat. The core decides whether it
   // still needs a title, so this costs nothing once the chat has one.
@@ -542,6 +546,19 @@ export default function App() {
       })
       .catch(() => {});
   }, [busy, selectedId]);
+
+  useEffect(() => {
+    const ended = pipWasBusy.current && !busy && !run.error;
+    pipWasBusy.current = busy;
+    if (busy) {
+      setPipDone(false);
+      return;
+    }
+    if (!ended) return;
+    setPipDone(true);
+    const id = window.setTimeout(() => setPipDone(false), 2400);
+    return () => window.clearTimeout(id);
+  }, [busy, run.error]);
 
   useEffect(() => {
     if (!jumpTo) return;
@@ -3014,6 +3031,24 @@ export default function App() {
     // A new chat screen picks again; the hour is read when it does.
   }, [homeFacts, draftProject, projects, empty]);
 
+  useLayoutEffect(() => {
+    const lastUser = run.messages.reduce((at, message, index) => (message.role === "user" ? index : at), -1);
+    const turn = lastUser >= 0 ? run.messages.slice(lastUser + 1) : [];
+    const streaming = !!(run.streamingText || run.streamingThink);
+    publishPipSignals({
+      typing: !!draft.trim(),
+      busy,
+      streaming,
+      tool: busy && !streaming && livePip(turn) !== "thinking",
+      error: !!run.error,
+      done: pipDone,
+      download: !!(download && !model),
+      sleep: sleep.status.state,
+      greeting: greetingPip(greeting.why),
+    });
+  }, [draft, busy, run.messages, run.streamingText, run.streamingThink, run.error, pipDone, download, model, sleep.status.state, greeting.why]);
+  const homePip = usePipMood();
+
   // What the home screen offers besides the composer.
   const dreamTeaser: DreamTeaser | null = latestNight
     ? { line: dreamLine(latestNight), onOpen: () => openJournal(latestNight.id) }
@@ -3821,7 +3856,7 @@ export default function App() {
               <HomeView desk={{
                 projects, chats: conversations, threads: homeFacts.threads, night: homeFacts.night,
                 project: openProject, chat: selectChat, journal: openJournal,
-              }} greeting={profile ? (profile.greeting ?? `What can ${profile.name} help with?`) : greeting.text} plate={greeting.plate} pip={download && !model ? "working" : draft.trim() ? "listening" : greetingPip(greeting.why)} composer={composerEl}
+              }} greeting={profile ? (profile.greeting ?? `What can ${profile.name} help with?`) : greeting.text} plate={greeting.plate} pip={homePip} composer={composerEl}
               standing={profile ? <AssistantBird who={profile} size={80} /> : undefined}
               flock={
                 <AssistantPerch

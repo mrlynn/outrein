@@ -1,17 +1,20 @@
 import { useEffect, useId, useRef } from "react";
 import { PIP_FRAME, PIP_FRAME0_EYE_LIST } from "./pipEyes";
-import { subscribePipRig } from "./pipRigHub";
+import { setPipRigMood, subscribePipRig } from "./pipRigHub";
+import type { PipMood } from "./pipMoods";
 import "./pipRig.css";
 
 export function PipRig({
   host,
   seedId,
   size,
+  mood = "idle",
   calibrate = false,
 }: {
   host: HTMLElement | null;
   seedId: string;
   size: number;
+  mood?: PipMood;
   calibrate?: boolean;
 }) {
   const svg = useRef<SVGSVGElement>(null);
@@ -19,8 +22,12 @@ export function PipRig({
 
   useEffect(() => {
     if (!host || !svg.current) return;
-    return subscribePipRig({ id: rid, seedId: `${seedId}:${rid}`, el: host, svg: svg.current, size });
+    return subscribePipRig({ id: rid, seedId: `${seedId}:${rid}`, el: host, svg: svg.current, size, mood });
   }, [host, rid, seedId, size]);
+
+  useEffect(() => {
+    setPipRigMood(rid, mood);
+  }, [rid, mood]);
 
   return (
     <svg

@@ -37,9 +37,9 @@ export function pipRng(seed: number): () => number {
 }
 
 /** Next idle blink: irregular wait, with an occasional double blink. */
-export function nextBlink(id: string, step: number): BlinkPlan {
+export function nextBlink(id: string, step: number, waitScale = 1): BlinkPlan {
   const rng = pipRng(pipSeed(id) + step * 0x9e3779b9);
-  const wait = 2100 + rng() * 4600;
+  const wait = (2100 + rng() * 4600) * waitScale;
   const double = rng() < 0.18;
   return { wait, double };
 }

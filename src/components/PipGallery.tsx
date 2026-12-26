@@ -3,7 +3,7 @@ import { useContext, useState } from "react";
 import { Box, Button, MenuItem, TextField, Typography, useMediaQuery } from "@mui/material";
 import { Pip, PipPreferences, type PipState, type PipStyle } from "../art/pip/Pip";
 
-const states: PipState[] = ["idle", "listening", "thinking", "working", "done", "error", "dreaming", "waking"];
+const states: PipState[] = ["idle", "listening", "thinking", "working", "curious", "done", "error", "dreaming", "waking"];
 const gestures = ["preen", "hop", "stretch", "sleep"];
 
 export function PipGallery() {
