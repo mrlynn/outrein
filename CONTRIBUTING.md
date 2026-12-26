@@ -106,4 +106,8 @@ Say what changed. Do not add `Co-authored-by` trailers. Do not commit personal c
 
 Use the pull request template. Include tests, light and dark screenshots for UI, and a README or docs update when the change is user-facing. Keep personal content out of screenshots and fixtures.
 
+A pull request from a fork gets an **Outside PR safety** status. If it changes anything that can run, the status waits until a maintainer has read that commit. That is normal and needs nothing from you. A new push starts it over. See [docs/outside-pull-requests.md](docs/outside-pull-requests.md).
+
+Check what you write against the code, above all if an AI tool helped. A page that describes a command Outrein doesn't have is worse than no page.
+
 Starter tasks, with file paths and acceptance criteria, are in [docs/community/good-first-issues.md](docs/community/good-first-issues.md).
