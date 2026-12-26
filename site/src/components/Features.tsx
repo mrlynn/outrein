@@ -138,8 +138,8 @@ const ROWS: Row[] = [
   {
     eyebrow: "Running now",
     title: "See everything that's working, in one place.",
-    body: "The line at the bottom of the sidebar says what Outrein is doing. Click it, or press Shift-Command-A, for chats, goals, Sleep, job kits, downloads and calls. Stop one there, or click it to go to it.",
-    points: ["Commands started in Terminal are listed too", "The list shows which models are in memory", "The menu bar's Working section lists the same jobs"],
+    body: "The line at the bottom of the sidebar says what Outrein is doing. Click it, or press Shift-Command-A, for chats, goals, Sleep, job kits, downloads and calls. Stop one there, or click it to go to it. See all in Activity opens the full home for running work.",
+    points: ["Commands started in Terminal are listed too", "The list shows which models are in memory", "See all in Activity opens Activity"],
     shot: "running",
     clip: "running",
     alt: "Running now: a chat waiting for a test, Ratchet on a project, a job kit, a download, and a model in memory.",
@@ -148,8 +148,8 @@ const ROWS: Row[] = [
   },
   {
     eyebrow: "Activity",
-    title: "Long work you can walk away from.",
-    body: "Activity under Library in the sidebar lists what is running, what needs you, and what finished, grouped by day. Stop a run, answer an approval, open the result, or retry a failed chat or download.",
+    title: "The home for running work.",
+    body: "Activity under Library in the sidebar lists what is running, what needs you, and what finished, grouped by day. Running now links here. Stop a run, answer an approval, open the result, or retry a failed chat or download.",
     points: ["History survives a restart", "A run cut off by a quit says Stopped when Outrein quit", "Quitting asks first if work is still going"],
     shot: "activity",
     alt: "Activity: a recipe writing actions, a download, Sleep, two items that need you, and finished work from yesterday.",

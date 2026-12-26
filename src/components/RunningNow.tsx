@@ -127,15 +127,17 @@ interface Props {
   /** Goes to the page the work is on. */
   onOpen: (job: Job) => void;
   onOpenModels: () => void;
+  /** Opens Activity, the home for running work. */
+  onOpenActivity: () => void;
   status: BackendStatus;
 }
 
 /**
  * Everything Outrein is doing, wherever it was started: chats, tests,
  * downloads, Ratchet, and commands in a terminal. It opens from the status
- * line at the foot of the sidebar.
+ * line at the foot of the sidebar. Activity is the full home for this work.
  */
-export function RunningNow({ open, onClose, onOpen, onOpenModels, status }: Props) {
+export function RunningNow({ open, onClose, onOpen, onOpenModels, onOpenActivity, status }: Props) {
   const { jobs, loaded } = useActivity();
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -176,9 +178,26 @@ export function RunningNow({ open, onClose, onOpen, onOpenModels, status }: Prop
         },
       }}
     >
-      <Typography component="h2" sx={{ px: 2, pt: 1.75, pb: 0.75, fontSize: 15, fontWeight: 600, flexShrink: 0 }}>
-        Running now
-      </Typography>
+      <Box sx={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 1, px: 2, pt: 1.75, pb: 0.75, flexShrink: 0 }}>
+        <Typography component="h2" sx={{ fontSize: 15, fontWeight: 600 }}>
+          Running now
+        </Typography>
+        <Button
+          variant="text"
+          onClick={away(onOpenActivity)}
+          sx={{
+            flexShrink: 0,
+            px: 0.75,
+            py: 0.25,
+            minHeight: 0,
+            fontSize: 13,
+            fontWeight: 400,
+            color: "var(--oh-accent)",
+          }}
+        >
+          See all in Activity
+        </Button>
+      </Box>
       {jobs.length ? (
         <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, pb: 1, flex: 1, minHeight: 0, overflowY: "auto" }}>
           {jobs.map((j) => (

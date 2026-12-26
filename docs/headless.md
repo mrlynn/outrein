@@ -68,7 +68,7 @@ Useful `run` options: `--model` (a `backend::model` key from `list models`), `--
 
 ## Running commands in the app
 
-While a command works, the app lists it under Running now (⇧⌘A), marked "from Terminal", with its step, progress and model. Most can be stopped there. Both must use the same data folder. Each command keeps a small file in `<data folder>/activity/` while it runs; if it is killed, the app notices and removes the file.
+While a command works, the app lists it under Running now (⇧⌘A) and on Activity, marked "from Terminal", with its step, progress and model. Most can be stopped there. **See all in Activity** on Running now opens the full list. Both must use the same data folder. Each command keeps a small file in `<data folder>/activity/` while it runs; if it is killed, the app notices and removes the file.
 
 ## Terminal art
 

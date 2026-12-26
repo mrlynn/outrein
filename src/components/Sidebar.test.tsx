@@ -153,6 +153,36 @@ describe("Sidebar", () => {
     expect(screen.queryByRole("button", { name: "Model Lab" })).toBeNull();
   });
 
+  it("keeps Runs in Model Lab only", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <StaticFeatures lab={false}>
+        <Sidebar
+          conversations={[]}
+          selectedId={null}
+          search=""
+          onSearch={() => {}}
+          onSelect={() => {}}
+          onDelete={() => {}}
+          onRename={() => {}}
+          onOpenSettings={() => {}}
+          status={status}
+          section="chat"
+          onSection={() => {}}
+        />
+      </StaticFeatures>,
+    );
+    await user.click(screen.getByRole("button", { name: "Library" }));
+    expect(screen.getByRole("button", { name: "Activity" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Runs" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Model Lab" })).toBeNull();
+    unmount();
+    renderSidebar("chat");
+    await user.click(screen.getByRole("button", { name: "Library" }));
+    const lab = screen.getByRole("group", { name: "Model Lab" });
+    expect(lab.contains(screen.getByRole("button", { name: "Runs" }))).toBe(true);
+  });
+
   it("shows Lab rows inside Library when Lab is on", async () => {
     const user = userEvent.setup();
     renderSidebar("chat");

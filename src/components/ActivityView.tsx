@@ -288,7 +288,7 @@ export function ActivityView({
   return (
     <Page
       title="Activity"
-      subtitle="Long work keeps going when you switch chats or screens. Closing the window leaves Outrein in the menu bar."
+      subtitle="The home for running work: what is going, what needs you, and what finished. Long work keeps going when you switch chats or screens."
       actions={
         feed.done.length > 0 || undo ? (
           undo ? (

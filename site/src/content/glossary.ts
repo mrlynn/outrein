@@ -306,7 +306,7 @@ export const GLOSSARY: Term[] = [
     term: "Activity",
     kind: "outrein",
     definition:
-      "The walk-away screen for long work: what is running, what needs you, and what finished, grouped by day. See [Activity](/docs/activity).",
+      "The home for running work: what is running, what needs you, and what finished, grouped by day. Running now links here with See all in Activity. See [Activity](/docs/activity).",
   },
   {
     id: "auto-model",
@@ -430,7 +430,7 @@ export const GLOSSARY: Term[] = [
     term: "Running now",
     kind: "outrein",
     definition:
-      "The list of everything Outrein is working on: chats, goals, Ratchet, Sleep, job kits, probes, downloads and calls. Click the line at the bottom of the sidebar, or press ⇧⌘A. See [Running now](/docs/menu-bar#running-now).",
+      "A compact live list of everything Outrein is working on: chats, goals, Ratchet, Sleep, job kits, probes, downloads and calls. Click the line at the bottom of the sidebar, or press ⇧⌘A. See all in Activity opens [Activity](/docs/activity), the home for running work. See [Running now](/docs/menu-bar#running-now).",
   },
   {
     id: "self-check",
@@ -473,7 +473,7 @@ export const GLOSSARY: Term[] = [
     term: "Runs",
     kind: "outrein",
     definition:
-      "A debugger for every chat, comparison, probe, bake-off, fork or Lab trial. Each model step keeps the exact request. Step through on a timeline, read the [context meter](#context-meter) and [fork](#fork) from any step.",
+      "Eval and experiment history in Model Lab: a debugger for every chat, comparison, probe, bake-off, fork or Lab trial. Each model step keeps the exact request. Step through on a timeline, read the [context meter](#context-meter) and [fork](#fork) from any step. Live work lives in Activity.",
   },
   {
     id: "sandbox",

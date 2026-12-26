@@ -91,10 +91,12 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 
 **Chat.** The same harness as a workbench: tools, approvals, profiles, MCP servers, and side-by-side replies. No cloud model is required.
 
-**Activity.** Long work keeps going when you switch chats or screens. **Activity** under **Library** in the sidebar shows what is running, what needs you, and what finished, including after a restart. Search with ⌘F, filter by kind, and answer Allow, Deny, or Approve in the list. A failed run says why in plain words and offers Retry. Closing the window leaves the work in the menu bar. Quitting asks first if something is still going. See [docs/activity.md](docs/activity.md). Preview: `?preview=1#activity`.
+**Activity.** **Activity** under **Library** in the sidebar is the home for running work: what is running, what needs you, and what finished, including after a restart. Long work keeps going when you switch chats or screens. **Running now** (the line at the bottom of the sidebar, or ⇧⌘A) is a compact live list; **See all in Activity** opens this screen. Search with ⌘F, filter by kind, and answer Allow, Deny, or Approve in the list. A failed run says why in plain words and offers Retry. Closing the window leaves the work in the menu bar. Quitting asks first if something is still going. See [docs/activity.md](docs/activity.md). Preview: `?preview=1#activity`.
 
 ![Activity, light](docs/screenshots/activity/activity-light.png)
 ![Activity, dark](docs/screenshots/activity/activity-dark.png)
+![Running now, with See all in Activity, light](docs/screenshots/running-now-activity-light.png)
+![Running now, with See all in Activity, dark](docs/screenshots/running-now-activity-dark.png)
 ![A failed item, light](docs/screenshots/activity/activity-failed-light.png)
 ![A failed item, dark](docs/screenshots/activity/activity-failed-dark.png)
 ![Quit confirm, light](docs/screenshots/activity/activity-quit-light.png)
@@ -208,7 +210,7 @@ Tool calling works best with models that support it natively, such as Qwen 3, Ll
 
 ## Using it
 
-The window follows your Mac: light or dark appearance, your accent colour, and a translucent sidebar. By default the sidebar lists New chat, Search, Library, Dream Journal, then Projects, Pinned, Recents and Archived. Library is folded until you open it; inside it are Recipes, Models (the Model hub), Activity, Memory and Connect apps. The connection status and Settings sit at the bottom. Turn on **Settings › General › Show Lab and learning** to add a Model Lab group inside Library, with Compare, Test, Runs and Lessons. Every command is in the menu bar, and these are the ones worth learning:
+The window follows your Mac: light or dark appearance, your accent colour, and a translucent sidebar. By default the sidebar lists New chat, Search, Library, Dream Journal, then Projects, Pinned, Recents and Archived. Library is folded until you open it; inside it are Recipes, Models (the Model hub), Activity, Memory and Connect apps. Activity is the home for running work. The connection status and Settings sit at the bottom; the status line opens Running now, which links to Activity. Turn on **Settings › General › Show Lab and learning** to add a Model Lab group inside Library, with Compare, Test, Runs and Lessons. Runs is eval and experiment history, not live work. Every command is in the menu bar, and these are the ones worth learning:
 
 | Shortcut | Does |
 | --- | --- |

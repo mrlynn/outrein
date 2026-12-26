@@ -4579,7 +4579,7 @@ function PreviewScreens() {
           />
         )}
         {(screen === "home" || runningScreen) && <HomeScreen />}
-        <RunningNow open={runningScreen} onClose={() => setScreen("home")} onOpen={() => setScreen("chat")} onOpenModels={() => setScreen("settings")} status={PREVIEW_STATUS} />
+        <RunningNow open={runningScreen} onClose={() => setScreen("home")} onOpen={() => setScreen("chat")} onOpenModels={() => setScreen("settings")} onOpenActivity={() => setScreen("activity")} status={PREVIEW_STATUS} />
         {screen === "plates" && <PlatesScreen />}
         {(screen === "welcome" ||
           screen === "welcome-empty" ||
