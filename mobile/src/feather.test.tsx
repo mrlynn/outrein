@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { feather, FEATHER_H, FEATHER_W } from "./art/feather";
+import { feather, FEATHER_H, FEATHER_W } from "./art/plume";
 import { HoldFeather } from "./screens/HoldFeather";
 
 let clock = 0;

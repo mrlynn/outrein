@@ -1,5 +1,5 @@
 import { useId, useMemo, type CSSProperties } from "react";
-import { FEATHER_H, FEATHER_W, feather, type FeatherPlate } from "./feather";
+import { FEATHER_H, FEATHER_W, feather, type FeatherPlate } from "./plume";
 
 const cut = new Map<string, FeatherPlate>();
 function plate(seed: number, detail: "fine" | "small") {

@@ -55,7 +55,7 @@ Feathers are the phone's own idea, and each one does a job:
 - **What Pip did.** Each step in a chat is one more barb on a shaft.
 - **Sending.** The send button is a feather, and it drifts off with your message.
 
-Every feather is engraved in code, stroke by stroke, and barred like a wren's (`mobile/src/art/feather.ts`).
+Every feather is engraved in code, stroke by stroke, and barred like a wren's (`mobile/src/art/plume.ts`).
 
 ### What the first version leaves out
 
