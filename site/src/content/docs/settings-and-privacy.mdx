@@ -16,6 +16,15 @@ Outrein is local first. Your chats, memories, wikis and runs live in one folder 
 - **Check for updates automatically** and **Download updates automatically**: both on. Outrein looks at the published GitHub release, downloads in the background, and never restarts until you choose **Restart to Update**. The sheet shows the release notes as formatted text. **Check for Updates…** is in the Outrein menu.
 - **Quick Ask** and **Show in the menu bar**: see [The menu bar and Pip](/docs/menu-bar).
 
+#### Your data
+
+Under **Settings**, then **General**, then **Your data**, you can export everything to one `.outreinbackup` file, and import that file again to restore it. The file is plain JSON, so you can open it and read what is inside.
+
+A backup holds your chats, agents, projects, settings, and memory. API keys are left out, so after a restore you need to add your keys again before models that need them will work.
+
+The same export and import are on the [command line](/docs/cli) as `backup export` and `backup import`, which is handy for a scheduled copy.
+
+
 ### Memory
 
 Memory is personal context that follows you from chat to chat.
