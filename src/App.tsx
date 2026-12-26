@@ -4305,7 +4305,7 @@ export default function App() {
             .catch((e: unknown) => setError(`Couldn't change the project's folder: ${e}`));
         }}
       />
-      <RunningNow open={runningOpen} onClose={() => setRunningOpen(false)} onOpen={openJob} onOpenModels={() => openSettings("models")} status={status} />
+      <RunningNow open={runningOpen} onClose={() => setRunningOpen(false)} onOpen={openJob} onOpenModels={() => openSettings("models")} onOpenActivity={() => go("activity")} status={status} />
       <QuitConfirm
         jobs={quitJobs}
         onStay={() => setQuitJobs(null)}

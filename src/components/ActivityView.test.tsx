@@ -17,6 +17,7 @@ describe("Activity", () => {
   it("shows Running, Needs you and Done, including a failed item", () => {
     render(<ActivityView fixture={ACTIVITY_FEED} {...handlers()} />);
     expect(screen.getByRole("heading", { name: "Activity" })).toBeTruthy();
+    expect(screen.getByText(/The home for running work/)).toBeTruthy();
     expect(screen.getByRole("region", { name: "Needs you" })).toBeTruthy();
     expect(screen.getByRole("region", { name: "Running" })).toBeTruthy();
     expect(screen.getByRole("region", { name: "Done" })).toBeTruthy();

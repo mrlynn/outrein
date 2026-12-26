@@ -1,0 +1,1 @@
+- **Activity is the home for running work.** Running now stays a compact live list, with **See all in Activity**. Activity still shows what is running at the top, then what needs you and what finished. Runs stays in Model Lab as eval and experiment history.

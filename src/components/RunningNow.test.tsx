@@ -10,7 +10,7 @@ const status = { modelCount: 2, reachable: ["Ollama"], unreachable: ["LM Studio"
 
 function open(jobs: Job[], loaded = RUNNING_LOADED) {
   activity.set({ jobs, loaded });
-  const did = { onClose: vi.fn(), onOpen: vi.fn(), onOpenModels: vi.fn() };
+  const did = { onClose: vi.fn(), onOpen: vi.fn(), onOpenModels: vi.fn(), onOpenActivity: vi.fn() };
   render(<RunningNow open status={status} {...did} />);
   return did;
 }
@@ -66,6 +66,22 @@ describe("Running now", () => {
   it("says when nothing is running", () => {
     open([], []);
     expect(screen.getByText("Nothing is running.")).toBeTruthy();
+  });
+
+  it("links to Activity from See all in Activity", async () => {
+    const did = open(RUNNING_JOBS);
+    const link = screen.getByRole("button", { name: "See all in Activity" });
+    expect(link).toBeTruthy();
+    await userEvent.click(link);
+    expect(did.onClose).toHaveBeenCalled();
+    expect(did.onOpenActivity).toHaveBeenCalledTimes(1);
+  });
+
+  it("still offers See all in Activity when the list is empty", async () => {
+    const did = open([], []);
+    await userEvent.click(screen.getByRole("button", { name: "See all in Activity" }));
+    expect(did.onClose).toHaveBeenCalled();
+    expect(did.onOpenActivity).toHaveBeenCalledTimes(1);
   });
 
   it("sums it up for the status line", () => {
