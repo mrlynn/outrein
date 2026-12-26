@@ -63,7 +63,7 @@ When Outrein sleeps, with which models, and what it may change. See [Sleep setti
 
 ## What leaves your Mac
 
-Model calls go only to the servers you set up. With the built-in servers, that's your own Mac. Outrein has no analytics and no telemetry. It reaches the internet for these things, and only these:
+Model calls go only to the servers you set up. With the built-in servers, that's your own Mac. Outrein sends nothing about how you use it unless you turn on [usage sharing](/docs/usage-sharing), which is off to begin with. It reaches the internet for these things, and only these:
 
 | What | Where it goes | When |
 | --- | --- | --- |
@@ -76,6 +76,7 @@ Model calls go only to the servers you set up. With the built-in servers, that's
 | `fetch_url` and `web_search` | The page, or SearXNG or Brave | Only when the agent uses them. Both ask first by default. |
 | Remote MCP servers | The server's URL | When a tool on it is called. |
 | The built-in image engine | PyPI and Hugging Face | When you press Set up, to install it and download a model. |
+| [Usage sharing](/docs/usage-sharing) | outrein.com | Only if you turn it on. Once or twice on days you use Outrein. |
 | Links in chats | Your default browser | When you click one. |
 
 Before Sleep reads your chats, a scrubber removes API keys, tokens, private keys and passwords in URLs, so they never reach a prompt, even a local one.

@@ -138,6 +138,7 @@ mod subagent;
 mod synthesis;
 mod tables;
 mod tauri_events;
+mod telemetry;
 mod think;
 mod threads;
 mod tokens;
@@ -7636,6 +7637,7 @@ pub fn run() {
             app.manage(OpenedRecipeFiles(Mutex::new(Vec::new())));
             app.manage(updater::PendingUpdate::default());
             updater::start_background(app.handle().clone());
+            telemetry::start_background(app.handle().clone());
             computer::init(app.handle().clone());
             {
                 // A saved cycle refreshes the menu bar and any open page.
@@ -7974,6 +7976,9 @@ pub fn run() {
             get_auto_titles,
             low_power_mode,
             set_auto_titles,
+            telemetry::get_usage_sharing,
+            telemetry::set_usage_sharing,
+            telemetry::forget_usage,
             updater::get_update_settings,
             updater::set_update_settings,
             updater::updater_busy,

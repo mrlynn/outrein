@@ -9,7 +9,7 @@ export default defineConfig({
     // test file its own window and modules. The default does both per file,
     // which took three times as long.
     pool: "vmThreads",
-    include: ["src/**/*.test.ts", "src/**/*.test.tsx", "scripts/**/*.test.mjs"],
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx", "scripts/**/*.test.mjs", "site/src/**/*.test.ts"],
     setupFiles: ["src/test/setup.ts"],
   },
 });

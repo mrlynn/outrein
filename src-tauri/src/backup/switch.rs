@@ -347,6 +347,7 @@ pub fn restore(
         let conn = db::open(&dir.join(DB_FILE))?;
         move_paths(&conn, Path::new(&manifest.data_dir), data_dir)?;
         keys::fill(&conn, &live, &manifest.keys)?;
+        crate::telemetry::carry_over(&conn, &live)?;
         let scope = crate::secrets::scope_of(&dir);
         write_json(
             &dir.join(REPORT),

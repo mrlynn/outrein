@@ -1,8 +1,8 @@
 import { DataSection } from "../backup/DataSection";
 import type { DataFlow } from "../backup/types";
 import { PipGallery } from "./PipGallery";
-import { useEffect, useState, type ReactNode } from "react";
-import { Box, FormControlLabel, MenuItem, Switch, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import { useEffect, useState } from "react";
+import { Box, MenuItem, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import SystemIcon from "@mui/icons-material/BrightnessAutoOutlined";
 import LightIcon from "@mui/icons-material/LightModeOutlined";
 import DarkIcon from "@mui/icons-material/DarkModeOutlined";
@@ -12,44 +12,11 @@ import { notifyEnabled, setNotifyEnabled } from "../notify";
 import { noticeEnabled, setNoticeEnabled, setTickerEnabled, tickerEnabled } from "../discover/releases";
 import { platesLiving, setPlatesLiving } from "../art/plates";
 import { setAppearance, setUsesSystemAccent, useAppearance, usesSystemAccent, type Appearance } from "../theme";
+import { UsageSharingSetting } from "../usage/UsageSharing";
+import { Setting } from "./Setting";
 import { CommandLineSetting } from "./CommandLineSetting";
 import type { CliStatus } from "../cli/status";
 import { CloudTag, moreItem, pickOr, useChatModels, useMoreModels } from "./MoreModels";
-
-function Setting({
-  id,
-  checked,
-  onChange,
-  title,
-  children,
-}: {
-  id: string;
-  checked: boolean;
-  onChange: (on: boolean) => void;
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <FormControlLabel
-      sx={{ alignItems: "flex-start", m: 0, gap: 1.5 }}
-      control={
-        <Switch
-          checked={checked}
-          onChange={(event) => onChange(event.target.checked)}
-          slotProps={{ input: { "aria-describedby": id } }}
-        />
-      }
-      label={
-        <Box sx={{ pt: 0.75 }}>
-          <Typography sx={{ fontSize: 15, fontWeight: 600 }}>{title}</Typography>
-          <Typography id={id} variant="body2" color="text.secondary" sx={{ mt: 0.25, maxWidth: 520 }}>
-            {children}
-          </Typography>
-        </Box>
-      }
-    />
-  );
-}
 
 /** The global shortcut, its model, and the menu bar icon. */
 function QuickAskSettingsBlock() {
@@ -261,6 +228,7 @@ export function GeneralSection({
         </Box>
       )}
       {onData && <DataSection onFlow={onData} />}
+      <UsageSharingSetting />
       {onShowWelcome && (
         <Box>
           <Typography sx={{ fontSize: 15, fontWeight: 600 }}>Show first run again</Typography>

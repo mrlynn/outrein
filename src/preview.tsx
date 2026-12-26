@@ -104,6 +104,8 @@ import { StaticFeatures } from "./features";
 import { GitSection } from "./components/GitSection";
 import { ComputerUseSection } from "./components/ComputerUseSection";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { UsageAsk, UsageSheet } from "./usage/UsageSharing";
+import { USAGE_IO } from "./usage/fixture";
 import { UpdateSheet } from "./components/UpdateSheet";
 import { CliSheet } from "./components/CliSheet";
 import { CLI_PREVIEW_INSTALLED } from "./cli/status";
@@ -2111,6 +2113,7 @@ type Screen =
   | "plates"
   | "project-empty"
   | "home"
+  | "usage"
   | "explore"
   | "hub-device"
   | "job-scores"
@@ -2569,6 +2572,7 @@ function screenFromHash(): Screen {
     case "auto-loading":
     case "auto-menu":
     case "home":
+    case "usage":
     case "plates":
     case "welcome":
     case "welcome-empty":
@@ -2843,6 +2847,7 @@ function sectionFor(screen: Screen): Section {
     case "auto":
     case "auto-loading":
     case "auto-menu":
+    case "usage":
     case "home":
     case "plates":
     case "welcome":
@@ -3520,6 +3525,7 @@ function HomeScreen() {
           />
         )
       }
+      after={new URLSearchParams(window.location.search).get("usage") === "1" ? <UsageAsk io={USAGE_IO} /> : undefined}
     />
     </>
   );
@@ -5396,6 +5402,7 @@ function PreviewScreens() {
             />
           </ScreenFrame>
         )}
+        {screen === "usage" && <UsageSheet open io={USAGE_IO} onClose={() => {}} />}
         {(screen === "settings" || screen === "update-settings" || screen === "cli-settings") && (
           <SettingsDialog open onClose={() => {}} workspace={null} />
         )}
