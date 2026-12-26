@@ -36,7 +36,6 @@ function renderSidebar(section: Section, onSection = vi.fn(), lab = true, onNewC
 describe("Sidebar", () => {
   beforeEach(() => {
     localStorage.removeItem(LIBRARY_OPEN_KEY);
-    localStorage.removeItem("outrein.labKeptOpen");
   });
 
   it("renders one brand image above New chat", () => {
@@ -46,32 +45,45 @@ describe("Sidebar", () => {
     expect(bird.classList.contains("engraved-idle")).toBe(true);
   });
 
-  it("activates a Lab section with Space and does not nest the Lab nav", async () => {
+  it("activates a Lab section with Space from inside Library", async () => {
     const user = userEvent.setup();
     const onSection = renderSidebar("test");
-    const lab = screen.getByRole("navigation", { name: "Lab" });
-    expect(lab.parentElement?.closest("nav")).toBeNull();
+    const library = screen.getByRole("navigation", { name: "Library" });
+    const lab = screen.getByRole("group", { name: "Model Lab" });
+    expect(library.contains(lab)).toBe(true);
+    expect(lab.parentElement?.closest("nav")).toBe(library);
     screen.getByRole("button", { name: "Compare" }).focus();
     await user.keyboard(" ");
     expect(onSection).toHaveBeenCalledWith("compare");
   });
 
-  it("keeps Chats as a sibling landmark, not a wrapper around Lab", () => {
+  it("keeps Chats as a sibling landmark, not a wrapper around Library", () => {
     renderSidebar("chat");
-    const lab = screen.getByRole("navigation", { name: "Lab" });
+    const library = screen.getByRole("navigation", { name: "Library" });
     const chats = screen.getByRole("navigation", { name: "Chats" });
-    expect(lab.contains(chats)).toBe(false);
-    expect(chats.contains(lab)).toBe(false);
+    expect(library.contains(chats)).toBe(false);
+    expect(chats.contains(library)).toBe(false);
   });
 
-  it("hides the Lab sections when Lab and learning is off", () => {
+  it("hides the Lab sections when Lab and learning is off", async () => {
+    const user = userEvent.setup();
     renderSidebar("chat", vi.fn(), false);
-    expect(screen.queryByRole("navigation", { name: "Lab" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Model Lab" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Model Lab" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Test" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Runs" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Lessons" })).toBeNull();
     expect(screen.getByRole("button", { name: "Library" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Models" })).toBeNull();
     expect(screen.getByRole("navigation", { name: "Chats" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Library" }));
+    expect(screen.getByRole("button", { name: "Recipes" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Model Lab" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Test" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Runs" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Lessons" })).toBeNull();
   });
 
   it("names the connected model server and opens model settings from it", async () => {
@@ -130,20 +142,33 @@ describe("Sidebar", () => {
     expect(onOpenModels).toHaveBeenCalledTimes(1);
   });
 
-  it("opens and closes Model Lab", async () => {
-    const user = userEvent.setup();
-    localStorage.removeItem("outrein.labKeptOpen");
+  it("keeps Lab rows off the top level when Lab is on and Library is folded", () => {
     renderSidebar("chat");
-    const toggle = screen.getByRole("button", { name: "Model Lab" });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", { name: "Library" }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("heading", { name: "Model Lab" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
-    await user.click(toggle);
-    expect(screen.getByRole("button", { name: "Compare" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Test" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Runs" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Lessons" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Model Lab" })).toBeNull();
   });
 
-  it("folds Model Lab away after leaving a Lab screen, unless it was opened by hand", async () => {
+  it("shows Lab rows inside Library when Lab is on", async () => {
     const user = userEvent.setup();
-    localStorage.removeItem("outrein.labKeptOpen");
+    renderSidebar("chat");
+    await user.click(screen.getByRole("button", { name: "Library" }));
+    const library = screen.getByRole("navigation", { name: "Library" });
+    const heading = screen.getByRole("heading", { name: "Model Lab" });
+    expect(library.contains(heading)).toBe(true);
+    for (const name of ["Compare", "Test", "Runs", "Lessons"]) {
+      const row = screen.getByRole("button", { name });
+      expect(library.contains(row)).toBe(true);
+    }
+    expect(screen.queryByRole("button", { name: "Model Lab" })).toBeNull();
+  });
+
+  it("opens Library on a Lab screen, and marks the parent when it is folded", async () => {
+    const user = userEvent.setup();
     const at = (section: Section) => (
       <StaticFeatures lab>
         <Sidebar
@@ -155,6 +180,7 @@ describe("Sidebar", () => {
           onDelete={() => {}}
           onRename={() => {}}
           onOpenSettings={() => {}}
+          onLearn={() => {}}
           status={status}
           section={section}
           onSection={() => {}}
@@ -162,20 +188,43 @@ describe("Sidebar", () => {
       </StaticFeatures>
     );
     const { rerender } = render(at("compare"));
-    expect(screen.getByRole("button", { name: "Compare" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Library" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "Compare" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("heading", { name: "Model Lab" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Library" }));
+    const folded = screen.getByRole("button", { name: "Library" });
+    expect(folded.getAttribute("aria-expanded")).toBe("false");
+    expect(folded.getAttribute("aria-current")).toBe("page");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Compare" })).toBeNull());
     rerender(at("chat"));
-    expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
-    // Opened by hand, it stays through a visit.
-    await user.click(screen.getByRole("button", { name: "Model Lab" }));
-    rerender(at("compare"));
-    rerender(at("chat"));
-    expect(screen.getByRole("button", { name: "Compare" })).toBeTruthy();
-    // Folded by hand on a Lab screen, it stays folded.
-    rerender(at("compare"));
-    await user.click(screen.getByRole("button", { name: "Model Lab" }));
-    expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
-    rerender(at("chat"));
-    expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Library" }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", { name: "Library" }).getAttribute("aria-current")).toBeNull();
+  });
+
+  it("opens Library on Lessons, and keeps Lab rows inside it", () => {
+    render(
+      <StaticFeatures lab>
+        <Sidebar
+          conversations={[]}
+          selectedId={null}
+          search=""
+          onSearch={() => {}}
+          onSelect={() => {}}
+          onDelete={() => {}}
+          onRename={() => {}}
+          onOpenSettings={() => {}}
+          onLearn={() => {}}
+          learnActive
+          learnProgress="1 of 6"
+          status={status}
+          section="chat"
+          onSection={() => {}}
+        />
+      </StaticFeatures>,
+    );
+    expect(screen.getByRole("button", { name: "Library" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "Lessons, 1 of 6" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("navigation", { name: "Library" }).contains(screen.getByRole("heading", { name: "Model Lab" }))).toBe(true);
   });
 
   it("lists the five projects used last and the open one, and folds the rest", async () => {

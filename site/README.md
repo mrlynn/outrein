@@ -68,5 +68,5 @@ The docs live at `/docs`, with a glossary at `/docs/glossary`.
 - Glossary terms are in `src/content/glossary.ts`. Link to one with `/docs/glossary#<id>` or `<Term id="...">`.
 - MDX pages can use `Callout`, `Figure`, `Picture`, `Steps`, `Kbd`, `Cards`, `Card` and `Term` (see `src/components/docs/mdx.tsx`).
 - Search reads `/docs/search.json`, built at build time from the MDX and the glossary.
-- `scripts/docs/shots.cjs` takes the app screenshots in `public/shots` (light and dark) from the app's browser preview: run `npx vite --port 5199` in the repo root first. Lab screens pass `lab=1`; every other shot uses the default sidebar, with Library folded.
+- `scripts/docs/shots.cjs` takes the app screenshots in `public/shots` (light and dark) from the app's browser preview: run `npx vite --port 5199` in the repo root first. Lab screens pass `lab=1` so Model Lab shows inside Library; every other shot uses the default sidebar, with Library folded.
 - The home page is organised around three promises: private, free, and gets smarter. Feature sections use short clips in `public/demo/clips` that play only when in view.

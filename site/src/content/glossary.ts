@@ -270,14 +270,14 @@ export const GLOSSARY: Term[] = [
     kind: "outrein",
     aka: ["Sidebar Library"],
     definition:
-      "The folded sidebar group under Search. Open it for Recipes, Models (the Model hub), Activity, Memory and Connect apps. It stays folded until you open it, and opens by itself on one of those screens. ⌘K and the usual shortcuts still reach every item.",
+      "The folded sidebar group under Search. Open it for Recipes, Models (the Model hub), Activity, Memory and Connect apps. When Lab is on, Model Lab sits inside it too. It stays folded until you open it, and opens by itself on one of those screens. ⌘K and the usual shortcuts still reach every item.",
   },
   {
     id: "model-lab",
     term: "Model Lab",
     kind: "outrein",
     definition:
-      "The sidebar fold with Compare, Test, Runs and Lessons. It shows when Settings › General › Show Lab and learning is on. Turning it off hides those screens and keeps what they saved. See [the Model Lab](/docs/model-lab).",
+      "The group inside Library with Compare, Test, Runs and Lessons. It shows when Settings › General › Show Lab and learning is on. Turning it off hides those screens and keeps what they saved. See [the Model Lab](/docs/model-lab).",
   },
   {
     id: "morning-review",

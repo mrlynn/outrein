@@ -10,7 +10,7 @@
  * `modes?who=1` is saved as modes-who.
  *
  * The preview matches a new install: Lab and learning stay off. Views of Lab
- * screens pass `lab=1` so Model Lab is in the sidebar for those shots only.
+ * screens pass `lab=1` so Model Lab is in Library for those shots only.
  */
 const { chromium } = require("playwright");
 const { execFileSync } = require("node:child_process");

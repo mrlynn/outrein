@@ -3,8 +3,8 @@ import { api } from "./api";
 
 /**
  * Which optional parts of the interface are on. `lab` is Settings › General ›
- * Show Lab and learning: Compare, Test, Runs and Lessons in the
- * sidebar, plus the token toggle and run links on replies. Turning it off
+ * Show Lab and learning: Compare, Test, Runs and Lessons under
+ * Library in the sidebar, plus the token toggle and run links on replies. Turning it off
  * hides them and deletes nothing.
  */
 export interface Features {

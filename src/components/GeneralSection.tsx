@@ -302,7 +302,7 @@ export function GeneralSection({
         Reduce motion or in Low Power Mode.
       </Setting>
       <Setting id="lab-switch-help" checked={lab} onChange={setLab} title="Show Lab and learning">
-        Adds Compare, Test, Runs and Lessons to the sidebar, and token views and run links to replies. Turning it
+        Adds Compare, Test, Runs and Lessons under Library in the sidebar, and token views and run links to replies. Turning it
         off hides them and keeps everything they saved.
       </Setting>
       <Setting
