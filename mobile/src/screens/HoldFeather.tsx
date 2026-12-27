@@ -9,7 +9,13 @@ const HOLD_MS = 1100;
  * go early and it drains away. A yes takes about a second, so it can't be a
  * slip of the thumb, and you see it being signed.
  */
-export function HoldFeather({ onYes, width, yes = "allow once" }: { onYes: () => void; width: number; yes?: string }) {
+export function HoldFeather({ onYes, width, yes = "allow once", confirm }: {
+  onYes: () => void;
+  width: number;
+  yes?: string;
+  /** Checks that it is them once the ink reaches the tip. No, and it drains. */
+  confirm?: () => Promise<boolean>;
+}) {
   const [ink, setInk] = useState(0);
   const [signed, setSigned] = useState(false);
   const holding = useRef(false);
@@ -20,13 +26,32 @@ export function HoldFeather({ onYes, width, yes = "allow once" }: { onYes: () =>
   // A ref, because a frame already on its way still sees the old state. One hold is one yes.
   const said = useRef(false);
 
-  useEffect(() => () => cancelAnimationFrame(raf.current), []);
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      cancelAnimationFrame(raf.current);
+    };
+  }, []);
 
-  function sign() {
+  async function sign() {
     if (said.current) return;
     said.current = true;
     cancelAnimationFrame(raf.current);
+    level.current = 1;
     setInk(1);
+    if (confirm) {
+      const them = await confirm();
+      // Answered elsewhere, or closed, while it asked.
+      if (gone.current) return;
+      if (!them) {
+        said.current = false;
+        holding.current = false;
+        run();
+        return;
+      }
+    }
     setSigned(true);
     chime();
     window.setTimeout(onYes, 900);
@@ -42,7 +67,7 @@ export function HoldFeather({ onYes, width, yes = "allow once" }: { onYes: () =>
       const step = Math.floor(level.current * 6);
       if (holding.current && step > notch.current) tick(step > 4 ? "medium" : "light");
       notch.current = step;
-      if (level.current >= 1) return sign();
+      if (level.current >= 1) return void sign();
       setInk(level.current);
       if (holding.current || level.current > 0) raf.current = requestAnimationFrame(frame);
     };
@@ -80,7 +105,7 @@ export function HoldFeather({ onYes, width, yes = "allow once" }: { onYes: () =>
       onBlur={release}
       // VoiceOver and TalkBack can't hold. Their double tap arrives as a click with no pointer.
       onClick={(e) => {
-        if (e.detail === 0 && !holding.current) sign();
+        if (e.detail === 0 && !holding.current) void sign();
       }}
       aria-label={`${yes[0].toUpperCase()}${yes.slice(1)}. Press and hold.`}
     >

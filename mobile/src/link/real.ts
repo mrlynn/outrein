@@ -289,6 +289,7 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
       void deliver();
       return id;
     },
+    confirm: () => core.call<boolean>("link_person").catch(() => false),
     answer(askId, answer) {
       answered.add(askId);
       draw();

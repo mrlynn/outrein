@@ -24,7 +24,7 @@ export function AskSheet({ ask, onClose, onAnswered }: { ask: Ask | null; onClos
             {ask.place && <span>in {ask.place}</span>}
           </div>
           {!ask.macOnly && (
-            <HoldFeather key={ask.id} yes={ask.yes} width={Math.min(330, window.innerWidth - 56)} onYes={() => answer("allow")} />
+            <HoldFeather key={ask.id} yes={ask.yes} confirm={link.confirm} width={Math.min(330, window.innerWidth - 56)} onYes={() => answer("allow")} />
           )}
           {ask.no && <Button className="wide" variant="outlined" onClick={() => answer("deny")}>{ask.no}</Button>}
           {ask.macOnly

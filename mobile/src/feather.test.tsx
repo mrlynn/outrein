@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { feather, FEATHER_H, FEATHER_W } from "./art/plume";
 import { HoldFeather } from "./screens/HoldFeather";
@@ -73,5 +73,26 @@ test("a screen reader's double tap says yes, since it can't hold", () => {
   const { yes, button } = hold();
   fireEvent.click(button, { detail: 0 });
   vi.runAllTimers();
+  expect(yes).toHaveBeenCalledTimes(1);
+});
+
+test("a yes waits until the phone knows it is them, and drains if it isn't", async () => {
+  const yes = vi.fn();
+  const answers = [false, true];
+  render(<HoldFeather onYes={yes} width={300} confirm={async () => answers.shift()!} />);
+  const button = screen.getByRole("button", { name: /allow once/i });
+  const hold = async () => {
+    await act(async () => {
+      fireEvent.pointerDown(button);
+      pass(1500);
+      fireEvent.pointerUp(button);
+    });
+    await act(async () => pass(1500));
+    act(() => void vi.runAllTimers());
+  };
+  await hold();
+  expect(yes).not.toHaveBeenCalled();
+  expect(button.textContent).toBe("Hold the feather to allow once");
+  await hold();
   expect(yes).toHaveBeenCalledTimes(1);
 });

@@ -87,6 +87,8 @@ export interface Link {
   open(chatId: string | null): void;
   /** Sends to a chat, or starts one, and gives back its id. */
   send(chatId: string | null, text: string): string;
+  /** Face ID, a fingerprint or the passcode, before a yes. False when it wasn’t them. */
+  confirm(): Promise<boolean>;
   answer(askId: string, answer: "allow" | "deny"): void;
   stop(chatId: string): void;
   /** The person has seen the trouble. */
