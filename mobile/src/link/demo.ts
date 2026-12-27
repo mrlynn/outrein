@@ -147,6 +147,7 @@ export function demoLink({ params = new URLSearchParams(location.search), paired
         later(1500, () => write(id, { id: `pip-${++n}`, from: "pip", text: "You are only looking around, so there is no Mac behind this. Once you connect yours, my answers are written there and appear here as they come." }));
       return id;
     },
+    confirm: async () => true,
     answer(askId, answer) {
       const ask = now.asks.find((a) => a.id === askId);
       if (!ask) return;

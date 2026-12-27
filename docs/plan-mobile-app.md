@@ -1,8 +1,8 @@
 # Outrein on your phone
 
-Status, 26 December 2026: phase 0 is done, and phase 1 works at home: pairing, Perch, chats, yes and no, plans, stopping, and notes that wait for the Mac. The phone app is in [`mobile/`](../mobile/README.md), the Mac's side in `src-tauri/src/phone/`, and what they share in `phone-link/`.
+Status, 26 December 2026: phase 0 is done, and phase 1 works at home: pairing, Perch, chats, yes and no, plans, Face ID or the passcode before a yes, stopping, and notes that wait for the Mac. The phone app is in [`mobile/`](../mobile/README.md), the Mac's side in `src-tauri/src/phone/`, and what they share in `phone-link/`.
 
-Still to come in phase 1: Face ID before a yes, reading and applying file changes on the phone, sharing to Pip from other apps, recent chats that open without the Mac, picking an assistant or model, and keeping the Mac awake. Until then file changes wait on the Mac, and a chat started on the phone uses the model picked there. If that is a cloud model, it uses the last local one, so a phone never spends money.
+Still to come in phase 1: reading and applying file changes on the phone, sharing to Pip from other apps, recent chats that open without the Mac, picking an assistant or model, and keeping the Mac awake. Until then file changes wait on the Mac, and a chat started on the phone uses the model picked there. If that is a cloud model, it uses the last local one, so a phone never spends money.
 
 Decided by Michael: companion first, and it must be beautiful, with Pip, etched art and feathers. He tests on an iPhone; Android is tested in an emulator.
 
