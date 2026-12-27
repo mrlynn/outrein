@@ -1,1 +1,0 @@
-- **The iPhone app wears Pip.** Its icon was a placeholder until now. The app is also for iPhone only and stays upright, and a new privacy page, linked in the app, says what it keeps and where that goes.

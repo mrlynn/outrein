@@ -1,1 +1,1 @@
-- **Pip is lighter on the battery.** While he sat still, his eyes were drawn again 60 times a second. Now only when they move, on the Mac and on the phone.
+- **Pip is lighter on the battery.** While Pip sat still, the eyes were drawn again 60 times a second. Now only when they move, on the Mac and on the phone.

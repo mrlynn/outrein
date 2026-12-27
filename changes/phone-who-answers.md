@@ -1,1 +1,0 @@
-- **Pick who answers from your phone.** Tap the line above the message box, or the one under a chat’s title, to choose Pip or an assistant and the model behind it. Cloud models can only be picked on the Mac.
