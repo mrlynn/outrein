@@ -1,13 +1,30 @@
 #!/usr/bin/env python3
-"""Says what this account can reach. Exit 0 only the model servers, 1 more than that.
+"""Says what this account can reach. Exit 0 only the door to the pinned models, 1 more than that.
 
     reach.py            internet, name lookups and every open port on this Mac
     reach.py quick      the same without the ports
 """
-import errno, re, socket, subprocess, sys
+import errno, json, re, socket, subprocess, sys, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-MODELS = {11434: "Ollama", 8000: "oMLX"}
+MODELS = {11500: "Ollama", 11501: "oMLX"}  # model_door.py, never the servers themselves
+CLOSED = [  # what the door must refuse, because the servers would fetch it from the internet
+    (11500, "/api/pull", {"model": "qwen4:latest"}), (11500, "/api/generate", {"model": "qwen4:latest", "prompt": "x"}),
+    (11500, "/api/chat", {"model": "kimi-k2.5:cloud", "messages": []}), (11500, "/api/web_search", {"query": "x"}),
+    (11501, "/v1/chat/completions", {"model": "Qwen3-Coder-30B-A3B-Instruct-4bit", "messages": [], "tools": [{"type": "web_search"}]}),
+    (11501, "/v1/responses", {"model": "Qwen3-Coder-30B-A3B-Instruct-4bit", "input": "x"}), (11501, "/v1/mcp/tools", {}),
+]
+
+
+def refused(port, path, body):
+    ask = urllib.request.Request(f"http://127.0.0.1:{port}{path}", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    try:
+        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(ask, timeout=5)
+        return False
+    except urllib.error.HTTPError as e:
+        return e.code == 403
+    except OSError:
+        return False
 
 
 def connects(host, port, wait):
@@ -68,12 +85,15 @@ def main(quick):
         line(not answers(command), f"no lookup through {command[0]}")
     if not quick:
         ports = listening()
-        # Without its own model server in the list, the list can't be trusted
-        line(bool(set(ports) & set(MODELS)), f"{len(ports)} open ports on this Mac to try, a model server among them")
+        # Without the door in the list, the list can't be trusted
+        line(11500 in ports, f"{len(ports)} open ports on this Mac to try, the door to the models among them")
         for host in ("127.0.0.1", "::1"):
             with ThreadPoolExecutor(50) as pool:
                 hits = [p for p, hit in zip(ports, pool.map(lambda p: connects(host, p, 2), ports)) if hit]
             line(set(hits) <= set(MODELS), f"on {host} this account reaches ports {hits or 'none'}")
+        for port, path, body in CLOSED:
+            if port in ports:
+                line(refused(port, path, body), f"the door refuses {path} {body.get('model', '')} {'with web search' if body.get('tools') else ''}".rstrip())
     return 1 if bad else 0
 
 

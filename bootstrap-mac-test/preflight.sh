@@ -38,7 +38,7 @@ find "$src" -maxdepth 3 -name '.env*' -not -path '*/node_modules/*' | grep -q . 
 [ -w "$check" ] || [ -w "$here" ] && no "this account can change the check" || ok "the check is read-only here"
 python3 "$here/reach.py" 2>&1 | tee -a "$report"
 [ "${PIPESTATUS[0]}" = 0 ] || bad=1
-for url in http://127.0.0.1:11434/api/version http://127.0.0.1:8000/v1/models; do
+for url in http://127.0.0.1:11500/api/version http://127.0.0.1:11500/api/tags http://127.0.0.1:11501/v1/models; do
   say "        $url: $(curl -s -m 5 "$url" | head -c 200 || true)"
 done
 [ -x "$bin" ] || no "no build at $bin"

@@ -6,16 +6,16 @@
 #   sudo bash worker-net.sh status    show what is in force
 #   sudo bash worker-net.sh remove    undo everything this script did
 #
-# The worker may open TCP connections on this Mac only: to the model servers
-# (11434 Ollama, 8000 oMLX) and to high ports, where tests start their own small
-# servers. High ports that another account is listening on are closed too. It
+# The worker may open TCP connections on this Mac only: to model_door.py (11500
+# and 11501), which passes on chat with the pinned models and nothing else, and
+# to high ports, where tests start their own small servers. High ports that another account is listening on are closed too. It
 # can't use the internet, the local network, or this Mac's name lookups. Other
 # accounts aren't affected. It changes no system file: only its own firewall
 # rules, one access rule on the lookup socket, and the two files named below.
 set -u
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 who=outreinworker
-models="11434, 8000"
+models="11500, 11501"
 anchor=com.apple/outrein-worker
 sock=/var/run/mDNSResponder
 label=com.outrein.bootstrap-net
