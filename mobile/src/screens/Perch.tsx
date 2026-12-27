@@ -1,0 +1,92 @@
+import { useState } from "react";
+import { Button, ButtonBase } from "@mui/material";
+import { Pip, type PipState } from "../../../src/art/pip/Pip";
+import { Feather } from "../art/Feather";
+import { Land } from "../art/Land";
+import type { Ask } from "../link/link";
+import { useLink, useMac } from "../link/LinkContext";
+import { Composer } from "./Composer";
+import { MacSheet } from "./MacSheet";
+
+function hello(hour: number) {
+  return hour < 5 ? "Still up" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+}
+
+/** The first screen: the land, Pip, what needs you, what is running, and the last few chats. */
+export function Perch({ onAsk, onChat }: { onAsk: (ask: Ask) => void; onChat: (id: string) => void }) {
+  const link = useLink();
+  const { mac, asks, jobs, chats } = useMac();
+  const [typing, setTyping] = useState(false);
+  const [about, setAbout] = useState(false);
+  const ask = asks[0];
+  const away = !mac.awake && !mac.looking;
+  const notes = chats.flatMap((c) => c.entries).filter((e) => e.from === "person" && e.waiting).length;
+  const mood: PipState = away ? "dreaming" : typing || ask ? "listening" : jobs.length ? "working" : "idle";
+  const hour = Number(new URLSearchParams(location.search).get("hour") ?? new Date().getHours());
+
+  return (
+    <main className="screen perch">
+      <div className="scroll">
+        <Land at={away ? "lighthouse" : "windmill"} time={away ? "night" : undefined} busy={jobs.length > 0} />
+        <header className="perch-hello">
+          <h1 className="oh-display">{away ? "Your Mac isn’t answering" : hello(hour)}</h1>
+          <p>
+            {away
+              ? notes ? `${notes === 1 ? "Your note is" : `Your ${notes} notes are`} safe here. Pip gets ${notes === 1 ? "it" : "them"} when your Mac is back.` : mac.tailscale ? "If you’re out, turn on Tailscale. If not, your Mac may be asleep." : "It may be asleep, or on another network. Leave Pip a note for later."
+              : !mac.awake ? "Looking for your Mac."
+              : ask ? (asks.length > 1 ? `${asks.length} things are waiting for you.` : "One thing is waiting for you.") : jobs.length ? "Nothing needs you. Pip is busy." : "All quiet on the Mac."}
+          </p>
+        </header>
+
+        <section className={`branch${ask ? " has-ask" : ""}`} aria-label={ask ? "Needs you" : "Pip"}>
+          <span className="branch-pip"><Pip size={112} state={mood} /></span>
+          {asks.map((a) => (
+            <ButtonBase key={a.id} className="ask-card" onClick={() => onAsk(a)}>
+              <span className="ask-card-words">
+                <small>{a.macOnly ? "Waits on your Mac" : "Needs you"}</small>
+                <b className="oh-display">{a.title}</b>
+                <code>{a.detail}</code>
+              </span>
+            </ButtonBase>
+          ))}
+        </section>
+
+        {jobs.length > 0 && (
+          <section className="list" aria-labelledby="running">
+            <h2 id="running">Running now</h2>
+            {jobs.map((job, i) => (
+              <ButtonBase key={job.id} className="row job" disabled={!job.chatId} onClick={() => job.chatId && onChat(job.chatId)}>
+                <span className="row-words"><b>{job.title}</b><span>{job.status}</span></span>
+                {job.done == null
+                  ? <span className="ruffle"><Feather width={92} seed={11 + i} /></span>
+                  : <Feather width={92} seed={11 + i} ink={0.17 + job.done * 0.83} label={`${Math.round(job.done * 100)}% done`} />}
+              </ButtonBase>
+            ))}
+          </section>
+        )}
+
+        {chats.length > 0 && <section className="list" aria-labelledby="recent">
+          <h2 id="recent">Recent chats</h2>
+          {chats.map((chat) => (
+            <ButtonBase key={chat.id} className="row" onClick={() => onChat(chat.id)}>
+              <span className="row-words"><b>{chat.title}</b></span>
+              <time>{chat.when}</time>
+            </ButtonBase>
+          ))}
+        </section>}
+        <footer className="perch-mac">
+          <Button onClick={() => setAbout(true)}>{mac.name}</Button>
+        </footer>
+      </div>
+      <MacSheet open={about} onClose={() => setAbout(false)} />
+      <Composer
+        placeholder={!away ? "Ask Pip" : "Leave Pip a note"}
+        onTyping={setTyping}
+        onSend={(text) => {
+          const id = link.send(null, text);
+          if (!away) onChat(id);
+        }}
+      />
+    </main>
+  );
+}

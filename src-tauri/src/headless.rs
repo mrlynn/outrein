@@ -144,6 +144,9 @@ enum RatchetCmd {
     /// Measure Now: run the charter's commands on main in a separate copy
     /// and keep the result as the baseline.
     Measure { project: String },
+    /// Ask the charter's worker model for tests and perf ideas. They join
+    /// the backlog as proposed; approve each before it runs.
+    Ideas { project: String },
     /// Approve the current draft.
     Approve { project: String },
     /// Forget the charter and its interview.
@@ -1956,6 +1959,7 @@ async fn run_goal(state: &AppState, cmd: GoalCmd, out: Out) -> AppResult<Outcome
                     worktree: !cmd.in_place,
                     folder: None,
                     protected: Vec::new(),
+                    keep_passing: false,
                 };
                 (crate::goal::create(state, &conv.id, spec)?.id, model)
             }
@@ -2539,6 +2543,7 @@ async fn run_ratchet(state: &AppState, cmd: RatchetCmd) -> AppResult<Outcome> {
             let id = project_id(&project)?;
             Outcome::plain(crate::ratchet::digest(
                 &state.db.lock().unwrap(),
+                &state.data_dir,
                 &id,
                 days,
             )?)
@@ -2571,6 +2576,10 @@ async fn run_ratchet(state: &AppState, cmd: RatchetCmd) -> AppResult<Outcome> {
         RatchetCmd::Measure { project } => {
             let id = project_id(&project)?;
             Outcome::plain(crate::ratchet_project::measure_saved(state, &id)?)
+        }
+        RatchetCmd::Ideas { project } => {
+            let id = project_id(&project)?;
+            Outcome::plain(crate::ratchet::suggest_ideas(state, &id).await?)
         }
         RatchetCmd::Reset { project } => {
             let id = project_id(&project)?;
@@ -2684,12 +2693,18 @@ async fn run_kits(state: &AppState, cmd: KitsCmd, out: Out) -> AppResult<Outcome
         }
         KitsCmd::Check => {
             let gate = crate::kits::starter().map_err(AppError::Other)?;
-            let faults: Vec<Value> = all
+            let jobs: Vec<_> = all
                 .iter()
                 .chain([gate])
                 .flat_map(|kit| kit.jobs.iter().map(move |job| (kit, job)))
-                .flat_map(|(kit, job)| {
-                    crate::kits::faults(job)
+                .collect();
+            let found =
+                crate::kits::faults_of(&jobs.iter().map(|(_, job)| *job).collect::<Vec<_>>());
+            let faults: Vec<Value> = jobs
+                .iter()
+                .zip(found)
+                .flat_map(|((kit, job), faults)| {
+                    faults
                         .into_iter()
                         .map(move |fault| json!({ "kit": kit.id, "job": job.id, "fault": fault }))
                 })

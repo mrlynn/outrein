@@ -1,0 +1,162 @@
+//! The phone's shell. The screens are in `mobile/src`; this keeps the link to
+//! the Mac (`keeper`) and hands them what it hears.
+
+mod keep;
+mod keeper;
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use keeper::{Keeper, News};
+use outrein_phone_link::Request;
+use tauri::{Emitter, Manager, State};
+
+/// When the person last showed the phone it was them. Good for one yes.
+#[derive(Default)]
+struct Shown(Mutex<Option<Instant>>);
+
+/// Long enough for the feather to lift after Face ID.
+const SHOWN_FOR: Duration = Duration::from_secs(30);
+
+impl Shown {
+    fn set(&self) {
+        *self.0.lock().unwrap() = Some(Instant::now());
+    }
+
+    fn take(&self) -> bool {
+        let at = self.0.lock().unwrap().take();
+        at.is_some_and(|at| at.elapsed() < SHOWN_FOR)
+    }
+}
+
+type Link<'a> = State<'a, Arc<Keeper>>;
+
+/// The Mac's name, if this phone has one, once the screens hear `link` events.
+/// Everything else comes as those.
+#[tauri::command]
+fn link_begin(link: Link) -> Option<News> {
+    link.begin();
+    link.mac().map(|m| News::Mac {
+        tailscale: m.on_tailscale(),
+        name: Some(m.name),
+    })
+}
+
+#[tauri::command]
+fn link_pair(link: Link, code: String) {
+    link.pair(&code);
+}
+
+#[tauri::command]
+fn link_cancel(link: Link) {
+    link.cancel();
+}
+
+#[tauri::command]
+fn link_forget(link: Link) -> Result<(), String> {
+    link.forget()
+}
+
+#[tauri::command]
+fn link_wake(link: Link) {
+    link.wake();
+}
+
+/// Face ID, a fingerprint or the phone's passcode. False when it wasn't them,
+/// or they changed their mind.
+#[tauri::command]
+async fn link_person(app: tauri::AppHandle, shown: State<'_, Shown>) -> Result<bool, String> {
+    let them = tauri::async_runtime::spawn_blocking(move || is_them(&app));
+    let them = them.await.map_err(|e| e.to_string())?;
+    if them {
+        shown.set();
+    }
+    Ok(them)
+}
+
+#[cfg(mobile)]
+fn is_them(app: &tauri::AppHandle) -> bool {
+    use tauri::plugin::mobile::PluginInvokeError::InvokeRejected;
+    use tauri_plugin_biometric::{AuthOptions, BiometricExt, Error};
+
+    let options = AuthOptions {
+        allow_device_credential: true,
+        title: Some("Allow this on your Mac".into()),
+        ..Default::default()
+    };
+    match app
+        .biometric()
+        .authenticate("Allow this on your Mac".into(), options)
+    {
+        Ok(()) => true,
+        // A phone without a passcode has nothing to ask for. The feather and
+        // the phone's own key still stand.
+        Err(Error::PluginInvoke(InvokeRejected(e))) => e.code.as_deref() == Some("passcodeNotSet"),
+        Err(_) => false,
+    }
+}
+
+#[cfg(not(mobile))]
+fn is_them(_: &tauri::AppHandle) -> bool {
+    true
+}
+
+#[tauri::command]
+async fn link_please(link: Link<'_>, shown: State<'_, Shown>, what: Request) -> Result<(), String> {
+    let yes = matches!(
+        what,
+        Request::Answer { yes: true, .. } | Request::Apply { .. }
+    );
+    if yes && !shown.take() {
+        return Err("Hold the feather again, so Pip knows it is you.".into());
+    }
+    link.please(what).await
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let app = tauri::Builder::default();
+    #[cfg(mobile)]
+    let app = app
+        .plugin(tauri_plugin_biometric::init())
+        .plugin(tauri_plugin_haptics::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_barcode_scanner::init());
+    app.setup(|app| {
+        let handle = app.handle().clone();
+        let keeper = Keeper::new(app.path().app_data_dir()?, move |news| {
+            let _ = handle.emit("link", news);
+        });
+        app.manage(keeper.clone());
+        app.manage(Shown::default());
+        tauri::async_runtime::spawn(keeper.run());
+        Ok(())
+    })
+    .invoke_handler(tauri::generate_handler![
+        link_begin,
+        link_pair,
+        link_cancel,
+        link_forget,
+        link_wake,
+        link_person,
+        link_please
+    ])
+    .run(tauri::generate_context!())
+    .expect("Outrein could not start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_look_is_good_for_one_yes() {
+        let shown = Shown::default();
+        assert!(!shown.take());
+        shown.set();
+        assert!(shown.take());
+        assert!(!shown.take());
+        *shown.0.lock().unwrap() = Instant::now().checked_sub(SHOWN_FOR);
+        assert!(!shown.take());
+    }
+}

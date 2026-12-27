@@ -17,7 +17,7 @@ It runs GGUF models with a bundled llama.cpp engine, and it also talks to Ollama
 
 Things that may matter in this sub:
 - Auto picks a model that fits this Mac and says why. Remote servers stay out unless you allow them. Ollama cloud models are never picked.
-- The model hub sizes GGUF files against the memory this Mac has.
+- Models sizes GGUF files against the memory this Mac has.
 - Agent tools stay behind Allow / Ask / Deny. Shell can run in Seatbelt on macOS.
 - Recipes are JSON and Markdown, never code. A small gallery lives in the GitHub repo.
 - Each answer can show how full the window was, and what the model saw.

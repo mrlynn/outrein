@@ -72,7 +72,7 @@ const PAGE: (&str, &str) = ("pageToken", "nextPageToken of the answer before, fo
 pub const GMAIL_TOOLS: &[Slim] = &[
     Slim {
         name: "search_threads",
-        about: "Search email in Gmail, or list the inbox. Gives threads with sender, subject and the start of each email. Use get_thread to read one.",
+        about: "Search email in Gmail, or list the inbox. Gives one line for each thread: its id, date, sender, subject and first words. Use get_thread to read one.",
         takes: &[
             (
                 "query",
@@ -185,8 +185,24 @@ pub const GMAIL_TOOLS: &[Slim] = &[
         adds: "{}",
     },
     Slim {
+        name: super::gmail::TRASH,
+        about: "Delete emails in Gmail: move them from the inbox to the trash, one or thousands at once. Only when the user asked to delete; to clear or tidy, use archive_emails. Call it once for all of them, since the user says yes to the whole list. They can undo it for 30 days.",
+        takes: &[
+            (
+                "query",
+                "Gmail search words, for every email in the inbox that matches, such as `from:shop.example`.",
+            ),
+            (
+                "threadIds",
+                "Or the ids of the emails you picked, from search_threads. All of them in one call.",
+            ),
+        ],
+        needs: &[],
+        adds: "{}",
+    },
+    Slim {
         name: "trash_thread",
-        about: "Move an email thread to the trash in Gmail.",
+        about: "Move one email thread that isn't in the inbox to the trash in Gmail. For emails in the inbox, use trash_emails.",
         takes: &[THREAD],
         needs: &["threadId"],
         adds: "{}",
@@ -291,6 +307,12 @@ pub fn unsaid(slim: &[Slim], tool: &str, name: &str) -> bool {
         !s.takes.iter().any(|(taken, _)| *taken == name) && s.adds.contains(&format!("\"{name}\""))
     });
     same || ["messageId", "replyToMessageId", "threadId", "labelIds"].contains(&name)
+}
+
+/// Something the tool can't do without and the model left out.
+pub fn missing(slim: &[Slim], tool: &str, args: &Value) -> Option<&'static str> {
+    let needs = find(slim, tool)?.needs;
+    needs.iter().copied().find(|name| args.get(name).is_none())
 }
 
 /// Whether a yes sends an email.
@@ -405,9 +427,82 @@ const NOISE: &[&str] = &[
 /// An answer without what only takes room. Other text is left as it is.
 pub fn tidy(answer: String) -> String {
     match serde_json::from_str::<Value>(&answer) {
+        Ok(value) if value["threads"].is_array() => lines(tidied(value)),
         Ok(value) if value.is_object() => tidied(value).to_string(),
         _ => answer,
     }
+}
+
+/// A thread's first words in a list. Enough to tell what it is.
+const START: usize = 70;
+
+/// A list of threads, a line each. As JSON, with a link and every id, 50 of
+/// them fill a third of a small model's window, and are cut half way.
+fn lines(list: Value) -> String {
+    let short = |text: &str, most: usize| -> String {
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        match text.chars().count() > most {
+            true => format!(
+                "{}…",
+                text.chars().take(most).collect::<String>().trim_end()
+            ),
+            false => text,
+        }
+    };
+    let mut out = vec!["threadId | date | from | subject | first words".to_string()];
+    for thread in list["threads"].as_array().into_iter().flatten() {
+        let messages: Vec<&Value> = thread["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .collect();
+        let Some(last) = messages.last() else {
+            continue;
+        };
+        let has = |label: &str| {
+            let mut all = messages.iter().flat_map(|m| strings(&m["labelIds"]));
+            all.any(|l| l == label)
+        };
+        let mut line = format!(
+            "{} | {} | {} | {} | {}",
+            text(thread, "id"),
+            text(last, "date").chars().take(10).collect::<String>(),
+            short(&text(last, "sender"), 70),
+            short(&subject(last), 90),
+            short(&text(last, "snippet"), START),
+        );
+        let count = thread["messageCount"]
+            .as_u64()
+            .unwrap_or(0)
+            .max(messages.len() as u64);
+        let mut marks = Vec::new();
+        if count > 1 {
+            marks.push(format!("{count} emails"));
+        }
+        for (label, mark) in [
+            ("UNREAD", "unread"),
+            ("STARRED", "starred"),
+            ("IMPORTANT", "important"),
+        ] {
+            if has(label) {
+                marks.push(mark.into());
+            }
+        }
+        if !marks.is_empty() {
+            line.push_str(&format!(" | {}", marks.join(", ")));
+        }
+        out.push(line);
+    }
+    if out.len() == 1 {
+        return "No threads match.".into();
+    }
+    let next = text(&list, "nextPageToken");
+    if !next.is_empty() {
+        out.push(format!(
+            "There are more. For the next page: pageToken {next}"
+        ));
+    }
+    out.join("\n")
 }
 
 fn tidied(mut value: Value) -> Value {
@@ -504,10 +599,11 @@ impl Question {
         })
     }
 
-    pub fn ask(&self, app: &'static str, name: &str) -> Ask {
+    /// `what` is what the yes is for, such as "move thread to Trash".
+    pub fn ask(&self, app: &'static str, name: &str, what: &str) -> Ask {
         Ask {
             app,
-            action: format!("go ahead in {name}"),
+            action: format!("{what} in {name}"),
             details: vec![detail("Google asks", self.message.replace("**", ""))],
             emails: None,
             caution: Some("Google checks this one with you itself.".into()),
@@ -562,6 +658,37 @@ mod tests {
     }
 
     #[test]
+    fn a_page_of_threads_is_short_and_whole() {
+        let thread = |n: u32| {
+            json!({ "id": format!("1a2af18de32bb{n:03}"), "messageCount": 1,
+            "viewUrl": "https://mail.google.com/mail/u/0/#inbox/1a2af18de32bb901",
+            "messages": [{
+                "id": "1a2af18de32bb901", "sender": "news@shop.example", "date": "2026-12-25T10:00:00Z",
+                "subject": "Half price | today", "snippet": "word ".repeat(60),
+                "labelIds": ["INBOX", "UNREAD", "CATEGORY_PROMOTIONS"], "toRecipients": ["me@example.com"],
+                "addressDisplayNames": [{ "displayName": "Shop", "emailAddress": "news@shop.example" }],
+            }]})
+        };
+        let page =
+            json!({ "threads": (0..50).map(thread).collect::<Vec<_>>(), "nextPageToken": "abc" });
+        let got = tidy(page.to_string());
+        assert!(got.len() < 9_000, "{}", got.len());
+        let first = got.lines().nth(1).unwrap();
+        assert!(
+            first.starts_with(
+                "1a2af18de32bb000 | 2026-12-25 | Shop <news@shop.example> | Half price"
+            )
+        );
+        assert!(first.ends_with("| unread"));
+        assert_eq!(got.lines().count(), 52);
+        assert!(got.ends_with("pageToken abc"));
+        assert_eq!(
+            tidy(json!({ "threads": [] }).to_string()),
+            "No threads match."
+        );
+    }
+
+    #[test]
     fn a_thread_starts_with_its_last_email() {
         let email = |day: u32, body: String| {
             json!({
@@ -603,8 +730,8 @@ mod tests {
             println!("{id}: {} tools, {} tokens", all.len(), size(&all));
             let fitted = fit(slim, all);
             println!("  now {}, {} tokens", fitted.len(), size(&fitted));
-            let own = usize::from(id == "app:gmail");
-            assert_eq!(fitted.len() + own, slim.len(), "one is Outrein's");
+            let own = 2 * usize::from(id == "app:gmail");
+            assert_eq!(fitted.len() + own, slim.len(), "two are Outrein's");
             for tool in &fitted {
                 let own = find(slim, &tool.tool_name).unwrap();
                 let takes = tool.input_schema["properties"].as_object().unwrap();

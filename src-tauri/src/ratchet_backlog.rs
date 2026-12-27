@@ -332,6 +332,7 @@ pub fn score(item: &Item, charter: Option<&Charter>) -> f64 {
     let base = match item.source.as_str() {
         "bench" => 40.0,
         "commands" => 35.0,
+        "model" => 25.0,
         "repairs" => 30.0,
         "goals" => 20.0,
         _ => 10.0,
@@ -809,6 +810,22 @@ pub fn act(
             if let Some(why) = vet(&item, charter) {
                 return Err(AppError::Other(why));
             }
+            if charter::TARGETED_LANES.contains(&item.lane.as_str())
+                && let Some(c) = charter
+                && let Err(why) = crate::ratchet::target_command(&item, c)
+            {
+                return Err(AppError::Other(why));
+            }
+            if let Some(c) = charter
+                && let Some(k) = c.commands.iter().find(|k| {
+                    k.hidden && !item.check.trim().is_empty() && k.run.trim() == item.check.trim()
+                })
+            {
+                return Err(AppError::Other(format!(
+                    "Its check is {}, which is held out: the worker must never see it. Give it another check.",
+                    k.name
+                )));
+            }
             if matches!(item.lane.as_str(), "fix" | "tool") && item.check.trim().is_empty() {
                 return Err(AppError::Other(
                     "Add a check first: a command that fails now and should pass after the change."
@@ -919,6 +936,11 @@ fn backlog(conn: &Connection, project: &str, report: Option<Report>) -> AppResul
 
 pub fn show(conn: &Connection, project: &str) -> AppResult<Backlog> {
     backlog(conn, project, None)
+}
+
+/// The backlog with a collector's report, for callers outside this module.
+pub fn with_report(conn: &Connection, project: &str, report: Report) -> AppResult<Backlog> {
+    backlog(conn, project, Some(report))
 }
 
 pub fn collect_saved(conn: &Connection, project: &str) -> AppResult<Backlog> {

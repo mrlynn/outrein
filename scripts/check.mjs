@@ -19,11 +19,15 @@ const manifest = ["--manifest-path", "src-tauri/Cargo.toml"];
 /** In the order they run: quick ones first within each half. */
 export const CHECKS = [
   { id: "build", group: "web", command: ["npm", "run", "build"] },
+  { id: "mobile", group: "web", command: ["npm", "run", "mobile:build"] },
   { id: "tests", group: "web", command: ["npm", "test"] },
   { id: "bench", group: "web", command: ["npm", "run", "bench", "--", "--self-test"] },
   { id: "format", group: "rust", command: ["cargo", "fmt", ...manifest, "--", "--check"] },
   { id: "lint", group: "rust", command: ["cargo", "clippy", ...manifest, "--all-targets", "--", "-D", "warnings"] },
   { id: "rust-tests", group: "rust", command: ["cargo", "test", ...manifest] },
+  // They share the Mac app's build folder, since most of what they need is the same.
+  { id: "link-tests", group: "rust", command: ["cargo", "test", "--manifest-path", "phone-link/Cargo.toml", "--target-dir", "src-tauri/target"] },
+  { id: "phone-tests", group: "rust", command: ["cargo", "test", "--manifest-path", "mobile/src-tauri/Cargo.toml", "--target-dir", "src-tauri/target"] },
   // After the Rust tests, which have already built the program this runs.
   { id: "gallery", group: "rust", command: ["npm", "run", "gallery:check"] },
 ];
@@ -50,6 +54,7 @@ function main() {
   }
   // tauri-build wants the frontend folder to exist, even when it is empty.
   mkdirSync(join(root, "dist"), { recursive: true });
+  mkdirSync(join(root, "mobile/dist"), { recursive: true });
   const results = [];
   for (const { id, command } of checks) {
     console.log(`\n> ${command.join(" ")}`);

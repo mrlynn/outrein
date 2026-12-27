@@ -145,6 +145,8 @@ The **Where It Stands** card's **Measure Now** runs them on `main` in a separate
 
 A run then fixes approved items one at a time, each on its own branch. It never edits your existing tests, CI, lockfiles or tool config, and a change that silences a check (`eslint-disable`, `@ts-ignore`, `# noqa`) is thrown out. Your commands run on the change and on `main`: it's kept only when no gate broke, no number got worse (fewer tests counts as worse) and something got better. Kept changes open as draft pull requests.
 
+Turn on the **tests** lane to have it add tests for untested code (only new test files, and the count must go up), or **perf** to make a number like bundle size smaller. Noisy numbers run 3 or 5 times and only count when the runs don't overlap. Mark a command **held out** and the worker never sees it, so it can't learn to game it. **Suggest Ideas** asks your model for tests and perf ideas; you approve each one.
+
 ## From the command line
 
 ```sh

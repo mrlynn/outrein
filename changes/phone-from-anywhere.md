@@ -1,0 +1,2 @@
+- **Reach your Mac away from home with Tailscale.** The phone app now finds your Mac over Tailscale by itself. Settings, then Phone, shows what is still to do on each device.
+- **A trial without Tailscale.** **Reach this Mac without Tailscale**, in the same place, uses a relay that helps your phone and Mac find each other and can't read what they say. It's off until you turn it on, and you can name your own relay.

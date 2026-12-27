@@ -1,13 +1,14 @@
 import { lazy as lazyPreview, Suspense as PreviewBoundary } from "react";
 import { Panorama } from "./art/Panorama";
 import { LANDMARKS, type Landmark, type Season, type Weather } from "./art/land";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { HomeView } from "./components/HomeView";
 import { useFeatures } from "./features";
 import { AssistantSheet } from "./components/AssistantSheet";
 import { modelTests } from "./ui/modelTests";
 import { AssistantButton, AssistantPerch } from "./components/Assistants";
 import { AssistantBird, AssistantInk } from "./art/AssistantBird";
+import { PIP_SIGNALS_IDLE, publishPipAssistant, publishPipSignals } from "./art/pip/usePipMood";
 import { byLastUse, limitsLine, perch } from "./ui/assistants";
 import { ASSISTANTS, LETTER_CHAT, sheetFixture, mailyFixture } from "./assistants-fixture";
 import { ReleaseTicker, tickerPicks } from "./discover/ReleaseTicker";
@@ -73,11 +74,10 @@ import { PluginPanelPane } from "./components/PluginPanelPane";
 import { MARKETS_HUB, MARKETS_PREVIEW, PANEL_ENTRY, SERVERS_PREVIEW, SKILLS_PREVIEW, PANEL_HTML, PLUGIN_BUDGET, PLUGIN_INSTALL_PREVIEW, PLUGIN_PROJECTS, PLUGIN_TRIED, PLUGINS_PREVIEW, PROJECT_PLUGINS } from "./plugins/fixture";
 import { GARDEN_WIKI, GARDEN_WIKI_PAGES, WIKI } from "./wiki/fixture";
 import { BRIEF, CONTEXT_ROOMY, CONTEXT_TIGHT, DESK, LIBRARY, THREADS, USAGE } from "./ui/contextFixture";
-import { BACKLOG, DIGEST, LOGBOOK, LOGBOOK_RUNNING, MEASUREMENT, RUN_PROJECT, NIGHT_PLAN, OVERVIEW, RATCHET_APPROVED, RATCHET_PROJECT, RATCHET_DRAFT, RATCHET_INTERVIEW, RUN_IDLE, RUN_LOGS, RUN_NIGHTS, RUN_STATUS } from "./ratchet/fixture";
+import { BACKLOG, BACKLOG_PROJECT, DIGEST, DIGEST_PROJECT, LOGBOOK, LOGBOOK_RUNNING, MEASUREMENT, RUN_PROJECT, NIGHT_PLAN, OVERVIEW, RATCHET_APPROVED, RATCHET_PROJECT, RATCHET_DRAFT, RATCHET_INTERVIEW, RUN_IDLE, RUN_LOGS, RUN_NIGHTS, RUN_STATUS } from "./ratchet/fixture";
 import { overviewLine } from "./ratchet/cycles";
 import { ASLEEP, DROWSY, JOURNAL_NIGHTS, NIGHT_MAP, SLEEP_SETTINGS, journalDetails } from "./sleep/fixture";
 import { SleepScreen } from "./components/SleepScreen";
-import { DreamJournal } from "./components/DreamJournal";
 import { ConnectView } from "./components/ConnectView";
 import { MemoryView } from "./components/MemoryView";
 import { ContextInspector } from "./components/ContextInspector";
@@ -103,8 +103,12 @@ import { activity } from "./ui/activity";
 import { RUNNING_JOBS, RUNNING_LOADED } from "./ui/activityFixture";
 import { StaticFeatures } from "./features";
 import { GitSection } from "./components/GitSection";
+import { PhoneSection } from "./components/PhoneSection";
+import { PHONES, TAILSCALE } from "./phoneFixture";
 import { ComputerUseSection } from "./components/ComputerUseSection";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { UsageAsk, UsageSheet } from "./usage/UsageSharing";
+import { USAGE_IO } from "./usage/fixture";
 import { UpdateSheet } from "./components/UpdateSheet";
 import { CliSheet } from "./components/CliSheet";
 import { CLI_PREVIEW_INSTALLED } from "./cli/status";
@@ -2112,6 +2116,7 @@ type Screen =
   | "plates"
   | "project-empty"
   | "home"
+  | "usage"
   | "explore"
   | "hub-device"
   | "job-scores"
@@ -2174,6 +2179,7 @@ type Screen =
   | "git-branch"
   | "git-commit"
   | "git-settings"
+  | "phone-settings"
   | "computer-ask"
   | "computer-press"
   | "computer-run"
@@ -2300,6 +2306,7 @@ type Screen =
   | "drowsy"
   | "journal"
   | "journal-empty"
+  | "memory-dreams"
   | "go-to-sleep"
   | "sleep-settings"
   | "memory"
@@ -2491,6 +2498,7 @@ function screenFromHash(): Screen {
     case "git-branch":
     case "git-commit":
     case "git-settings":
+    case "phone-settings":
     case "computer-ask":
     case "computer-press":
     case "computer-run":
@@ -2569,6 +2577,7 @@ function screenFromHash(): Screen {
     case "auto-loading":
     case "auto-menu":
     case "home":
+    case "usage":
     case "plates":
     case "welcome":
     case "welcome-empty":
@@ -2605,6 +2614,7 @@ function screenFromHash(): Screen {
     case "project-empty":
     case "memory":
     case "memory-view":
+    case "memory-dreams":
     case "connect":
     case "connect-on":
     case "connect-code":
@@ -2781,6 +2791,7 @@ function sectionFor(screen: Screen): Section {
     case "git-branch":
     case "git-commit":
     case "git-settings":
+    case "phone-settings":
     case "computer-ask":
     case "computer-press":
     case "computer-run":
@@ -2842,6 +2853,7 @@ function sectionFor(screen: Screen): Section {
     case "auto":
     case "auto-loading":
     case "auto-menu":
+    case "usage":
     case "home":
     case "plates":
     case "welcome":
@@ -2879,6 +2891,7 @@ function sectionFor(screen: Screen): Section {
     case "project-empty":
     case "memory":
     case "memory-view":
+    case "memory-dreams":
     case "connect":
     case "connect-on":
     case "connect-code":
@@ -3446,8 +3459,8 @@ const MAILY_SHEET = mailyFixture();
 
 function HomeScreen() {
   const { lab } = useFeatures();
-  const [who, setWho] = useState<string | null>(null);
-  const assistant = ASSISTANTS.find((p) => p.id === who) ?? null;
+  const [who, setWho] = useState<string | null>(new URLSearchParams(window.location.search).get("who"));
+  const assistant = ASSISTANTS.find((p) => p.id === who) ?? (who === "olive" ? OLIVE : null);
   const [draft, setDraft] = useState("");
   const params = new URLSearchParams(window.location.search);
   const [sheet, setSheet] = useState<{ start: string | null; tab?: "library" | "schedule" | "about" } | null>(
@@ -3457,6 +3470,14 @@ function HomeScreen() {
   const g = which && GREET_CASES[which] ? pickGreeting(GREET_CASES[which]) : null;
   // `?cloud=1` has a cloud account connected.
   const cloud = params.get("cloud") === "1";
+  useEffect(() => {
+    publishPipAssistant(assistant?.id ?? null);
+    publishPipSignals({
+      ...PIP_SIGNALS_IDLE,
+      typing: !!draft.trim(),
+      greeting: g ? greetingPip(g.why) : "idle",
+    });
+  }, [assistant?.id, draft, g]);
   return (
     <>
     <MoreModelsProvider server={cloud ? CLOUD_SERVER : null} onAdded={async () => {}}>
@@ -3470,7 +3491,7 @@ function HomeScreen() {
           {id:"site", projectId:"pp2", title:"Review the new landing page", state:"working", updatedAt:new Date().toISOString()},
         ],
         night: {id:"last", endedAt:new Date().toISOString(), summary:"Three chats point to the same streaming bug.", pending:3},
-        project: () => {}, chat: () => {}, journal: () => {},
+        project: () => {}, chat: () => {}, journal: () => { window.location.hash = "journal"; },
       }}
       greeting={assistant ? (assistant.greeting ?? undefined) : g?.text}
       standing={assistant ? <AssistantBird who={assistant} size={80} /> : undefined}
@@ -3506,7 +3527,7 @@ function HomeScreen() {
         { id: "listen", label: "Listen to a call", icon: <GraphicEqRounded />, onClick: () => {} },
         { id: "review", label: "Review changes", icon: <ForkRightRounded />, onClick: () => {} },
       ]}
-      dream={{ line: "Three chats point to the same streaming bug.", onOpen: () => {} }}
+      dream={{ line: "Three chats point to the same streaming bug.", onOpen: () => { window.location.hash = "journal"; } }}
       ratchet={new URLSearchParams(window.location.search).get("ratchet") === "1" ? { line: overviewLine(OVERVIEW) ?? "", onOpen: () => {} } : null}
       news={
         new URLSearchParams(window.location.search).get("news") === "0" ? null : (
@@ -3518,6 +3539,7 @@ function HomeScreen() {
           />
         )
       }
+      after={new URLSearchParams(window.location.search).get("usage") === "1" ? <UsageAsk io={USAGE_IO} /> : undefined}
     />
     </>
   );
@@ -3525,9 +3547,24 @@ function HomeScreen() {
 
 /** The preview matches the app: Lab and learning stay off unless the URL says `lab=1`. `lab=0` also keeps them off. */
 const PreviewAbout = lazyPreview(() => import("./components/AboutOutrein"));
+const PreviewPipRig = lazyPreview(() => import("./art/pip/PipRigPreview").then((m) => ({ default: m.PipRigPreview })));
+
+/** The app shell clips html/body/#root. The browser preview is a gallery, so this root scrolls. */
+export function PreviewRoot({ children }: { children: ReactNode }) {
+  return (
+    <div className="preview-root" data-preview-root="">
+      {children}
+    </div>
+  );
+}
 
 export function PreviewApp() {
+  return <PreviewRoot>{previewBody()}</PreviewRoot>;
+}
+
+function previewBody() {
   if (window.location.hash === "#about") return <PreviewBoundary fallback={null}><PreviewAbout close={() => window.location.replace("?preview=1")} /></PreviewBoundary>;
+  if (window.location.hash === "#pip-rig") return <PreviewBoundary fallback={null}><PreviewPipRig /></PreviewBoundary>;
   primePreviewReleases();
   primePreviewLibrary();
   const lab = new URLSearchParams(window.location.search).get("lab") === "1";
@@ -3579,10 +3616,8 @@ function PreviewScreens() {
           onNewChatInProject={() => setScreen("chat")}
           onMoveToProject={() => {}}
           onSleep={() => setScreen("go-to-sleep")}
-          onOpenJournal={() => setScreen("journal")}
-          journalActive={screen === "journal" || screen === "journal-empty" || screen === "journal-logbook"}
           onOpenMemory={() => setScreen("memory-view")}
-          memoryActive={screen === "memory-view" || screen === "memory-scope"}
+          memoryActive={screen === "memory-view" || screen === "memory-scope" || screen === "memory-dreams" || screen === "journal" || screen === "journal-empty" || screen === "journal-logbook"}
           onOpenConnect={() => setScreen("connect")}
           connectActive={screen === "connect" || screen === "connect-on" || screen === "connect-code"}
           activityBadge={screen === "activity" || screen === "activity-failed" ? ACTIVITY_FEED.badge : 0}
@@ -4387,11 +4422,31 @@ function PreviewScreens() {
             </Box>
           </ScreenFrame>
         )}
-        {(screen === "memory-view" || screen === "memory-scope") && (
+        {(screen === "memory-view" || screen === "memory-scope" || screen === "memory-dreams" || screen === "journal" || screen === "journal-empty" || screen === "journal-logbook") && (
           <MemoryView
             fixture={PREVIEW_MEMORIES}
             projects={PREVIEW_PROJECTS}
             startEditingScope={screen === "memory-scope" ? "m-beds" : null}
+            tab={screen === "memory-view" || screen === "memory-scope" ? "memory" : "dreams"}
+            dreamsDot={screen !== "journal-empty"}
+            onTabChange={(next) => {
+              const nextHash = next === "dreams" ? "memory-dreams" : "memory-view";
+              if (window.location.hash.replace("#", "") === nextHash) setScreen(nextHash);
+              else window.location.hash = nextHash;
+            }}
+            journal={{
+              initialTab: screen === "journal-logbook" ? "logbook" : "nights",
+              logFixtures: RUN_LOGS,
+              onOpenRatchet: () => setScreen("project-runs"),
+              logbookFixture: screen === "journal-empty" ? [] : new URLSearchParams(window.location.search).get("running") === "1" ? LOGBOOK_RUNNING : LOGBOOK,
+              onOpenChat: () => setScreen("chat"),
+              onSleep: () => setScreen("go-to-sleep"),
+              fixture:
+                screen === "journal" || screen === "memory-dreams"
+                  ? { nights: JOURNAL_NIGHTS, details: journalDetails(), maps: { n1: NIGHT_MAP } }
+                  : { nights: [], details: {} },
+              stillMap: new URLSearchParams(window.location.search).has("still"),
+            }}
           />
         )}
         {(screen === "connect" || screen === "connect-on" || screen === "connect-code") && (
@@ -4453,22 +4508,6 @@ function PreviewScreens() {
               />
             </Box>
           </ScreenFrame>
-        )}
-        {(screen === "journal" || screen === "journal-empty" || screen === "journal-logbook") && (
-          <DreamJournal
-            initialTab={screen === "journal-logbook" ? "logbook" : "nights"}
-            logFixtures={RUN_LOGS}
-            onOpenRatchet={() => setScreen("project-runs")}
-            logbookFixture={screen === "journal-empty" ? [] : new URLSearchParams(window.location.search).get("running") === "1" ? LOGBOOK_RUNNING : LOGBOOK}
-            onOpenChat={() => setScreen("chat")}
-            onSleep={() => setScreen("go-to-sleep")}
-            fixture={
-              screen === "journal"
-                ? { nights: JOURNAL_NIGHTS, details: journalDetails(), maps: { n1: NIGHT_MAP } }
-                : { nights: [], details: {} }
-            }
-            stillMap={new URLSearchParams(window.location.search).has("still")}
-          />
         )}
         {(screen === "sleep" || screen === "sleep-dream" || screen === "drowsy") && (
           <SleepScreen
@@ -4567,10 +4606,10 @@ function PreviewScreens() {
             libraryFixture={LIBRARY}
             usageFixture={USAGE}
             ratchetFixture={screen === "project-ratchet" ? RATCHET_INTERVIEW : screen === "project-charter" ? RATCHET_DRAFT : screen === "project-measure" ? RATCHET_PROJECT : screen === "project-backlog" || screen === "project-runs" || screen === "project-review" || screen === "project-nights" ? RATCHET_APPROVED : null}
-            backlogFixture={screen === "project-backlog" || screen === "project-runs" || screen === "project-review" || screen === "project-nights" ? BACKLOG : undefined}
+            backlogFixture={screen === "project-measure" ? BACKLOG_PROJECT : screen === "project-backlog" || screen === "project-runs" || screen === "project-review" || screen === "project-nights" ? BACKLOG : undefined}
             runFixture={screen === "project-measure" ? RUN_PROJECT : screen === "project-runs" ? RUN_STATUS : screen === "project-review" ? RUN_IDLE : screen === "project-nights" ? RUN_NIGHTS : undefined}
             nightFixture={screen === "project-nights" ? NIGHT_PLAN : null}
-            digestFixture={screen === "project-nights" ? DIGEST : null}
+            digestFixture={screen === "project-nights" ? DIGEST : screen === "project-measure" ? DIGEST_PROJECT : null}
             logFixtures={RUN_LOGS}
             measurementFixture={screen === "project-measure" ? (new URLSearchParams(window.location.search).get("fresh") ? null : MEASUREMENT) : undefined}
             onOpenLogbook={() => setScreen("journal-logbook")}
@@ -4579,7 +4618,7 @@ function PreviewScreens() {
           />
         )}
         {(screen === "home" || runningScreen) && <HomeScreen />}
-        <RunningNow open={runningScreen} onClose={() => setScreen("home")} onOpen={() => setScreen("chat")} onOpenModels={() => setScreen("settings")} status={PREVIEW_STATUS} />
+        <RunningNow open={runningScreen} onClose={() => setScreen("home")} onOpen={() => setScreen("chat")} onOpenModels={() => setScreen("settings")} onOpenActivity={() => setScreen("activity")} status={PREVIEW_STATUS} />
         {screen === "plates" && <PlatesScreen />}
         {(screen === "welcome" ||
           screen === "welcome-empty" ||
@@ -4924,6 +4963,14 @@ function PreviewScreens() {
                   { name: "TextEdit", bundleId: "com.apple.TextEdit", pid: 3 },
                 ],
               }}
+            />
+          </Box>
+        )}
+        {screen === "phone-settings" && (
+          <Box sx={{ flex: 1, overflow: "auto", p: 4 }}>
+            <PhoneSection
+              fixture={PHONES[new URLSearchParams(window.location.search).get("at") ?? "none"]}
+              tailscale={TAILSCALE[new URLSearchParams(window.location.search).get("tailscale") ?? "off"]}
             />
           </Box>
         )}
@@ -5338,7 +5385,7 @@ function PreviewScreens() {
           onClose={() => setScreen("home")}
           commands={[
             { id: "new", section: "Actions", title: "New chat", hint: "⌘N", run: () => setScreen("home") },
-            { id: "hub", section: "Go", title: "Model hub", hint: "⌘1", run: () => setScreen("explore") },
+            { id: "hub", section: "Go", title: "Models", hint: "⌘1", run: () => setScreen("explore") },
             { id: "recipes", section: "Go", title: "Recipes", run: () => setScreen("recipes") },
             { id: "runs", section: "Go", title: "Runs", hint: "⌘4", run: () => setScreen("runs") },
             { id: "settings", section: "Go", title: "Settings", hint: "⌘,", run: () => setScreen("settings") },
@@ -5392,8 +5439,14 @@ function PreviewScreens() {
             />
           </ScreenFrame>
         )}
+        {screen === "usage" && <UsageSheet open io={USAGE_IO} onClose={() => {}} />}
         {(screen === "settings" || screen === "update-settings" || screen === "cli-settings") && (
-          <SettingsDialog open onClose={() => {}} workspace={null} />
+          <SettingsDialog
+            open
+            onClose={() => {}}
+            workspace={null}
+            initialTab={new URLSearchParams(window.location.search).get("tab") === "mcp" ? "mcp" : undefined}
+          />
         )}
         {(screen === "import" || screen === "import-preview" || screen === "import-progress" || screen === "import-done" || screen === "import-error") && (
           <ImportSheet

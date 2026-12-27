@@ -32,6 +32,11 @@ const state = (calendar: Partial<ConnectedApps["apps"][0]> = {}, notion: WebApp 
 afterEach(() => vi.restoreAllMocks());
 
 describe("ConnectView", () => {
+  it("points MCP servers to Settings › Servers & Search", () => {
+    render(<ConnectView fixture={state()} onTry={() => {}} onOpenPlugins={() => {}} />);
+    expect(screen.getByText(/MCP servers and web search are in Settings › Servers & Search/)).toBeTruthy();
+  });
+
   it("connects an app, says what it found, and offers something to ask", async () => {
     vi.spyOn(api, "getConnectedApps").mockResolvedValue(state());
     const connect = vi.spyOn(api, "connectApp").mockResolvedValue(state({ on: true, access: "granted", places }));

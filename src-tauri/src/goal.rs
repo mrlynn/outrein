@@ -153,6 +153,12 @@ pub struct GoalSpec {
     /// edits may not touch (self-improvement goals).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub protected: Vec<String>,
+    /// The check may already pass and must keep passing: the goal works
+    /// towards something the check doesn't see (more tests, a smaller
+    /// build), and is done when it has changed something and the check
+    /// still passes. Ratchet's tests and perf lanes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_passing: bool,
 }
 
 impl GoalSpec {
@@ -957,6 +963,11 @@ fn check_block(entry: &ProgressEntry, full_output: Option<&str>) -> String {
     let output = full_output
         .map(|o| tail(o, PROMPT_OUTPUT))
         .unwrap_or_else(|| entry.check_tail.clone());
+    if entry.check_passed {
+        return format!(
+            "The check passes. It must still pass when you're done. The end of its output:\n```\n{output}\n```"
+        );
+    }
     format!(
         "The check failed (exit {}). The end of its output:\n```\n{}\n```",
         entry.check_code, output
@@ -966,6 +977,21 @@ fn check_block(entry: &ProgressEntry, full_output: Option<&str>) -> String {
 /// The first turn's message.
 pub fn first_prompt(goal: &Goal, baseline: Option<(&ProgressEntry, &str)>) -> String {
     let spec = &goal.spec;
+    if spec.keep_passing {
+        let mut out = format!(
+            "Goal: {}\n\nYou are in Goal mode. This check command passes now and must still pass when you're done:\n\n    {}\n\nThe harness runs it after each of your turns. The goal is done once you have changed files and the check passes; your change is then measured.\n\n{}\n\nEach turn: make focused progress and end your reply with a short progress note: what you changed and what is left. Budget: up to {} turns and {} minutes.",
+            spec.objective,
+            spec.check_command,
+            where_note(goal),
+            spec.max_turns,
+            spec.max_minutes,
+        );
+        if let Some((entry, output)) = baseline {
+            out.push_str("\n\nBefore you start: ");
+            out.push_str(&check_block(entry, Some(output)));
+        }
+        return out;
+    }
     let mut out = format!(
         "Goal: {}\n\nYou are in Goal mode. You will work over several turns until this check command passes:\n\n    {}\n\nThe harness runs the check after each of your turns and shows you the result. The goal counts as done only when the check exits 0, not when you say so.\n\n{}\n\nEach turn: make focused progress, run the check or a faster part of it yourself when that helps, and end your reply with a short progress note: what you changed and what is left. Budget: up to {} turns and {} minutes.",
         spec.objective,
@@ -1387,7 +1413,7 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
             trace_id: None,
             error: None,
         });
-        if check.passed {
+        if check.passed && !goal.spec.keep_passing {
             // A check that passes before any work can't tell when the goal is
             // met (a build passes with a runtime error in it), so this is not a
             // pass: the person picks a check that fails now.
@@ -1604,7 +1630,9 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
             error: error.clone(),
         });
         goal.elapsed_secs = base_elapsed + run_started.elapsed().as_secs();
-        if check.passed {
+        // Keep-passing goals are done only once they have changed something.
+        let changed = !goal.spec.keep_passing || goal.progress.iter().any(|e| e.files_changed > 0);
+        if check.passed && changed {
             finish(
                 state,
                 &mut goal,
@@ -1772,6 +1800,7 @@ mod tests {
             worktree: true,
             folder: None,
             protected: Vec::new(),
+            keep_passing: false,
         }
     }
 
