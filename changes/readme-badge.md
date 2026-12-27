@@ -1,0 +1,1 @@
+- **The README badge is ours now.** The download badge is an SVG Outrein renders itself instead of a Shields.io image. When a stable release is published, a small pull request moves it to the new version; drafts and prereleases leave it alone.
