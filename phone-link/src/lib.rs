@@ -7,12 +7,14 @@
 
 mod invite;
 mod proto;
+mod relay;
 mod wire;
 mod words;
 
 pub use invite::Invite;
 pub use proto::*;
-pub use wire::{Error, Receiver, Sender, accept, connect, endpoint, lost};
+pub use relay::{relay, usual_relays};
+pub use wire::{Error, Receiver, Sender, accept, connect, endpoint, lost, relayed, watch_relays};
 pub use words::words;
 
 pub use iroh::endpoint::Connection;

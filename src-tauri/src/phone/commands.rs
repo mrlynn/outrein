@@ -6,6 +6,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::serve::{self, AnyHost, Host, Status};
+use super::tailscale::{self, Tailscale};
 use crate::AppState;
 use crate::error::AppResult;
 
@@ -48,6 +49,26 @@ pub async fn phone_turn(app: AppHandle, on: bool) -> AppResult<Status> {
         serve::close(&host).await?;
     }
     serve::status(&host).await
+}
+
+/// Lets phones reach this Mac from other networks too, through `relay` or the
+/// usual ones when it is empty.
+#[tauri::command]
+pub async fn phone_away(app: AppHandle, on: bool, relay: String) -> AppResult<Status> {
+    let host = host(app);
+    serve::away(&host, on, &relay).await?;
+    serve::status(&host).await
+}
+
+#[tauri::command]
+pub async fn phone_tailscale() -> AppResult<Tailscale> {
+    Ok(tailscale::look().await)
+}
+
+#[tauri::command]
+pub async fn phone_tailscale_show() -> AppResult<bool> {
+    let shown = tokio::task::spawn_blocking(tailscale::show).await;
+    Ok(shown.unwrap_or(false))
 }
 
 /// Shows a code for one phone.

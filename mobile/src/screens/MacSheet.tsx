@@ -20,8 +20,8 @@ export function MacSheet({ open, onClose }: { open: boolean; onClose: () => void
         {tour
           ? "This Mac is made of paper, and so are its chats. Connect your own when you’re ready."
           : mac.awake
-            ? "Connected on your own network. Your chats stay on the Mac, and this phone only shows them."
-            : "Not answering right now. This phone keeps looking for it."}
+            ? "Connected, and only your two devices can read what they say. Your chats stay on the Mac, and this phone only shows them."
+            : `Not answering right now. This phone keeps looking for it.${mac.tailscale ? " Away from home it needs Tailscale turned on, here and on the Mac." : ""}`}
       </p>
       {tour
         ? <Button className="wide" variant="contained" onClick={leave}>Connect your Mac</Button>

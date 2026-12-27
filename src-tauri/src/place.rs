@@ -7,7 +7,7 @@
 //! watching (dreaming, goals, Ratchet, notes on a finished thread) stays home
 //! even when someone adds a new kind of it and forgets this file.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 
 use serde::{Deserialize, Serialize};
 
@@ -53,16 +53,18 @@ fn of_address(url: &str) -> Place {
     if own { Place::Network } else { Place::Cloud }
 }
 
+/// 100.64.0.0/10 is what Tailscale hands out.
+pub fn is_tailscale(ip: Ipv4Addr) -> bool {
+    let [a, b, ..] = ip.octets();
+    a == 100 && (64..128).contains(&b)
+}
+
 fn of_ip(ip: IpAddr) -> Place {
     if ip.is_loopback() || ip.is_unspecified() {
         return Place::ThisMac;
     }
     let own = match ip {
-        IpAddr::V4(ip) => {
-            let [a, b, ..] = ip.octets();
-            // 100.64.0.0/10 is what Tailscale hands out.
-            ip.is_private() || ip.is_link_local() || (a == 100 && (64..128).contains(&b))
-        }
+        IpAddr::V4(ip) => ip.is_private() || ip.is_link_local() || is_tailscale(ip),
         IpAddr::V6(ip) => ip.is_unique_local() || ip.is_unicast_link_local(),
     };
     if own { Place::Network } else { Place::Cloud }

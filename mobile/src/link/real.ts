@@ -13,7 +13,7 @@ type Why = "notACode" | "unreachable" | "badCode" | "declined" | "removed" | "ve
 
 /** What the phone's own core says. The same as `News` in mobile/src-tauri/src/keeper.rs. */
 export type News =
-  | { is: "mac"; name: string | null }
+  | { is: "mac"; name: string | null; tailscale: boolean }
   | { is: "here"; here: boolean }
   | { is: "words"; words: string }
   | { is: "refused"; why: Why }
@@ -33,7 +33,7 @@ interface Note {
 
 const WHY: Record<Why, string> = {
   notACode: "That isn’t a code from Outrein. On your Mac, open Settings, then Phone, and choose Add a phone.",
-  unreachable: "Your Mac didn’t answer. Check that both are on the same Wi-Fi, and that Outrein may use the local network in this phone’s settings.",
+  unreachable: "Your Mac didn’t answer. Check that both are on the same Wi-Fi, or both use Tailscale, and that Outrein may use the local network in this phone’s settings.",
   badCode: "That code has been used or is too old. Ask your Mac for a new one.",
   declined: "Your Mac didn’t let this phone in. You can try again with a new code.",
   removed: "This phone was removed on your Mac. Scan a new code to come back.",
@@ -71,6 +71,7 @@ function kept(): Note[] {
 /** The link to the person's own Mac. Ready once it knows whether there is one. */
 export async function realLink({ onTour, core = tauri }: { onTour: () => void; core?: Core }): Promise<Link> {
   let mac: string | null = null;
+  let tailscale = false;
   let here = false;
   let looking = true;
   let meeting: Meeting | null = null;
@@ -126,7 +127,7 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
     now = {
       paired: mac !== null,
       meeting,
-      mac: { name: mac ?? "your Mac", awake: here, looking: !here && looking },
+      mac: { name: mac ?? "your Mac", awake: here, looking: !here && looking, tailscale },
       trouble,
       // Nothing can be answered, and nothing is known to run, while the Mac is away.
       asks: here ? asks.filter((a) => !answered.has(a.id)) : [],
@@ -208,6 +209,7 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
   await core.hear((n) => {
     if (n.is === "mac") {
       mac = n.name;
+      tailscale = n.tailscale;
       if (mac) meeting = null;
       else {
         [asks, jobs, lines, page, open, notes] = [[], [], [], null, null, []];
@@ -235,7 +237,9 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
     }
     draw();
   });
-  mac = await core.call<string | null>("link_begin");
+  const known = await core.call<Extract<News, { is: "mac" }> | null>("link_begin");
+  mac = known?.name ?? null;
+  tailscale = !!known?.tailscale;
   look();
   draw();
 

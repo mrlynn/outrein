@@ -1,5 +1,6 @@
 //! What the phone keeps: its own key, and which Mac it belongs to.
 
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 
 use outrein_phone_link::SecretKey;
@@ -11,6 +12,20 @@ pub struct Mac {
     pub id: String,
     pub name: String,
     pub at: Vec<String>,
+    /// Relays that reach it from another network, when its owner allows that.
+    #[serde(default)]
+    pub relays: Vec<String>,
+}
+
+impl Mac {
+    /// It can be reached from anywhere while Tailscale is on.
+    pub fn on_tailscale(&self) -> bool {
+        self.at.iter().any(|a| {
+            let ip = a.rsplit_once(':').map(|(ip, _)| ip.parse::<Ipv4Addr>());
+            // 100.64.0.0/10 is what Tailscale hands out.
+            matches!(ip, Some(Ok(ip)) if ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64)
+        })
+    }
 }
 
 fn file(dir: &Path) -> PathBuf {

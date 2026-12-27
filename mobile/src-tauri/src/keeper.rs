@@ -25,6 +25,8 @@ pub enum News {
     /// The Mac's name, or nothing when this phone belongs to none.
     Mac {
         name: Option<String>,
+        /// Tailscale would reach it from another network.
+        tailscale: bool,
     },
     Here {
         here: bool,
@@ -99,8 +101,8 @@ impl Keeper {
     }
 
     /// The Mac's name, when there is one.
-    pub fn mac(&self) -> Option<String> {
-        keep::mac(&self.dir).map(|m| m.name)
+    pub fn mac(&self) -> Option<Mac> {
+        keep::mac(&self.dir)
     }
 
     /// The screens are listening. Before that, what the Mac says would be lost,
@@ -130,7 +132,10 @@ impl Keeper {
         keep::set_mac(&self.dir, None).map_err(|e| e.to_string())?;
         self.invited.lock().unwrap().take();
         self.turn.send_modify(|n| *n += 1);
-        self.say(News::Mac { name: None });
+        self.say(News::Mac {
+            name: None,
+            tailscale: false,
+        });
         Ok(())
     }
 
@@ -195,11 +200,14 @@ impl Keeper {
             secret: String::new(),
         };
         let mut met = false;
-        match self.call(&to, hello, &mut met).await {
+        match self.call(&to, &mac.relays, hello, &mut met).await {
             Ok(End::Refused(why)) => {
                 if why == Why::Removed {
                     let _ = keep::set_mac(&self.dir, None);
-                    self.say(News::Mac { name: None });
+                    self.say(News::Mac {
+                        name: None,
+                        tailscale: false,
+                    });
                 }
                 self.say(News::Refused { why });
                 LONGEST_WAIT
@@ -222,7 +230,7 @@ impl Keeper {
                 name: device().into(),
                 secret: invite.secret.clone(),
             };
-            match self.call(&invite, hello, &mut met).await {
+            match self.call(&invite, &[], hello, &mut met).await {
                 Ok(End::Refused(why)) => break Some(why),
                 // Paired, and then the link went: the usual calls take over.
                 _ if met => break None,
@@ -240,13 +248,21 @@ impl Keeper {
 
     /// One link, from the first word to the last. `met` says the Mac let this
     /// phone in.
-    async fn call(&self, to: &Invite, hello: ToMac, met: &mut bool) -> Result<End, Why> {
+    async fn call(
+        &self,
+        to: &Invite,
+        relays: &[String],
+        hello: ToMac,
+        met: &mut bool,
+    ) -> Result<End, Why> {
         let pairing = matches!(hello, ToMac::Pair { .. });
         let key = keep::key(&self.dir).map_err(|_| Why::Locked)?;
         // A new one each time: phones take sockets away from apps that sleep.
-        let own = endpoint(key, 0).await.map_err(|_| Why::Unreachable)?;
+        let own = endpoint(key, 0, relays)
+            .await
+            .map_err(|_| Why::Unreachable)?;
         let end = async {
-            let found = connect(&own, to.mac, &to.at).await;
+            let found = connect(&own, to.mac, &to.at, relays).await;
             let (conn, mut tx, rx) = found.map_err(|_| Why::Unreachable)?;
             if tx.send(&hello).await.is_err() {
                 return Ok(End::Lost);
@@ -299,7 +315,7 @@ impl Keeper {
                         Refusal::Declined => Why::Declined,
                         Refusal::Version => Why::Version,
                     }),
-                    Some(ToPhone::Welcome { mac, at }) => {
+                    Some(ToPhone::Welcome { mac, at, relays }) => {
                         *met = true;
                         let mut at = at;
                         for old in &to.at {
@@ -307,10 +323,10 @@ impl Keeper {
                                 at.push(old.clone());
                             }
                         }
-                        let kept = Mac { id: to.mac.to_string(), name: mac.clone(), at };
+                        let kept = Mac { id: to.mac.to_string(), name: mac.clone(), at, relays };
                         let _ = keep::set_mac(&self.dir, Some(&kept));
                         *self.out.lock().unwrap() = Some(out.clone());
-                        self.say(News::Mac { name: Some(mac) });
+                        self.say(News::Mac { name: Some(mac), tailscale: kept.on_tailscale() });
                         self.say(News::Here { here: true });
                     }
                     Some(what) if *met => self.say(News::Said { what }),
@@ -367,7 +383,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn it_pairs_comes_back_and_leaves_when_it_is_told_to() {
-        let mac = endpoint(SecretKey::generate(), 0).await.unwrap();
+        let mac = endpoint(SecretKey::generate(), 0, &[]).await.unwrap();
         let port = mac.bound_sockets()[0].port();
         let invite = Invite {
             mac: mac.id(),
@@ -394,10 +410,11 @@ mod tests {
         let welcome = ToPhone::Welcome {
             mac: "Studio".into(),
             at: vec![format!("127.0.0.1:{port}")],
+            relays: Vec::new(),
         };
         tx.send(&welcome).await.unwrap();
         until(&heard, |n| *n == News::Here { here: true }).await;
-        assert_eq!(keeper.mac(), Some("Studio".into()));
+        assert_eq!(keeper.mac().unwrap().name, "Studio");
         assert!(
             !heard
                 .lock()

@@ -65,6 +65,10 @@ pub enum ToPhone {
         /// Where to look for it next time.
         #[serde(default)]
         at: Vec<String>,
+        /// Relays that reach it from another network. None when the person
+        /// hasn't turned that on.
+        #[serde(default)]
+        relays: Vec<String>,
     },
     /// The Mac hangs up after this.
     Refused {

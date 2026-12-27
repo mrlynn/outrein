@@ -1017,6 +1017,17 @@ export interface PhoneStatus {
     asking: { name: string; words: string } | null;
   } | null;
   trouble: string | null;
+  /** Phones may come from other networks too, through `relay`, or the usual ones when it is empty. */
+  away: boolean;
+  relay: string;
+  /** A phone on another network could come in right now. */
+  reachable: boolean;
+}
+
+/** Whether Tailscale is on this Mac, and whether a phone is signed in to the same account. */
+export interface Tailscale {
+  mac: "absent" | "off" | "on";
+  phone: boolean;
 }
 
 export interface GitPractices {
@@ -4391,6 +4402,10 @@ export const api = {
   phoneInvite: () => invoke<PhoneStatus>("phone_invite"),
   phoneUninvite: () => invoke<PhoneStatus>("phone_uninvite"),
   phoneConfirm: (yes: boolean) => invoke<PhoneStatus>("phone_confirm", { yes }),
+  phoneAway: (on: boolean, relay: string) => invoke<PhoneStatus>("phone_away", { on, relay }),
+  phoneTailscale: () => invoke<Tailscale>("phone_tailscale"),
+  /** Brings Tailscale's window to the front. False when it has none. */
+  phoneTailscaleShow: () => invoke<boolean>("phone_tailscale_show"),
   phoneRemove: (id: string) => invoke<PhoneStatus>("phone_remove", { id }),
   getGitPractices: () => invoke<GitPractices>("get_git_practices"),
   saveGitPractices: (settings: GitSettings) => invoke<GitSettings>("save_git_practices", { settings }),
