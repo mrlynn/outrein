@@ -65,7 +65,7 @@ Set `OUTREIN_PHONE_RELAY` as well to have it use a relay, such as `http://127.0.
 OUTREIN_PHONE_LINK=/tmp/phone-link.txt cargo test --manifest-path src-tauri/Cargo.toml a_mac_for_a_real_phone -- --ignored --nocapture
 ```
 
-What a phone can ask for is all in `phone-link/src/proto.rs`. There is no message for "always allow", a setting or a folder, so a changed app can't ask for one either.
+What a phone can ask for is all in `phone-link/src/proto.rs`. A phone can pick who answers in a chat, but never a cloud model. There is no message for "always allow", a setting or a folder, so a changed app can't ask for one either.
 
 ## Where things are
 
@@ -75,6 +75,7 @@ What a phone can ask for is all in `phone-link/src/proto.rs`. There is no messag
 | `src/screens/` | Pair, Perch, a chat, and a question |
 | `src/link/link.ts` | All the phone may ask of the Mac |
 | `src/link/real.ts` | The Mac, as the app reaches it |
+| `src/screens/WhoSheet.tsx` | Who answers: Pip or an assistant, and the model |
 | `src/link/shelf.ts` | The latest chats, kept to read while the Mac is away |
 | `src/link/demo.ts` | The stand-in for the Mac, for browsers and "Look around first" |
 | `src-tauri/src/keeper.rs` | Calls the Mac, and calls again when it went away |

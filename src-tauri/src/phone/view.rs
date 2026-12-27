@@ -3,8 +3,8 @@
 use std::collections::{HashMap, HashSet};
 
 use outrein_phone_link::{
-    Ask, Change, ChatLine, ChatUpdate, ENTRIES, Entry, FileChange, Home, Job, KEPT, Request, Step,
-    StepState,
+    Ask, Assistant, Change, ChatLine, ChatUpdate, Choices, ENTRIES, Entry, FileChange, Home, Job,
+    KEPT, Model, Request, Step, StepState,
 };
 use serde_json::Value;
 
@@ -14,7 +14,7 @@ use crate::changeset::{self, ChangesetDecision, ChangesetView};
 use crate::db::{self, Message, StoredToolCall};
 use crate::error::AppResult;
 use crate::plan::PlanDecision;
-use crate::{AppState, activity, backend, menubar, place, runtime};
+use crate::{AppState, activity, backend, menubar, place, profiles, runtime};
 
 const CHATS: usize = 30;
 /// An ask whose text is longer than this is answered on the Mac. Cutting it
@@ -448,6 +448,7 @@ pub struct Saved {
     pub title: String,
     model: Option<String>,
     cloud: Option<String>,
+    assistant: Option<Assistant>,
     entries: Vec<Entry>,
     /// Entries before the first one that is sent.
     before: usize,
@@ -462,6 +463,7 @@ pub fn saved(state: &AppState, chat: &str) -> AppResult<Option<Saved>> {
     };
     let messages = db::messages_with_tool_results_in_order(&db::list_messages(&conn, chat)?);
     let cloud = away(&conn, &model)?;
+    let assistant = profiles::for_conversation(&conn, chat)?.map(|p| assistant(&p));
     drop(conn);
     let live = hub::live(chat);
     let waiting: HashSet<String> = {
@@ -480,6 +482,7 @@ pub fn saved(state: &AppState, chat: &str) -> AppResult<Option<Saved>> {
         title,
         model: (!model.is_empty()).then_some(model),
         cloud,
+        assistant,
         entries,
         before,
         waits,
@@ -495,6 +498,75 @@ fn away(conn: &rusqlite::Connection, model: &str) -> AppResult<Option<String>> {
     Ok(on
         .filter(|b| place::of_model(b, name) == place::Place::Cloud)
         .map(|b| b.name.clone()))
+}
+
+fn assistant(p: &profiles::Profile) -> Assistant {
+    let said = |s: &Option<String>| s.clone().filter(|s| !s.trim().is_empty());
+    let job = p.system_prompt.trim().lines().next().unwrap_or_default();
+    Assistant {
+        id: p.id.clone(),
+        name: p.name.clone(),
+        about: said(&p.tagline).unwrap_or_else(|| job.chars().take(90).collect()),
+        look: said(&p.look),
+        icon: said(&p.icon),
+        model: said(&p.model).map(|m| short_model(&m)),
+    }
+}
+
+/// Whether an assistant brings a cloud model, which a phone never starts.
+pub fn costs(conn: &rusqlite::Connection, p: &profiles::Profile) -> AppResult<bool> {
+    for m in [&p.model, &p.fast_model, &p.heavy_model]
+        .into_iter()
+        .flatten()
+    {
+        if away(conn, m)?.is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether a phone may pick this model: its server is on, and isn't in the cloud.
+pub fn may_pick(conn: &rusqlite::Connection, model: &str) -> AppResult<bool> {
+    let (server, _) = backend::split_key(model);
+    let on = backend::load(conn)?
+        .iter()
+        .any(|b| b.id == server && b.enabled);
+    Ok(on && away(conn, model)?.is_none())
+}
+
+/// Who can answer, as far as the phone may choose.
+pub fn choices(state: &AppState, list: &backend::ModelList) -> AppResult<Choices> {
+    let usual = model_for_new_chat(state).map_or_else(
+        |_| String::new(),
+        |(model, auto)| match auto {
+            true => "Auto".into(),
+            false => short_model(&model),
+        },
+    );
+    let conn = state.db.lock().unwrap();
+    let mut assistants = Vec::new();
+    for p in profiles::list(&conn)? {
+        if !costs(&conn, &p)? {
+            assistants.push(assistant(&p));
+        }
+    }
+    let talks = |m: &&backend::ModelEntry| {
+        m.capabilities.chat != Some(false)
+            && m.capabilities.embeddings != Some(true)
+            && m.place != place::Place::Cloud
+            && m.price.is_none()
+    };
+    let models = list.models.iter().filter(talks).map(|m| Model {
+        key: m.key.clone(),
+        name: short_model(&m.key),
+        on: m.backend_name.clone(),
+    });
+    Ok(Choices {
+        assistants,
+        models: models.collect(),
+        usual,
+    })
 }
 
 /// The model a chat started on a phone uses: the one the window has picked,
@@ -547,6 +619,7 @@ impl Saved {
             id: id.into(),
             title: self.title.clone(),
             made_by,
+            assistant: self.assistant.clone(),
             busy: live.running,
             status: match (live.running, self.waits, writing) {
                 (true, true, _) => "Waiting for you".into(),
@@ -751,11 +824,19 @@ pub fn sensible(what: &Request) -> bool {
     match what {
         Request::Open { chat } => chat.as_deref().is_none_or(id),
         Request::Keep { chats } => chats.len() <= KEPT && chats.iter().all(|c| id(c)),
-        Request::Say { chat, id: said, .. } => id(chat) && id(said),
+        Request::Say {
+            chat,
+            id: said,
+            with,
+            ..
+        } => {
+            let picked = with.iter().flat_map(|w| [&w.assistant, &w.model]);
+            id(chat) && id(said) && picked.flatten().all(|p| id(p))
+        }
         Request::Answer { id: ask, .. } => id(ask),
         Request::Apply { id: ask, files } => id(ask) && !files.is_empty(),
         Request::Stop { job } => id(job),
-        Request::Ping => true,
+        Request::Ping | Request::Choices => true,
     }
 }
 

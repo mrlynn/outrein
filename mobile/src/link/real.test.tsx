@@ -185,6 +185,47 @@ test("an older Mac isn't asked for chats to keep, and what was open is kept anyw
   expect(l.get().chats[0].entries).toMatchObject([{ text: "Hello" }]);
 });
 
+test("who answers is said with a new chat, and with the next message of an old one", async () => {
+  const l = await link();
+  says(home());
+  expect(l.get().choices).toBeNull();
+  expect(asked.some((a) => a.ask === "choices")).toBe(false);
+  says({ is: "here", here: true, level: 2 });
+  const wren = { id: "w", name: "Wren", about: "Writes", look: "reader" };
+  const gemma = { key: "ollama::gemma", name: "Gemma", on: "Ollama" };
+  const all = (assistants = [wren]): News => ({ is: "said", what: { is: "choices", assistants, models: [gemma], usual: "Qwen" } });
+  expect(asked.at(-1)).toEqual({ ask: "choices" });
+  says(all());
+
+  // Nothing is said when nothing was picked.
+  l.send(null, "Hello");
+  await turn();
+  expect(asked.at(-1)).toMatchObject({ ask: "say", with: undefined });
+  l.pick(null, { assistant: wren, model: null });
+  const id = l.send(null, "Hello Wren");
+  await turn();
+  expect(asked.at(-1)).toMatchObject({ chat: id, with: { assistant: "w", model: null } });
+
+  l.open("c1");
+  says(page(["Hello"]));
+  l.pick("c1", { assistant: null, model: gemma });
+  expect(l.get().chats.find((c) => c.id === "c1")).toMatchObject({ fresh: true, who: { model: { name: "Gemma" } } });
+  l.send("c1", "And now?");
+  await turn();
+  expect(asked.at(-1)).toMatchObject({ chat: "c1", with: { assistant: null, model: "ollama::gemma" } });
+  says(page(["Hello", "And now?"]));
+  expect(l.get().chats.find((c) => c.id === "c1")).toMatchObject({ fresh: false });
+  l.send("c1", "More");
+  await turn();
+  expect(asked.at(-1)).toMatchObject({ text: "More", with: undefined });
+
+  // The next launch remembers, until the Mac no longer has her.
+  const again = await link("Studio", false);
+  expect(again.get().who.assistant?.name).toBe("Wren");
+  says(all([]));
+  expect(again.get().who).toEqual({ assistant: null, model: null });
+});
+
 test("when", () => {
   const now = new Date(2026, 11, 26, 20, 0).getTime();
   const ago = (hours: number) => when(now - hours * 3_600_000, now);

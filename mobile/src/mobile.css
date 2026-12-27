@@ -88,6 +88,24 @@ body { font-size: 17px; line-height: 1.45; -webkit-tap-highlight-color: transpar
 .ruffle { animation: ruffle 3.6s ease-in-out infinite; transform-origin: 6% 72%; }
 @keyframes ruffle { 0%, 100% { transform: rotate(2deg); } 50% { transform: rotate(-5deg); } }
 
+/* Who answers */
+.who { flex: none; font: inherit; font-size: 15px; color: var(--oh-label-2); min-height: 44px; min-width: 0; }
+.who .MuiSvgIcon-root { font-size: 20px; flex: none; }
+.perch > .who { align-self: flex-start; margin: 0 12px; padding: 0 12px 0 18px; }
+.perch > .who b { font-weight: 600; color: var(--oh-label); margin-right: 0.3em; }
+.chat-bar .who { max-width: 100%; justify-content: flex-start; font-size: 14px; min-height: 0; }
+/* The line is thin, but a thumb finds it. */
+.chat-bar .who::before { content: ""; position: absolute; inset: -6px 0 -14px; }
+.chat-bar .who > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-typing] .perch > .who { display: none; }
+.ask-sheet.who-sheet.MuiDrawer-paper { overflow-y: auto; max-height: calc(100% - var(--top) - 24px); padding-top: 28px; }
+.who-sheet h3 { font-size: 14px; font-weight: 600; color: var(--oh-label-2); margin: 22px 0 0; }
+.who-sheet [role="radiogroup"]:first-of-type { margin-top: 10px; }
+.choice { min-height: 62px; justify-content: flex-start; }
+.choice .row-words { flex: 1; }
+.choice .MuiSvgIcon-root { color: var(--oh-accent); flex: none; }
+.choice-bird { width: 48px; height: 48px; flex: none; }
+
 /* Writing to Pip */
 .composer {
   flex: none;

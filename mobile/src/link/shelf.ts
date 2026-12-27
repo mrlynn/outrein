@@ -1,4 +1,4 @@
-import type { Entry } from "./link";
+import type { Assistant, Entry } from "./link";
 
 export interface ChatLine { id: string; title: string; at: number; busy: boolean }
 
@@ -7,6 +7,7 @@ export interface Page {
   id: string;
   title: string;
   madeBy: string;
+  assistant?: Assistant | null;
   busy: boolean;
   status: string;
   entries: Entry[];

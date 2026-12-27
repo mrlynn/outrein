@@ -1,12 +1,15 @@
 import { useState } from "react";
 import { Button, ButtonBase } from "@mui/material";
-import { Pip, type PipState } from "../../../src/art/pip/Pip";
+import ExpandMoreRounded from "@mui/icons-material/ExpandMoreRounded";
+import type { PipState } from "../../../src/art/pip/Pip";
 import { Feather } from "../art/Feather";
 import { Land } from "../art/Land";
 import type { Ask } from "../link/link";
 import { useLink, useMac } from "../link/LinkContext";
+import { Bird } from "./Bird";
 import { Composer } from "./Composer";
 import { MacSheet } from "./MacSheet";
+import { WhoSheet } from "./WhoSheet";
 
 function hello(hour: number) {
   return hour < 5 ? "Still up" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -15,7 +18,9 @@ function hello(hour: number) {
 /** The first screen: the land, Pip, what needs you, what is running, and the last few chats. */
 export function Perch({ onAsk, onChat }: { onAsk: (ask: Ask) => void; onChat: (id: string) => void }) {
   const link = useLink();
-  const { mac, asks, jobs, chats } = useMac();
+  const { mac, asks, jobs, chats, choices, who } = useMac();
+  const [choosing, setChoosing] = useState(false);
+  const name = who.assistant?.name ?? "Pip";
   const [typing, setTyping] = useState(false);
   const [about, setAbout] = useState(false);
   const ask = asks[0];
@@ -39,7 +44,7 @@ export function Perch({ onAsk, onChat }: { onAsk: (ask: Ask) => void; onChat: (i
         </header>
 
         <section className={`branch${ask ? " has-ask" : ""}`} aria-label={ask ? "Needs you" : "Pip"}>
-          <span className="branch-pip"><Pip size={112} state={mood} /></span>
+          <span className="branch-pip"><Bird who={ask ? null : who.assistant} size={112} state={mood} /></span>
           {asks.map((a) => (
             <ButtonBase key={a.id} className="ask-card" onClick={() => onAsk(a)}>
               <span className="ask-card-words">
@@ -79,8 +84,15 @@ export function Perch({ onAsk, onChat }: { onAsk: (ask: Ask) => void; onChat: (i
         </footer>
       </div>
       <MacSheet open={about} onClose={() => setAbout(false)} />
+      {choices && (
+        <ButtonBase className="who" onClick={() => setChoosing(true)} aria-label={`${name} answers. Change`}>
+          <b>{name}</b> with {who.model?.name ?? who.assistant?.model ?? (choices.usual || "the usual model")}
+          <ExpandMoreRounded aria-hidden />
+        </ButtonBase>
+      )}
+      <WhoSheet open={choosing} who={who} onClose={() => setChoosing(false)} />
       <Composer
-        placeholder={!away ? "Ask Pip" : "Leave Pip a note"}
+        placeholder={!away ? `Ask ${name}` : `Leave ${name} a note`}
         onTyping={setTyping}
         onSend={(text) => {
           const id = link.send(null, text);

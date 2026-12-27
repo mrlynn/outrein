@@ -5,6 +5,7 @@ import "@fontsource-variable/source-serif-4/opsz.css";
 import "../../src/styles/native.css";
 import "./mobile.css";
 import { PipInk } from "../../src/art/pip/PipInk";
+import { AssistantInks } from "../../src/art/AssistantBird";
 import { PipProvider } from "../../src/art/PipPreferences";
 import { forcedScheme, makeTheme } from "../../src/theme";
 import { App } from "./App";
@@ -28,6 +29,7 @@ function Root({ mac }: { mac: Link | null }) {
     <ThemeProvider theme={theme} defaultMode={forcedScheme() ?? "system"} storageManager={null}>
       <CssBaseline />
       <PipInk />
+      <AssistantInks />
       <PipProvider>
         <LinkContext.Provider value={link}>
           <App key={String(touring)} />

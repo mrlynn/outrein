@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { ButtonBase, IconButton } from "@mui/material";
 import ArrowBackRounded from "@mui/icons-material/ArrowBackIosNewRounded";
-import { Pip, type PipState } from "../../../src/art/pip/Pip";
+import ExpandMoreRounded from "@mui/icons-material/ExpandMoreRounded";
+import type { PipState } from "../../../src/art/pip/Pip";
 import { Feather } from "../art/Feather";
 import type { Ask, Entry, Step } from "../link/link";
 import { useLink, useMac } from "../link/LinkContext";
+import { Bird } from "./Bird";
 import { Composer } from "./Composer";
+import { WhoSheet } from "./WhoSheet";
 import { Words } from "./Words";
 
 export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => void; onAsk: (ask: Ask) => void }) {
   const link = useLink();
-  const { chats, asks, mac } = useMac();
+  const { chats, asks, mac, choices } = useMac();
+  const [choosing, setChoosing] = useState(false);
   const chat = chats.find((c) => c.id === id);
   const ask = asks.find((a) => a.chatId === id);
   const [typing, setTyping] = useState(false);
@@ -60,10 +64,13 @@ export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => vo
         </header>
       </main>
     );
+  const who = chat.who?.assistant;
+  const name = who?.name ?? "Pip";
+  const by = chat.who?.model?.name ?? ((chat.fresh && who?.model) || chat.madeBy || `On ${mac.name}`);
   const last = chat.entries[chat.entries.length - 1];
   const writing = last?.from === "pip" && last.writing;
   const mood: PipState = !mac.awake && !mac.looking ? "dreaming" : cheer ? "done" : ask || typing ? "listening" : writing ? "working" : busy ? "thinking" : "idle";
-  const status = !mac.awake ? (mac.looking ? "Looking for your Mac" : "Asleep until your Mac is back") : ask ? "Pip is waiting for you" : writing ? "" : busy ? chat.status || "Thinking it over" : "";
+  const status = !mac.awake ? (mac.looking ? "Looking for your Mac" : "Asleep until your Mac is back") : ask ? `${name} is waiting for you` : writing ? "" : busy ? chat.status || "Thinking it over" : "";
 
   return (
     <main className="screen chat">
@@ -71,7 +78,9 @@ export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => vo
         <IconButton onClick={onBack} aria-label="Back"><ArrowBackRounded /></IconButton>
         <div>
           <h1 className="oh-display">{chat.title}</h1>
-          <p>{chat.madeBy || `On ${mac.name}`}</p>
+          {choices
+            ? <ButtonBase className="who" onClick={() => setChoosing(true)} aria-label={`${name} answers. Change`}><span>{who ? `${name}, ${by}` : by}</span><ExpandMoreRounded aria-hidden /></ButtonBase>
+            : <p>{by}</p>}
         </div>
       </header>
       <div
@@ -98,12 +107,13 @@ export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => vo
           </ButtonBase>
         )}
         <div className="chat-pip" role="status">
-          <Pip size={84} state={mood} id="chat" />
+          <Bird who={who} size={84} state={mood} id="chat" />
           <span>{status}</span>
         </div>
       </div>
+      <WhoSheet open={choosing} chat={chat} who={chat.who ?? { assistant: null, model: null }} onClose={() => setChoosing(false)} />
       <Composer
-        placeholder={mac.awake || mac.looking ? "Reply to Pip" : "Leave Pip a note"}
+        placeholder={mac.awake || mac.looking ? `Reply to ${name}` : `Leave ${name} a note`}
         busy={busy}
         onStop={() => link.stop(id)}
         onTyping={setTyping}

@@ -57,6 +57,38 @@ export type Entry =
   /** A line from Outrein, such as why a reply stopped. */
   | { id: string; from: "note"; text: string };
 
+/** One of the person's assistants, with its bird or emoji. */
+export interface Assistant {
+  id: string;
+  name: string;
+  about: string;
+  look?: string | null;
+  icon?: string | null;
+  /** The name of the model it brings. */
+  model?: string | null;
+}
+
+export interface Model {
+  key: string;
+  name: string;
+  /** The server that has it. */
+  on: string;
+}
+
+/** Everyone who can answer without costing money. */
+export interface Choices {
+  assistants: Assistant[];
+  models: Model[];
+  /** The name of the model a new chat gets when nobody picks one. */
+  usual: string;
+}
+
+/** Who answers. No assistant is Pip, and no model is the usual one. */
+export interface Who {
+  assistant: Assistant | null;
+  model: Model | null;
+}
+
 export interface Chat {
   id: string;
   title: string;
@@ -69,6 +101,10 @@ export interface Chat {
   busy: boolean;
   /** Not on this phone yet, so there is nothing to read while the Mac is away. */
   missing?: boolean;
+  /** Who answers next. */
+  who?: Who;
+  /** That was picked just now, and starts with the next message. */
+  fresh?: boolean;
 }
 
 /** Meeting a Mac: calling it, comparing the words, or why it didn't work. */
@@ -88,6 +124,10 @@ export interface Snapshot {
   asks: Ask[];
   jobs: Job[];
   chats: Chat[];
+  /** Nothing when the Mac is too old to say. */
+  choices: Choices | null;
+  /** Who answers in new chats. */
+  who: Who;
 }
 
 export interface Link {
@@ -104,6 +144,10 @@ export interface Link {
   open(chatId: string | null): void;
   /** Sends to a chat, or starts one, and gives back its id. */
   send(chatId: string | null, text: string): string;
+  /** Asks the Mac who can answer. */
+  look(): void;
+  /** Who answers in a chat from the next message on, or in new ones. */
+  pick(chatId: string | null, who: Who): void;
   /** Face ID, a fingerprint or the passcode, before a yes. False when it wasn’t them. */
   confirm(): Promise<boolean>;
   /** `files` says to which, for an ask that lets them be picked. The rest are turned down. */

@@ -10,7 +10,8 @@ pub const VERSION: u32 = 1;
 /// the Mac's level holds, since an older Mac hangs up on words it doesn't know.
 ///
 /// 1: [`Request::Keep`]
-pub const LEVEL: u32 = 1;
+/// 2: [`Request::Choices`], and [`With`]
+pub const LEVEL: u32 = 2;
 
 /// Chats a phone may keep at once.
 pub const KEPT: usize = 12;
@@ -52,7 +53,13 @@ pub enum Request {
         chat: String,
         id: String,
         text: String,
+        /// Who answers from here on. Absent, it stays as it is, or is up to
+        /// the Mac in a new chat.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        with: Option<With>,
     },
+    /// Who can answer. Answered with [`ToPhone::Choices`].
+    Choices,
     /// Yes, this once, or no.
     Answer { id: String, yes: bool },
     /// Yes to these files of a review, by path, and no to its others.
@@ -93,6 +100,7 @@ pub enum ToPhone {
     Chat(ChatUpdate),
     /// All of a chat, to keep on the phone.
     Kept(ChatUpdate),
+    Choices(Choices),
     Done {
         re: u32,
         error: Option<String>,
@@ -110,6 +118,45 @@ pub enum Refusal {
     Declined,
     /// One of the two apps needs an update.
     Version,
+}
+
+/// Who answers in a chat.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct With {
+    /// An [`Assistant`]'s id, or none for Pip.
+    pub assistant: Option<String>,
+    /// A [`Model`]'s key, or none for the assistant's own or the one there is.
+    pub model: Option<String>,
+}
+
+/// Everyone who can answer without costing money.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Choices {
+    pub assistants: Vec<Assistant>,
+    pub models: Vec<Model>,
+    /// The name of the model a new chat gets when nobody picks one.
+    pub usual: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Assistant {
+    pub id: String,
+    pub name: String,
+    /// What it is for, in a few words.
+    pub about: String,
+    /// Its bird, or else its emoji.
+    pub look: Option<String>,
+    pub icon: Option<String>,
+    /// The name of the model it brings.
+    pub model: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Model {
+    pub key: String,
+    pub name: String,
+    /// The server that has it: "Built-in", "Ollama".
+    pub on: String,
 }
 
 /// The first screen.
@@ -196,6 +243,9 @@ pub struct ChatUpdate {
     pub title: String,
     /// The model's name, and where it runs: "Qwen3.5 9B on your Mac mini".
     pub made_by: String,
+    /// Who answers, or none for Pip.
+    #[serde(default)]
+    pub assistant: Option<Assistant>,
     pub busy: bool,
     /// What Pip is doing right now, in a few words.
     pub status: String,
