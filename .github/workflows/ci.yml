@@ -32,8 +32,7 @@ concurrency:
 env:
   CARGO_PROFILE_DEV_DEBUG: "0"
 
-# Each step runs scripts/check.mjs, so `npm run check` on your own machine runs
-# the same commands.
+# App checks run scripts/check.mjs; the site has its own locked package and build.
 jobs:
   web:
     name: Frontend, tests and bench
@@ -68,6 +67,18 @@ jobs:
         run: npm run check -- tests
       - name: Bench checks (each fails on its fixture, passes on its solution)
         run: npm run check -- bench
+      # Build the public website without Vercel credentials or deployment permissions.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Install website dependencies
+        run: npm ci --prefix site
+      - name: Website production build (no deployment)
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run --prefix site build
 
   lint:
     name: Rust format and lint (Linux)
