@@ -21,6 +21,25 @@ const start = (paired: boolean, awake: boolean, quiet: boolean): Snapshot => ({
           no: "Deny",
           macOnly: false,
         },
+        {
+          id: "ask-2",
+          chatId: "garden",
+          title: "Change 2 files?",
+          why: "Nothing is written until you say yes.",
+          detail: "garden/march.md\ngarden/seeds.txt",
+          place: "~/Documents/Garden",
+          yes: "apply",
+          no: "Turn down",
+          macOnly: false,
+          pick: true,
+          files: [
+            {
+              path: "garden/march.md", what: "changed", added: 3, removed: 1,
+              diff: "@@ -4,5 +4,7 @@\n ## First week\n \n-Sow everything in the south bed.\n+Sow broad beans and peas in the south bed, two inches deep.\n+Cover them with fleece if frost is forecast.\n \n ## Second week\n+Start the tomatoes on the kitchen windowsill.\n",
+            },
+            { path: "garden/seeds.txt", what: "new", added: 3, removed: 0, diff: "@@ -0,0 +1,3 @@\n+Broad beans, Aquadulce\n+Peas, Feltham First\n+Tomatoes, Gardener's Delight\n" },
+          ],
+        },
       ],
   jobs: quiet || !awake
     ? []
@@ -148,10 +167,15 @@ export function demoLink({ params = new URLSearchParams(location.search), paired
       return id;
     },
     confirm: async () => true,
-    answer(askId, answer) {
+    answer(askId, answer, files) {
       const ask = now.asks.find((a) => a.id === askId);
       if (!ask) return;
       set({ asks: now.asks.filter((a) => a.id !== askId) });
+      if (ask.pick) {
+        const text = answer === "deny" ? "All right, I’ll leave both files as they are." : files?.length === ask.files?.length ? "Both files are written." : "I wrote the one you picked and left the other.";
+        later(700, () => write(ask.chatId, { id: `${askId}-done`, from: "pip", text }));
+        return;
+      }
       const mark = (state: "running" | "done" | "denied") =>
         edit(ask.chatId, (c) => ({
           entries: c.entries.map((e) => (e.from === "work" ? { ...e, steps: e.steps.map((s) => (s.id === "s4" ? { ...s, state } : s)) } : e)),

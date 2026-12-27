@@ -10,6 +10,7 @@ use crate::tools;
 
 const CONTEXT: usize = 3;
 const MAX_DIFF: usize = 24_000;
+const CUT: &str = "\n… [diff truncated]";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Op {
@@ -410,6 +411,11 @@ fn join_lines(lines: &[&str], nl: bool) -> String {
     text
 }
 
+/// Whether nothing was left out of a diff made here.
+pub fn is_whole(diff: &str) -> bool {
+    !diff.ends_with(CUT)
+}
+
 fn cap(mut diff: String) -> String {
     if diff.len() <= MAX_DIFF {
         return diff;
@@ -419,7 +425,7 @@ fn cap(mut diff: String) -> String {
         end -= 1;
     }
     diff.truncate(end);
-    diff.push_str("\n… [diff truncated]");
+    diff.push_str(CUT);
     diff
 }
 

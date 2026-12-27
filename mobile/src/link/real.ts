@@ -290,10 +290,11 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
       return id;
     },
     confirm: () => core.call<boolean>("link_person").catch(() => false),
-    answer(askId, answer) {
+    answer(askId, answer, files) {
       answered.add(askId);
       draw();
-      please({ ask: "answer", id: askId, yes: answer === "allow" }).catch((e) => {
+      const what = answer === "allow" && files ? { ask: "apply", id: askId, files } : { ask: "answer", id: askId, yes: answer === "allow" };
+      please(what).catch((e) => {
         answered.delete(askId);
         trouble = String(e) === AWAY ? "Your Mac didn’t hear that. Answer again when it’s back." : String(e);
         draw();

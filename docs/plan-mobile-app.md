@@ -72,7 +72,7 @@ A phone gets lost more easily than a Mac, and approving on a small screen invite
 | Send messages, stop work | Change permissions, rules or folders |
 | **Allow once** and **Deny** | **Always allow**, for a tool, folder or app |
 | Approve or reject a plan | Add servers, keys, plugins or connected apps |
-| Apply or reject file changes after opening them | Pair another phone |
+| Apply or turn down file changes, file by file, after opening them | Pair another phone |
 
 "Always allow" for terminal commands on the Mac doesn't cover the phone: a command asked for from the phone needs a yes each time. A saved rule for that very command still lets it through.
 

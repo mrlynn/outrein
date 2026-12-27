@@ -191,6 +191,36 @@ html[data-typing] .composer { margin-bottom: 10px; }
 .ask-detail span { overflow-wrap: anywhere; }
 .ask-detail span, .ask-note { font-size: 14px; color: var(--oh-label-2); }
 .ask-note { text-align: center; }
+.ask-sheet .ask-note { overflow-wrap: anywhere; }
+
+/* Files Pip wants to write */
+.changes { position: relative; list-style: none; margin: 0; padding: 0; max-height: 46vh; overflow-y: auto; border-radius: 16px; background: var(--oh-code); }
+.changes li + li { border-top: 1px solid var(--oh-separator); }
+.change-bar { display: flex; align-items: center; position: sticky; top: 0; z-index: 1; background: var(--oh-code); }
+.change-bar .MuiCheckbox-root { width: 44px; height: 44px; margin-left: 4px; color: var(--oh-label-2); }
+.change-bar .MuiCheckbox-root.Mui-checked { color: var(--oh-accent); }
+.change-bar > .MuiButtonBase-root:last-child { flex: 1; min-width: 0; min-height: 60px; justify-content: flex-start; gap: 10px; padding: 8px 12px 8px 16px; font: inherit; text-align: left; }
+.change-bar > .MuiCheckbox-root + .MuiButtonBase-root { padding-left: 2px; }
+.change-bar .MuiSvgIcon-root { transition: transform 200ms; }
+.change-bar [aria-expanded] > .MuiSvgIcon-root { color: var(--oh-label-2); }
+.change-bar [aria-expanded="true"] > .MuiSvgIcon-root { transform: rotate(180deg); }
+.change-name { flex: 1; min-width: 0; display: grid; }
+.change-name b { font-weight: 600; font-size: 16px; overflow-wrap: anywhere; }
+.change-name small { font-size: 14px; color: var(--oh-label-2); overflow-wrap: anywhere; }
+.change-name em { font-style: normal; font-weight: 600; color: var(--oh-lamp); margin-right: 8px; }
+.change-count { display: flex; gap: 7px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.change-count ins { text-decoration: none; color: var(--oh-green); }
+.change-count del { text-decoration: none; color: var(--oh-red); }
+.changes li[data-out] .change-name, .changes li[data-out] .change-count { opacity: 0.55; }
+.diff { padding-bottom: 8px; font: 13px/1.55 var(--oh-mono); }
+.diff > div { position: relative; padding: 1px 14px 1px 28px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff > [data-kind="add"] { background: color-mix(in srgb, var(--oh-green) 14%, transparent); }
+.diff > [data-kind="cut"] { background: color-mix(in srgb, var(--oh-red) 12%, transparent); }
+.diff > [data-kind="add"]::before, .diff > [data-kind="cut"]::before { position: absolute; left: 14px; font-weight: 600; }
+.diff > [data-kind="add"]::before { content: "+" / ""; color: var(--oh-green); }
+.diff > [data-kind="cut"]::before { content: "−" / ""; color: var(--oh-red); }
+.diff > [data-kind="gap"], .diff > [data-kind="note"] { padding: 6px 14px 4px 28px; font: 13px/1.4 var(--oh-font, inherit); color: var(--oh-label-2); }
+.aloud { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .hold-feather {
   appearance: none; border: 0; background: none; padding: 14px 0 6px; font: inherit; color: var(--oh-label);
   display: grid; justify-items: center; gap: 6px; touch-action: none; border-radius: 18px; -webkit-user-select: none; user-select: none;
