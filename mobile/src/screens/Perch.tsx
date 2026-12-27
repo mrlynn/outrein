@@ -1,53 +1,54 @@
 import { useState } from "react";
-import { ButtonBase } from "@mui/material";
+import { Button, ButtonBase } from "@mui/material";
 import { Pip, type PipState } from "../../../src/art/pip/Pip";
 import { Feather } from "../art/Feather";
 import { Land } from "../art/Land";
 import type { Ask } from "../link/link";
 import { useLink, useMac } from "../link/LinkContext";
 import { Composer } from "./Composer";
+import { MacSheet } from "./MacSheet";
 
-function hello(hour: number, name: string) {
-  const part = hour < 5 ? "Still up" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
-  return `${part}, ${name}`;
+function hello(hour: number) {
+  return hour < 5 ? "Still up" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 }
 
 /** The first screen: the land, Pip, what needs you, what is running, and the last few chats. */
 export function Perch({ onAsk, onChat }: { onAsk: (ask: Ask) => void; onChat: (id: string) => void }) {
   const link = useLink();
-  const { mac, person, asks, jobs, chats } = useMac();
+  const { mac, asks, jobs, chats } = useMac();
   const [typing, setTyping] = useState(false);
+  const [about, setAbout] = useState(false);
   const ask = asks[0];
+  const away = !mac.awake && !mac.looking;
   const notes = chats.flatMap((c) => c.entries).filter((e) => e.from === "person" && e.waiting).length;
-  const mood: PipState = !mac.awake ? "dreaming" : typing || ask ? "listening" : jobs.length ? "working" : "idle";
+  const mood: PipState = away ? "dreaming" : typing || ask ? "listening" : jobs.length ? "working" : "idle";
   const hour = Number(new URLSearchParams(location.search).get("hour") ?? new Date().getHours());
 
   return (
     <main className="screen perch">
       <div className="scroll">
-        <Land at={mac.awake ? "windmill" : "lighthouse"} time={mac.awake ? undefined : "night"} busy={jobs.length > 0} />
+        <Land at={away ? "lighthouse" : "windmill"} time={away ? "night" : undefined} busy={jobs.length > 0} />
         <header className="perch-hello">
-          <h1 className="oh-display">{mac.awake ? hello(hour, person) : "Your Mac is asleep"}</h1>
+          <h1 className="oh-display">{away ? "Your Mac isn’t answering" : hello(hour)}</h1>
           <p>
-            {!mac.awake
-              ? notes ? `${notes === 1 ? "Your note is" : `Your ${notes} notes are`} safe here. Pip gets ${notes === 1 ? "it" : "them"} when the Mac wakes.` : "Leave Pip a note. It will be read when the Mac wakes."
-              : ask ? "One thing is waiting for you." : jobs.length ? "Nothing needs you. Pip is busy." : "All quiet on the Mac."}
+            {away
+              ? notes ? `${notes === 1 ? "Your note is" : `Your ${notes} notes are`} safe here. Pip gets ${notes === 1 ? "it" : "them"} when your Mac is back.` : "It may be asleep, or on another network. Leave Pip a note for later."
+              : !mac.awake ? "Looking for your Mac."
+              : ask ? (asks.length > 1 ? `${asks.length} things are waiting for you.` : "One thing is waiting for you.") : jobs.length ? "Nothing needs you. Pip is busy." : "All quiet on the Mac."}
           </p>
         </header>
 
         <section className={`branch${ask ? " has-ask" : ""}`} aria-label={ask ? "Needs you" : "Pip"}>
           <span className="branch-pip"><Pip size={112} state={mood} /></span>
-          {ask ? (
-            <ButtonBase className="ask-card" onClick={() => onAsk(ask)}>
+          {asks.map((a) => (
+            <ButtonBase key={a.id} className="ask-card" onClick={() => onAsk(a)}>
               <span className="ask-card-words">
-                <small>Needs you</small>
-                <b className="oh-display">{ask.title}</b>
-                <code>{ask.detail}</code>
+                <small>{a.macOnly ? "Waits on your Mac" : "Needs you"}</small>
+                <b className="oh-display">{a.title}</b>
+                <code>{a.detail}</code>
               </span>
             </ButtonBase>
-          ) : (
-            <span className="branch-line" />
-          )}
+          ))}
         </section>
 
         {jobs.length > 0 && (
@@ -56,7 +57,7 @@ export function Perch({ onAsk, onChat }: { onAsk: (ask: Ask) => void; onChat: (i
             {jobs.map((job, i) => (
               <ButtonBase key={job.id} className="row job" disabled={!job.chatId} onClick={() => job.chatId && onChat(job.chatId)}>
                 <span className="row-words"><b>{job.title}</b><span>{job.status}</span></span>
-                {job.done === undefined
+                {job.done == null
                   ? <span className="ruffle"><Feather width={92} seed={11 + i} /></span>
                   : <Feather width={92} seed={11 + i} ink={0.17 + job.done * 0.83} label={`${Math.round(job.done * 100)}% done`} />}
               </ButtonBase>
@@ -64,7 +65,7 @@ export function Perch({ onAsk, onChat }: { onAsk: (ask: Ask) => void; onChat: (i
           </section>
         )}
 
-        <section className="list" aria-labelledby="recent">
+        {chats.length > 0 && <section className="list" aria-labelledby="recent">
           <h2 id="recent">Recent chats</h2>
           {chats.map((chat) => (
             <ButtonBase key={chat.id} className="row" onClick={() => onChat(chat.id)}>
@@ -72,14 +73,18 @@ export function Perch({ onAsk, onChat }: { onAsk: (ask: Ask) => void; onChat: (i
               <time>{chat.when}</time>
             </ButtonBase>
           ))}
-        </section>
+        </section>}
+        <footer className="perch-mac">
+          <Button onClick={() => setAbout(true)}>{mac.name}</Button>
+        </footer>
       </div>
+      <MacSheet open={about} onClose={() => setAbout(false)} />
       <Composer
-        placeholder={mac.awake ? "Ask Pip" : "Leave Pip a note"}
+        placeholder={!away ? "Ask Pip" : "Leave Pip a note"}
         onTyping={setTyping}
         onSend={(text) => {
           const id = link.send(null, text);
-          if (mac.awake) onChat(id);
+          if (!away) onChat(id);
         }}
       />
     </main>

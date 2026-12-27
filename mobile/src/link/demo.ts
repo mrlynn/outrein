@@ -1,10 +1,11 @@
 import type { Chat, Entry, Link, Snapshot } from "./link";
 
-const LOCAL = "Qwen3.5 9B";
+const LOCAL = "Qwen3.5 9B on Mac mini";
 
 const start = (paired: boolean, awake: boolean, quiet: boolean): Snapshot => ({
   paired,
-  person: "Michael",
+  meeting: null,
+  trouble: null,
   mac: { name: "Mac mini", awake },
   asks: quiet || !awake
     ? []
@@ -16,6 +17,9 @@ const start = (paired: boolean, awake: boolean, quiet: boolean): Snapshot => ({
           why: "I changed how uploads retry, and I want to be sure nothing else broke.",
           detail: "cargo test --manifest-path src-tauri/Cargo.toml upload -- --test-threads=1",
           place: "~/code/outrein",
+          yes: "allow once",
+          no: "Deny",
+          macOnly: false,
         },
       ],
   jobs: quiet || !awake
@@ -29,14 +33,14 @@ const start = (paired: boolean, awake: boolean, quiet: boolean): Snapshot => ({
       id: "flaky",
       title: "Fix the flaky upload test",
       when: "Now",
-      model: LOCAL,
+      madeBy: LOCAL,
+      status: "",
       busy: !quiet && awake,
       entries: [
         { id: "f1", from: "person", text: "The upload test fails about one time in five. Can you find out why?" },
         {
           id: "f2",
           from: "work",
-          title: "Looked into it",
           steps: [
             { id: "s1", text: "Read upload.rs", state: "done" },
             { id: "s2", text: "Read the last 20 test runs", state: "done" },
@@ -57,7 +61,6 @@ function reply(id: string): Entry {
   return {
     id,
     from: "pip",
-    model: LOCAL,
     text: "All 14 upload tests pass, ten runs in a row.\n\nThe test and the server both waited exactly two seconds, so whichever woke first won. I gave the retry a small random delay. The change is one line in upload.rs, ready for you to look at on the Mac.",
   };
 }
@@ -67,18 +70,27 @@ function chat(id: string, title: string, when: string, ask: string, answer: stri
     id,
     title,
     when,
-    model: LOCAL,
+    madeBy: LOCAL,
+    status: "",
     busy: false,
     entries: [
       { id: `${id}-1`, from: "person", text: ask },
-      { id: `${id}-2`, from: "pip", text: answer, model: LOCAL },
+      { id: `${id}-2`, from: "pip", text: answer },
     ],
   };
 }
 
+const paper = new WeakSet<Link>();
+/** Whether this is the tour, and not somebody's Mac. */
+export const touring = (link: Link) => paper.has(link);
+
 /** A Mac made of paper: enough to walk every screen without one. */
-export function demoLink(params = new URLSearchParams(location.search)): Link {
-  let now = start(params.get("pair") === "0", params.get("mac") !== "asleep", params.get("quiet") === "1");
+export function demoLink({ params = new URLSearchParams(location.search), paired = params.get("pair") === "0", onLeave }: {
+  params?: URLSearchParams;
+  paired?: boolean;
+  onLeave?: () => void;
+} = {}): Link {
+  let now = start(paired, params.get("mac") !== "asleep", params.get("quiet") === "1");
   const heard = new Set<() => void>();
   const set = (next: Partial<Snapshot>) => {
     now = { ...now, ...next };
@@ -88,6 +100,7 @@ export function demoLink(params = new URLSearchParams(location.search)): Link {
     set({ chats: now.chats.map((c) => (c.id === id ? { ...c, ...change(c) } : c)) });
   const later = (ms: number, f: () => void) => window.setTimeout(f, ms);
   let n = 0;
+  let meet: number[] = [];
 
   function write(chatId: string, whole: Entry & { from: "pip" }) {
     const words = whole.text.split(/(?<=\s)/);
@@ -104,20 +117,34 @@ export function demoLink(params = new URLSearchParams(location.search)): Link {
     }, 55);
   }
 
-  return {
+  const link: Link = {
     get: () => now,
     subscribe(changed) {
       heard.add(changed);
       return () => heard.delete(changed);
     },
-    pair: () => set({ paired: true }),
+    pair() {
+      set({ meeting: { is: "calling" } });
+      meet = [
+        later(900, () => set({ meeting: { is: "words", words: "marsh, wren, copper" } })),
+        later(4200, () => set({ meeting: null, paired: true })),
+      ];
+    },
+    cancelPair() {
+      meet.forEach(clearTimeout);
+      set({ meeting: null });
+    },
+    tour: () => set({ paired: true }),
+    leave: () => (onLeave ? onLeave() : set({ paired: false })),
+    open: () => {},
+    seen: () => set({ trouble: null }),
     send(chatId, text) {
       const id = chatId ?? `new-${++n}`;
-      const said: Entry = { id: `said-${++n}`, from: "person", text, waiting: !now.mac.awake };
+      const said: Entry = { id: `said-${++n}`, from: "person", text, waiting: now.mac.awake ? undefined : "mac" };
       if (chatId) edit(id, (c) => ({ when: "Now", busy: now.mac.awake, entries: [...c.entries, said] }));
-      else set({ chats: [{ id, title: text.length > 38 ? `${text.slice(0, 36).trimEnd()}…` : text, when: "Now", model: LOCAL, busy: now.mac.awake, entries: [said] }, ...now.chats] });
+      else set({ chats: [{ id, title: text.length > 38 ? `${text.slice(0, 36).trimEnd()}…` : text, when: "Now", madeBy: LOCAL, status: "", busy: now.mac.awake, entries: [said] }, ...now.chats] });
       if (now.mac.awake)
-        later(1500, () => write(id, { id: `pip-${++n}`, from: "pip", model: LOCAL, text: "This is the trial app, so there is no Mac behind it yet. When there is, my answer will be written there and appear here as it comes." }));
+        later(1500, () => write(id, { id: `pip-${++n}`, from: "pip", text: "You are only looking around, so there is no Mac behind this. Once you connect yours, my answers are written there and appear here as they come." }));
       return id;
     },
     answer(askId, answer) {
@@ -130,7 +157,7 @@ export function demoLink(params = new URLSearchParams(location.search)): Link {
         }));
       if (answer === "deny") {
         mark("denied");
-        later(700, () => write(ask.chatId, { id: "f3", from: "pip", model: LOCAL, text: "All right, I won't run them. The change is in upload.rs if you want to look first." }));
+        later(700, () => write(ask.chatId, { id: "f3", from: "pip", text: "All right, I won't run them. The change is in upload.rs if you want to look first." }));
         return;
       }
       mark("running");
@@ -141,4 +168,6 @@ export function demoLink(params = new URLSearchParams(location.search)): Link {
     },
     stop: (chatId) => edit(chatId, () => ({ busy: false })),
   };
+  paper.add(link);
+  return link;
 }

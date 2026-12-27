@@ -1004,6 +1004,21 @@ export interface GitSettings {
   remote: boolean;
 }
 
+/** Phones that may follow along, and the invitation on screen if there is one. */
+export interface PhoneStatus {
+  on: boolean;
+  mac: string;
+  phones: { id: string; name: string; pairedAt: string; lastSeen: string; here: boolean }[];
+  invitation: {
+    link: string;
+    /** The code's rows, "1" for a dark square. */
+    code: string[];
+    until: number;
+    asking: { name: string; words: string } | null;
+  } | null;
+  trouble: string | null;
+}
+
 export interface GitPractices {
   settings: GitSettings;
   /** The GitHub CLI was found, so pull requests can be offered. */
@@ -4110,7 +4125,7 @@ export const api = {
       approved,
     }),
   /** What the menu bar's menu shows: the model new chats use, the models to pick from, unseen releases. */
-  setMenuContext: (context: { model: string; models: { key: string; name: string }[]; newModels: number }) =>
+  setMenuContext: (context: { model: string; models: { key: string; name: string }[]; newModels: number; auto: boolean; noTools: boolean }) =>
     invoke<void>("set_menu_context", { context }),
   listMarketplaces: () => invoke<Marketplace[]>("list_marketplaces"),
   addMarketplace: (source: string) => invoke<Marketplace>("add_marketplace", { source }),
@@ -4371,6 +4386,12 @@ export const api = {
   sessionGuesses: (sessionId: string) => invoke<GradedGuess[]>("session_guesses", { sessionId }),
   writeExport: (path: string, data: number[]) => invoke<void>("write_export", { path, data }),
   gitInfo: (workspace: string) => invoke<GitInfo>("git_info", { workspace }),
+  phoneStatus: () => invoke<PhoneStatus>("phone_status"),
+  phoneTurn: (on: boolean) => invoke<PhoneStatus>("phone_turn", { on }),
+  phoneInvite: () => invoke<PhoneStatus>("phone_invite"),
+  phoneUninvite: () => invoke<PhoneStatus>("phone_uninvite"),
+  phoneConfirm: (yes: boolean) => invoke<PhoneStatus>("phone_confirm", { yes }),
+  phoneRemove: (id: string) => invoke<PhoneStatus>("phone_remove", { id }),
   getGitPractices: () => invoke<GitPractices>("get_git_practices"),
   saveGitPractices: (settings: GitSettings) => invoke<GitSettings>("save_git_practices", { settings }),
   getConnectedApps: () => invoke<ConnectedApps>("get_connected_apps"),

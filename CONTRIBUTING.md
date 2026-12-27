@@ -33,7 +33,7 @@ One command runs what a pull request must pass, and lists what failed at the end
 npm run check             # everything
 npm run check -- web      # type-check and build (Mac and phone screens), Vitest, the bench self-test
 npm run check -- rust     # format, Clippy, cargo test (needs python3), the recipe gallery
-npm run check -- lint     # one check: build, mobile, tests, bench, format, lint, rust-tests or gallery
+npm run check -- lint     # one check: build, mobile, tests, bench, format, lint, rust-tests, link-tests, phone-tests or gallery
 ```
 
 Site:

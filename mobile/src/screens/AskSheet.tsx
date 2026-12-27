@@ -18,14 +18,18 @@ export function AskSheet({ ask, onClose, onAnswered }: { ask: Ask | null; onClos
         <>
           <span className="ask-pip"><Pip size={112} state="listening" id="ask" /></span>
           <h2 id="ask-title" className="oh-display">{ask.title}</h2>
-          <p className="ask-why">{ask.why}</p>
+          {ask.why && <p className="ask-why">{ask.why}</p>}
           <div className="ask-detail" tabIndex={0} role="group" aria-label="What will run">
             <code className="selectable">{ask.detail}</code>
-            <span>in {ask.place}</span>
+            {ask.place && <span>in {ask.place}</span>}
           </div>
-          <HoldFeather key={ask.id} width={Math.min(330, window.innerWidth - 56)} onYes={() => answer("allow")} />
-          <Button className="wide" variant="outlined" onClick={() => answer("deny")}>Deny</Button>
-          <p className="ask-note">“Always allow” can only be set on your Mac.</p>
+          {!ask.macOnly && (
+            <HoldFeather key={ask.id} yes={ask.yes} width={Math.min(330, window.innerWidth - 56)} onYes={() => answer("allow")} />
+          )}
+          {ask.no && <Button className="wide" variant="outlined" onClick={() => answer("deny")}>{ask.no}</Button>}
+          {ask.macOnly
+            ? <Button className="wide" onClick={onClose}>Close</Button>
+            : ask.yes === "allow once" && <p className="ask-note">“Always allow” can only be set on your Mac.</p>}
         </>
       )}
     </Drawer>

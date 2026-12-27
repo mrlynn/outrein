@@ -1,7 +1,7 @@
 /**
  * What the phone knows about the Mac, and the few things it may ask of it.
- * The screens only see this. Today `demo.ts` stands in for the Mac; the real
- * link (docs/plan-mobile-app.md, phase 1) will answer to the same names.
+ * The screens only see this. `real.ts` talks to the Mac, and `demo.ts` stands
+ * in for one.
  */
 
 /** Something Pip is waiting on. From here it can be allowed once or denied, never always allowed. */
@@ -14,6 +14,11 @@ export interface Ask {
   /** Exactly what will run or change. It is never shortened. */
   detail: string;
   place: string;
+  /** What holding the feather does, such as "allow once". */
+  yes: string;
+  no: string;
+  /** Too big or too fiddly for a phone. It waits on the Mac. */
+  macOnly: boolean;
 }
 
 export interface Job {
@@ -21,35 +26,48 @@ export interface Job {
   title: string;
   status: string;
   /** 0 to 1, when the work can be counted. */
-  done?: number;
-  chatId?: string;
+  done?: number | null;
+  chatId?: string | null;
 }
 
 export interface Step {
   id: string;
   text: string;
-  state: "done" | "running" | "waiting" | "denied";
+  state: "done" | "running" | "waiting" | "denied" | "failed";
 }
 
 export type Entry =
-  | { id: string; from: "person"; text: string; waiting?: boolean }
-  | { id: string; from: "pip"; text: string; model: string; writing?: boolean }
-  | { id: string; from: "work"; title: string; steps: Step[] };
+  | { id: string; from: "person"; text: string; waiting?: "mac" | "pip"; trouble?: string }
+  | { id: string; from: "pip"; text: string; writing?: boolean }
+  | { id: string; from: "work"; steps: Step[] }
+  /** A line from Outrein, such as why a reply stopped. */
+  | { id: string; from: "note"; text: string };
 
 export interface Chat {
   id: string;
   title: string;
   when: string;
-  model: string;
+  /** The model and where it runs. Empty until the chat has been read. */
+  madeBy: string;
+  /** What Pip is doing right now, in a few words. */
+  status: string;
   entries: Entry[];
   busy: boolean;
 }
 
+/** Meeting a Mac: calling it, comparing the words, or why it didn't work. */
+export type Meeting = { is: "calling" } | { is: "words"; words: string } | { is: "refused"; why: string };
+
 export interface Snapshot {
   paired: boolean;
-  /** Whether the Mac answers. Notes written while it sleeps wait on the phone. */
-  mac: { name: string; awake: boolean };
-  person: string;
+  meeting: Meeting | null;
+  /**
+   * Whether the Mac answers. Notes written while it doesn't wait on the phone.
+   * `looking` is the first few seconds, before that says much.
+   */
+  mac: { name: string; awake: boolean; looking?: boolean };
+  /** Something that couldn't be done, to show once. */
+  trouble: string | null;
   asks: Ask[];
   jobs: Job[];
   chats: Chat[];
@@ -58,9 +76,19 @@ export interface Snapshot {
 export interface Link {
   get(): Snapshot;
   subscribe(changed: () => void): () => void;
-  pair(): void;
+  /** Starts with the code from the Mac's screen. The person says yes there. */
+  pair(code: string): void;
+  cancelPair(): void;
+  /** Shows the screens with a Mac made of paper. */
+  tour(): void;
+  /** Forgets this Mac, or ends the tour. */
+  leave(): void;
+  /** Which chat is on screen. Only that one is read. */
+  open(chatId: string | null): void;
   /** Sends to a chat, or starts one, and gives back its id. */
   send(chatId: string | null, text: string): string;
   answer(askId: string, answer: "allow" | "deny"): void;
   stop(chatId: string): void;
+  /** The person has seen the trouble. */
+  seen(): void;
 }

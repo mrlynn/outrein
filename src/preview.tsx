@@ -103,6 +103,8 @@ import { activity } from "./ui/activity";
 import { RUNNING_JOBS, RUNNING_LOADED } from "./ui/activityFixture";
 import { StaticFeatures } from "./features";
 import { GitSection } from "./components/GitSection";
+import { PhoneSection } from "./components/PhoneSection";
+import { PHONES } from "./phoneFixture";
 import { ComputerUseSection } from "./components/ComputerUseSection";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { UsageAsk, UsageSheet } from "./usage/UsageSharing";
@@ -2177,6 +2179,7 @@ type Screen =
   | "git-branch"
   | "git-commit"
   | "git-settings"
+  | "phone-settings"
   | "computer-ask"
   | "computer-press"
   | "computer-run"
@@ -2495,6 +2498,7 @@ function screenFromHash(): Screen {
     case "git-branch":
     case "git-commit":
     case "git-settings":
+    case "phone-settings":
     case "computer-ask":
     case "computer-press":
     case "computer-run":
@@ -2787,6 +2791,7 @@ function sectionFor(screen: Screen): Section {
     case "git-branch":
     case "git-commit":
     case "git-settings":
+    case "phone-settings":
     case "computer-ask":
     case "computer-press":
     case "computer-run":
@@ -4946,6 +4951,11 @@ function PreviewScreens() {
                 ],
               }}
             />
+          </Box>
+        )}
+        {screen === "phone-settings" && (
+          <Box sx={{ flex: 1, overflow: "auto", p: 4 }}>
+            <PhoneSection fixture={PHONES[new URLSearchParams(window.location.search).get("at") ?? "none"]} />
           </Box>
         )}
         {screen === "git-settings" && (

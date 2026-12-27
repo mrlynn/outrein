@@ -9,7 +9,7 @@ const HOLD_MS = 1100;
  * go early and it drains away. A yes takes about a second, so it can't be a
  * slip of the thumb, and you see it being signed.
  */
-export function HoldFeather({ onYes, width }: { onYes: () => void; width: number }) {
+export function HoldFeather({ onYes, width, yes = "allow once" }: { onYes: () => void; width: number; yes?: string }) {
   const [ink, setInk] = useState(0);
   const [signed, setSigned] = useState(false);
   const holding = useRef(false);
@@ -82,10 +82,10 @@ export function HoldFeather({ onYes, width }: { onYes: () => void; width: number
       onClick={(e) => {
         if (e.detail === 0 && !holding.current) sign();
       }}
-      aria-label="Allow once. Press and hold."
+      aria-label={`${yes[0].toUpperCase()}${yes.slice(1)}. Press and hold.`}
     >
       <Feather width={width} ink={ink} />
-      <span className="hold-words">{signed ? "Allowed once" : ink > 0 ? "Keep holding" : "Hold the feather to allow once"}</span>
+      <span className="hold-words">{signed ? (yes === "allow once" ? "Allowed once" : "Signed") : ink > 0 ? "Keep holding" : `Hold the feather to ${yes}`}</span>
     </button>
   );
 }

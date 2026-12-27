@@ -1,6 +1,6 @@
 # Outrein on your phone
 
-A trial of the phone app: every screen, with a demo in place of the Mac. The plan is in [docs/plan-mobile-app.md](../docs/plan-mobile-app.md).
+Pip on your phone, connected to Outrein on your Mac over your own network. The plan is in [docs/plan-mobile-app.md](../docs/plan-mobile-app.md).
 
 ## Look at it in a browser
 
@@ -20,6 +20,8 @@ Add these to the address to jump to a state:
 | `?pair=0&quiet=1` | Nothing going on |
 | `&scheme=dark`, `&hour=21` | Dark, and the light at 9 pm |
 
+In a browser it always shows a demo, since only the app can reach a Mac.
+
 ## Run it on an iPhone or in the simulator
 
 You need Xcode, CocoaPods (`brew install cocoapods`), and Rust's iPhone targets: `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
@@ -37,6 +39,22 @@ After Xcode updates itself, simulators hang until you run `sudo xcodebuild -runF
 
 If Tauri says a simulator SDK is not installed, your newest simulator is older than Xcode. `ios dev` then opens Xcode instead: leave it running, pick a simulator there and press Run.
 
+## Connect it to your Mac
+
+1. In Outrein on the Mac, open Settings, then Phone, and choose **Add a phone**.
+2. On the phone, choose **Scan the code**. A simulator has no camera, so it asks for the link: choose **Copy as a link** on the Mac and paste it.
+3. Compare the three words and choose **They match** on the Mac.
+
+The two find each other by their keys, on the same network only. The phone keeps its key in the Keychain and tries the addresses the Mac last had. macOS and iOS each ask once whether Outrein may use the local network.
+
+To try it without your own chats, run a Mac made for tests, with a scripted model behind it. It writes the link to a file, says yes by itself, and closes after five minutes:
+
+```sh
+OUTREIN_PHONE_LINK=/tmp/phone-link.txt cargo test --manifest-path src-tauri/Cargo.toml a_mac_for_a_real_phone -- --ignored --nocapture
+```
+
+What a phone can ask for is all in `phone-link/src/proto.rs`. There is no message for "always allow", a setting or a folder, so a changed app can't ask for one either.
+
 ## Where things are
 
 | Path | What |
@@ -44,7 +62,10 @@ If Tauri says a simulator SDK is not installed, your newest simulator is older t
 | `src/art/` | Feathers, the land seen through a tall window, Pip flying |
 | `src/screens/` | Pair, Perch, a chat, and a question |
 | `src/link/link.ts` | All the phone may ask of the Mac |
-| `src/link/demo.ts` | The stand-in for the Mac |
+| `src/link/real.ts` | The Mac, as the app reaches it |
+| `src/link/demo.ts` | The stand-in for the Mac, for browsers and "Look around first" |
+| `src-tauri/src/keeper.rs` | Calls the Mac, and calls again when it went away |
+| `../phone-link/` | The messages and the encrypted link, shared with the Mac app |
 | `src/useKeyboard.ts` | Keeps the page in place when the iPhone keyboard opens |
 | `src-tauri/` | The shell. It is a package of its own, because the Mac app's can't be built for a phone |
 

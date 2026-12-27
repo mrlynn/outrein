@@ -462,6 +462,12 @@ pub struct MenuContext {
     pub models: Vec<MenuModel>,
     #[serde(default)]
     pub new_models: usize,
+    /// New chats let Pip pick the model.
+    #[serde(default)]
+    pub auto: bool,
+    /// The person turned tools off for what they send.
+    #[serde(default)]
+    pub no_tools: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]

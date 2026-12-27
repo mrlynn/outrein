@@ -89,6 +89,7 @@ mod night;
 mod ollama;
 mod openai;
 mod packs;
+mod phone;
 mod place;
 mod plan;
 mod plugins;
@@ -7673,6 +7674,7 @@ pub fn run() {
                 eprintln!("menu bar icon: {e}");
             }
             menubar::start(app.handle().clone());
+            tauri::async_runtime::spawn(phone::start(phone::commands::host(app.handle().clone())));
             std::thread::spawn(move || {
                 backup::switch::tidy(&data_dir);
                 if let Ok(conn) = db::open(&db_path) {
@@ -8102,6 +8104,12 @@ pub fn run() {
             get_sleep_settings,
             save_sleep_settings,
             set_chat_dreams,
+            phone::commands::phone_status,
+            phone::commands::phone_turn,
+            phone::commands::phone_invite,
+            phone::commands::phone_uninvite,
+            phone::commands::phone_confirm,
+            phone::commands::phone_remove,
             activity_now,
             activity_stop,
             activity_feed,

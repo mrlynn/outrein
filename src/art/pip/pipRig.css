@@ -21,6 +21,16 @@
   filter: var(--pip-filter, url("#pip-ink"));
 }
 .pip[data-pip-loading] .pip-layers { visibility: hidden; }
+/* The sheet the next pose comes from, too faint to see. An iPhone would
+   otherwise unpack it only when the pose starts, and show nothing meanwhile. */
+.pip[data-pip-next]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: inherit;
+  background-image: url("./engraved.png");
+  opacity: 0.01;
+}
 .pip.pip-layered .pip-layers img,
 .pip.pip-layered .pip-rig {
   filter: var(--pip-filter, url("#pip-ink"));
