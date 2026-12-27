@@ -36,9 +36,11 @@ import { BackendsSection } from "./BackendsSection";
 import { LlamaEngineSection } from "./LlamaEngineSection";
 import { CommandRulesSection } from "./CommandRulesSection";
 import { GitSection } from "./GitSection";
+import { PhoneSection } from "./PhoneSection";
 import { ComputerUseSection } from "./ComputerUseSection";
 import { HooksSection } from "./HooksSection";
 import { MemorySection } from "./MemorySection";
+import PhoneTabIcon from "@mui/icons-material/PhoneIphoneRounded";
 import MemoryTabIcon from "@mui/icons-material/PsychologyOutlined";
 import { SubagentsSection } from "./SubagentsSection";
 import { SkillsSection } from "./SkillsSection";
@@ -89,6 +91,7 @@ const tabs = [
   { id: "plugins", label: "Plugins", Icon: ExtensionIcon },
   { id: "images", label: "Images", Icon: ImageIcon },
   { id: "sleep", label: "Sleep", Icon: SleepTabIcon },
+  { id: "phone", label: "Phone", Icon: PhoneTabIcon },
   { id: "advanced", label: "Advanced", Icon: HookIcon },
 ] as const;
 
@@ -535,6 +538,7 @@ export function SettingsDialog({ open, onClose, workspace, initialTab, onCliInst
         {tab === "plugins" && <PluginsSection onToolsChanged={reloadTools} onOpenTab={(t) => setTab(t)} />}
         {tab === "images" && <ImageGenSection />}
         {tab === "sleep" && <SleepSection />}
+        {tab === "phone" && <PhoneSection />}
         {tab === "advanced" && (
           <>
             <SectionHeading id="settings-hooks" first>

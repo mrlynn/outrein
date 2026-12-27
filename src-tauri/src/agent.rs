@@ -1092,8 +1092,16 @@ async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> 
         tracker.lock().unwrap().observe(&event);
         destination.send(event)
     };
-    let on_event: &dyn EventSink = &tracked;
     let _session_lock = crate::runtime::conversation_lock(state, &conv)?;
+    // A phone may be following. Job kits run in chats nobody sees.
+    let ear = (!conv.starts_with("kit-")).then(|| crate::phone::listen(&conv));
+    let heard = |event: ChatEvent| {
+        if let Some(ear) = &ear {
+            ear.hear(&event);
+        }
+        tracked(event)
+    };
+    let on_event: &dyn EventSink = &heard;
     crate::attach::check(&attachments)?;
 
     // Images are checked before anything is saved, so a refused message leaves no trace.
@@ -6270,7 +6278,7 @@ pub(crate) mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     /// Serves one canned NDJSON body per request, in order, and records request bodies.
-    async fn fake_ollama(bodies: Vec<String>) -> (String, Arc<Mutex<Vec<String>>>) {
+    pub(crate) async fn fake_ollama(bodies: Vec<String>) -> (String, Arc<Mutex<Vec<String>>>) {
         fake_ollama_with(bodies, None).await
     }
 
@@ -6704,7 +6712,7 @@ pub(crate) mod tests {
         (ch, events)
     }
 
-    fn workspace_with(file: &str, text: &str) -> String {
+    pub(crate) fn workspace_with(file: &str, text: &str) -> String {
         let d = std::env::temp_dir().join(format!("oh-agent-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join(file), text).unwrap();

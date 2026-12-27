@@ -130,5 +130,7 @@ jobs:
           echo "OUTREIN_TEST_GGUF=$RUNNER_TEMP/tiny.gguf" >> "$GITHUB_ENV"
       - name: Rust tests
         run: node scripts/check.mjs rust-tests
+      - name: Phone link and phone app tests
+        run: node scripts/check.mjs link-tests phone-tests
       - name: Recipe gallery index
         run: node scripts/check.mjs gallery

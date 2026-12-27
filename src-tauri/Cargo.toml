@@ -60,6 +60,9 @@ unicode-segmentation = "1.14"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 trash = "5"
+# Outrein on a phone (phone/).
+outrein-phone-link = { path = "../phone-link" }
+qrcode = { version = "0.14", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"

@@ -254,30 +254,35 @@ export function useAgentRun(conversationId: string | null) {
     start: (onEvent: (ev: GoalEvent) => void) => Promise<unknown>,
     isGoal: boolean,
   ) => {
-    setNotices([]);
-    setStepLimit(null);
-    setStuck(null);
     stuckIn.current.delete(id);
-    setHandoff(null);
     handoffIn.current.delete(id);
-    setError(null);
-    setStats(null);
-    setStreamingText("");
-    api
-      .getStepLimit()
-      .then((s) => setMaxSteps(s.maxSteps))
-      .catch(() => {});
-    setStreamingThink("");
-    setStepModel(null);
-    setStepRoute(null);
-    setStepLive(false);
-    setReview(null);
-    setReviewLocked(false);
-    setPlan(null);
-    setPlanLocked(false);
-    setSuggestion(null);
-    setSuggesting(false);
-    const seq = ++runSeq.current;
+    // A phone can start a run in a chat that isn't on screen.
+    const here = convRef.current === id;
+    if (here) {
+      setNotices([]);
+      setStepLimit(null);
+      setStuck(null);
+      setHandoff(null);
+      setError(null);
+      setStats(null);
+      setStreamingText("");
+      api
+        .getStepLimit()
+        .then((s) => setMaxSteps(s.maxSteps))
+        .catch(() => {});
+      setStreamingThink("");
+      setStepModel(null);
+      setStepRoute(null);
+      setStepLive(false);
+      setReview(null);
+      setReviewLocked(false);
+      setPlan(null);
+      setPlanLocked(false);
+      setSuggestion(null);
+      setSuggesting(false);
+      setLiveRate(null);
+    }
+    const seq = here ? ++runSeq.current : -1;
     const started = performance.now();
     const rec: LiveRun = {
       text: "",
@@ -298,7 +303,6 @@ export function useAgentRun(conversationId: string | null) {
     let chunks = 0;
     let firstChunk = 0;
     let lastPaint = 0;
-    setLiveRate(null);
     let toolCalls = 0;
     let failed = 0;
     let cost = 0;
@@ -577,6 +581,12 @@ export function useAgentRun(conversationId: string | null) {
     [drive],
   );
 
+  /** Shows a run that was started elsewhere, such as on the person's phone. */
+  const follow = useCallback(
+    (id: string, start: (on: (ev: ChatEvent) => void) => Promise<void>) => drive(id, start as (on: (ev: GoalEvent) => void) => Promise<void>, false),
+    [drive],
+  );
+
   /**
    * Sends a turn again from one of the user's messages: the turn and
    * everything after it become a stored version. Retry sends the same text,
@@ -754,6 +764,7 @@ export function useAgentRun(conversationId: string | null) {
   }, []);
 
   return {
+    follow,
     messages,
     streamingText,
     streamingThink,

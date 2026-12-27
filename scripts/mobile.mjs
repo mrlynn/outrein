@@ -2,7 +2,8 @@
 //
 // Xcode runs its build step without the shell's PATH, so it finds neither npm
 // nor Rust, and Homebrew's Rust can't build for a phone. This puts the folders
-// they are in first, both here and in the Xcode project Tauri generates.
+// they are in first, both here and in the Xcode project Tauri generates. The
+// project also learns to link what the connection to the Mac needs.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -18,13 +19,20 @@ export function withFolders(project, folders) {
   return project.replace(/(shellScript = ")(?:export PATH=\\"[^"]*\\"\\n)?(npm run -- tauri )/g, (_, a, b) => a + line + b);
 }
 
+/** The project file, linking what iroh looks up the network with. Tauri doesn't know about it. */
+export function withNetwork(project) {
+  if (project.includes("SystemConfiguration")) return project;
+  return project.replace(/^([ \t]*)PRODUCT_BUNDLE_IDENTIFIER = /gm, (line, tabs) =>
+    `${tabs}OTHER_LDFLAGS = "$(inherited) -framework SystemConfiguration -lresolv";\n${line}`);
+}
+
 function teachXcode(folders) {
   if (!existsSync(apple)) return;
   for (const name of readdirSync(apple).filter((n) => n.endsWith(".xcodeproj"))) {
     const file = join(apple, name, "project.pbxproj");
     if (!existsSync(file)) continue;
     const before = readFileSync(file, "utf8");
-    const after = withFolders(before, folders);
+    const after = withNetwork(withFolders(before, folders));
     if (after !== before) writeFileSync(file, after);
   }
 }

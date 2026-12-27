@@ -165,6 +165,7 @@ import { PluginPanelPane } from "./components/PluginPanelPane";
 import { ArtifactContext } from "./render/CodeBlock";
 import { baseName, chatFiles, projectFiles, type ArtifactRef } from "./ui/artifacts";
 import type { BackendConfig, LibraryItem, PanelEntry } from "./api";
+import { usePhoneRuns } from "./usePhoneRuns";
 import { useAgentRun } from "./useAgentRun";
 import { useUpdater } from "./updater/useUpdater";
 import { useStickToBottom } from "./useStickToBottom";
@@ -321,6 +322,7 @@ export default function App() {
   const [model, setModel] = useState<string>(normalizeModelKey(localStorage.getItem(LAST_MODEL_KEY) ?? ""));
   /** Pip picks the model for each message. `model` is then the last one picked. */
   const [auto, setAuto] = useState(() => startsOnAuto([]));
+  const [useTools, setUseTools] = useState(localStorage.getItem(USE_TOOLS_KEY) !== "false");
   /** The list as last read, for a new chat started before the screen catches up with it. */
   const installed = useRef<ModelEntry[]>([]);
   /** The unsent chat was given a model, so Auto doesn't take over when the list changes. */
@@ -407,9 +409,12 @@ export default function App() {
         model,
         models: models.map((m) => ({ key: m.key, name: m.name })),
         newModels: releases.length ? unseenCount(releases, seenAt()) : 0,
+        // A phone starts chats the way this window would.
+        auto,
+        noTools: !useTools,
       })
       .catch(() => {});
-  }, [model, models, releaseFeed.feed]);
+  }, [model, models, releaseFeed.feed, auto, useTools]);
   // Choosing a model in the menu bar's menu picks it here.
   useEffect(() => {
     const unlisten = listen<string>("tray-model", (e) => pickModel(e.payload));
@@ -514,7 +519,6 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(localStorage.getItem(SIDEBAR_KEY) !== "false");
   const appearanceNow = useAppearance();
   const [search, setSearch] = useState("");
-  const [useTools, setUseTools] = useState(localStorage.getItem(USE_TOOLS_KEY) !== "false");
   const [draftWorkspace, setDraftWorkspace] = useState<string | null>(null);
   const [modelAnchor, setModelAnchor] = useState<HTMLElement | null>(null);
   const [menuAnchor, setMenuAnchor] = useState<{
@@ -656,6 +660,8 @@ export default function App() {
     setChatsLoaded(true);
     api.listRecipeRuns().then(setRecipeRuns).catch(() => {});
   }, []);
+
+  usePhoneRuns(run.follow, () => void loadConversations());
 
   // A reply that finishes while the person is in another chat or another app
   // marks its chat in the sidebar and, unless turned off, sends a notification.
@@ -2648,6 +2654,14 @@ export default function App() {
         run: () => openCliTool(),
       },
       { id: "a-set", section: "Actions", title: "Settings…", hint: "⌘,", icon: <SettingsIcon />, keywords: "preferences", run: () => setSettingsOpen(true) },
+      {
+        id: "a-phone",
+        section: "Actions",
+        title: "Add a Phone…",
+        icon: <SettingsIcon />,
+        keywords: "iphone mobile pair companion qr code",
+        run: () => openSettings("phone"),
+      },
       {
         id: "a-servers-search",
         section: "Actions",

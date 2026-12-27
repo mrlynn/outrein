@@ -1,0 +1,208 @@
+//! The messages. Add fields with `#[serde(default)]`, so an older app on the
+//! other end still understands the rest, and raise [`VERSION`] when it can't.
+
+use serde::{Deserialize, Serialize};
+
+/// The two apps talk only when this is the same on both.
+pub const VERSION: u32 = 1;
+
+/// Why something couldn't be said when Pip is still writing in that chat. The
+/// phone keeps it and says it next.
+pub const BUSY: &str = "busy";
+
+/// Entries of a chat a phone is sent. The Mac keeps the rest.
+pub const ENTRIES: usize = 80;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "camelCase")]
+pub enum ToMac {
+    /// A phone the Mac knows.
+    Hello { version: u32 },
+    /// A phone that was just shown an invitation.
+    Pair {
+        version: u32,
+        name: String,
+        secret: String,
+    },
+    /// Answered with [`ToPhone::Done`] of the same number.
+    Please { re: u32, what: Request },
+}
+
+/// Everything a phone may ask for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "ask", rename_all = "camelCase")]
+pub enum Request {
+    /// Follow this chat, or none.
+    Open { chat: Option<String> },
+    /// Say something. `chat` may be a new id. `id` is the phone's own for the
+    /// message, so one that is sent twice is only said once.
+    Say {
+        chat: String,
+        id: String,
+        text: String,
+    },
+    /// Yes, this once, or no.
+    Answer { id: String, yes: bool },
+    /// Stop a running job.
+    Stop { job: String },
+    /// Is the Mac still there?
+    Ping,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "is", rename_all = "camelCase")]
+pub enum ToPhone {
+    /// The code was right. Both screens show the words, and the person says on
+    /// the Mac whether they are the same.
+    Words {
+        words: String,
+    },
+    /// The phone is known now, or was already.
+    Welcome {
+        mac: String,
+        /// Where to look for it next time.
+        #[serde(default)]
+        at: Vec<String>,
+    },
+    /// The Mac hangs up after this.
+    Refused {
+        why: Refusal,
+    },
+    Home(Home),
+    Chat(ChatUpdate),
+    Done {
+        re: u32,
+        error: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Refusal {
+    /// Not paired, or removed.
+    Stranger,
+    /// The code is wrong, used or too old.
+    BadCode,
+    /// The person said no on the Mac.
+    Declined,
+    /// One of the two apps needs an update.
+    Version,
+}
+
+/// The first screen.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Home {
+    pub asks: Vec<Ask>,
+    pub jobs: Vec<Job>,
+    pub chats: Vec<ChatLine>,
+}
+
+/// Something that waits for the person.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ask {
+    pub id: String,
+    pub chat_id: String,
+    pub title: String,
+    /// What Pip said about it, or why it has to ask.
+    pub why: String,
+    /// All of what would happen, never shortened.
+    pub detail: String,
+    /// The folder it would happen in.
+    pub place: String,
+    /// What the two answers are called.
+    pub yes: String,
+    pub no: String,
+    /// It can only be answered on the Mac.
+    pub mac_only: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Job {
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    /// From 0 to 1, when it can be counted.
+    pub done: Option<f64>,
+    pub chat_id: Option<String>,
+    pub can_stop: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatLine {
+    pub id: String,
+    pub title: String,
+    /// Unix milliseconds.
+    pub at: i64,
+    pub busy: bool,
+}
+
+/// A chat, or what changed in it since the last one of these on this link.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatUpdate {
+    pub id: String,
+    pub title: String,
+    /// The model's name, and where it runs: "Qwen3.5 9B on your Mac mini".
+    pub made_by: String,
+    pub busy: bool,
+    /// What Pip is doing right now, in a few words.
+    pub status: String,
+    /// Every entry's id, in order. Absent when that hasn't changed.
+    pub order: Option<Vec<String>>,
+    /// The entries that are new or different.
+    pub entries: Vec<Entry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "from", rename_all = "camelCase")]
+pub enum Entry {
+    Person {
+        id: String,
+        text: String,
+    },
+    Pip {
+        id: String,
+        text: String,
+        writing: bool,
+    },
+    Work {
+        id: String,
+        steps: Vec<Step>,
+    },
+    /// A line from Outrein itself, such as why a reply stopped.
+    Note {
+        id: String,
+        text: String,
+    },
+}
+
+impl Entry {
+    pub fn id(&self) -> &str {
+        match self {
+            Entry::Person { id, .. }
+            | Entry::Pip { id, .. }
+            | Entry::Work { id, .. }
+            | Entry::Note { id, .. } => id,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Step {
+    pub id: String,
+    pub text: String,
+    pub state: StepState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StepState {
+    Done,
+    Failed,
+    Running,
+    Waiting,
+}

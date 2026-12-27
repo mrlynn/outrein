@@ -91,6 +91,7 @@ export function Pip({ state = "idle", size = 32, still, label, preview, id = "pi
       data-pip-id={live ? id : undefined}
       data-pip-mood={live ? mood : undefined}
       data-pip-hold={hold || undefined}
+      data-pip-next={(layered && intro) || undefined}
       data-pip-loading={(layered && plates === "loading") || undefined}
       role={label ? "img" : undefined}
       aria-label={label}

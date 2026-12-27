@@ -30,7 +30,7 @@ export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => vo
     was.current = busy;
   }, [busy]);
 
-  const size = chat?.entries.map((e) => (e.from === "work" ? e.steps.length : e.text.length)).join();
+  const size = chat?.entries.map((e) => (e.from === "work" ? e.steps.length + 1 : e.text.length)).join();
   useEffect(() => {
     const el = scroll.current;
     if (el && stuck.current) el.scrollTop = el.scrollHeight;
@@ -45,12 +45,24 @@ export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => vo
     return () => ro.disconnect();
   }, []);
 
-  if (!chat) return null;
+  useEffect(() => {
+    link.open(id);
+    return () => link.open(null);
+  }, [link, id]);
+
+  // Not read yet, or gone from the Mac.
+  if (!chat)
+    return (
+      <main className="screen chat">
+        <header className="chat-bar">
+          <IconButton onClick={onBack} aria-label="Back"><ArrowBackRounded /></IconButton>
+        </header>
+      </main>
+    );
   const last = chat.entries[chat.entries.length - 1];
-  const writing = last.from === "pip" && last.writing;
-  const running = last.from === "work" ? last.steps.find((s) => s.state === "running") : undefined;
-  const mood: PipState = !mac.awake ? "dreaming" : cheer ? "done" : ask || typing ? "listening" : writing ? "working" : busy ? "thinking" : "idle";
-  const status = !mac.awake ? "Asleep until your Mac wakes" : ask ? "Pip is waiting for you" : running ? "Running the tests on your Mac" : writing ? "" : busy ? "Thinking it over" : "";
+  const writing = last?.from === "pip" && last.writing;
+  const mood: PipState = !mac.awake && !mac.looking ? "dreaming" : cheer ? "done" : ask || typing ? "listening" : writing ? "working" : busy ? "thinking" : "idle";
+  const status = !mac.awake ? (mac.looking ? "Looking for your Mac" : "Asleep until your Mac is back") : ask ? "Pip is waiting for you" : writing ? "" : busy ? chat.status || "Thinking it over" : "";
 
   return (
     <main className="screen chat">
@@ -58,7 +70,7 @@ export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => vo
         <IconButton onClick={onBack} aria-label="Back"><ArrowBackRounded /></IconButton>
         <div>
           <h1 className="oh-display">{chat.title}</h1>
-          <p>{chat.model} on your {mac.name}</p>
+          <p>{chat.madeBy || `On ${mac.name}`}</p>
         </div>
       </header>
       <div
@@ -87,8 +99,8 @@ export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => vo
         </div>
       </div>
       <Composer
-        placeholder={mac.awake ? "Reply to Pip" : "Leave Pip a note"}
-        busy={busy && !ask}
+        placeholder={mac.awake || mac.looking ? "Reply to Pip" : "Leave Pip a note"}
+        busy={busy}
         onStop={() => link.stop(id)}
         onTyping={setTyping}
         onSend={(text) => {
@@ -107,10 +119,12 @@ function EntryView({ entry }: { entry: Entry }) {
     return (
       <div className="said">
         <p className="selectable">{entry.text}</p>
-        {entry.waiting && <span>Waiting for your Mac</span>}
+        {entry.waiting && <span>{entry.waiting === "mac" ? "Waiting for your Mac" : "Pip reads this next"}</span>}
+        {entry.trouble && <span role="alert">Not sent. {entry.trouble}</span>}
       </div>
     );
-  if (entry.from === "work") return <Work title={entry.title} steps={entry.steps} />;
+  if (entry.from === "work") return <Work steps={entry.steps} />;
+  if (entry.from === "note") return <p className="note selectable">{entry.text}</p>;
   return (
     <div className="answer selectable" aria-busy={entry.writing}>
       {entry.text.split("\n\n").map((p, i) => <p key={i}>{p}</p>)}
@@ -119,14 +133,14 @@ function EntryView({ entry }: { entry: Entry }) {
 }
 
 /** What Pip did, as a feather: each step is one more barb on the shaft. */
-function Work({ title, steps }: { title: string; steps: Step[] }) {
+function Work({ steps }: { steps: Step[] }) {
   const open0 = steps.some((s) => s.state === "waiting" || s.state === "running");
   const [open, setOpen] = useState(open0);
   return (
     <div className="work">
       <ButtonBase onClick={() => setOpen(!open)} aria-expanded={open}>
         <Feather width={44} seed={4} />
-        <span>{title}, {steps.length} steps</span>
+        <span>{open0 ? "Working" : "Worked"} through {steps.length === 1 ? "1 step" : `${steps.length} steps`}</span>
       </ButtonBase>
       {open && (
         <ol>
@@ -137,7 +151,7 @@ function Work({ title, steps }: { title: string; steps: Step[] }) {
                 <path className="barbs" d="M7 27Q11 19 24 15M7 30Q12 22 25 18.5M7 33Q13 25 25.500 22M7 36Q14 28 24 26" strokeWidth="1.1" />
               </svg>
               <span>{s.text}</span>
-              {s.state !== "done" && <em>{s.state === "waiting" ? "waiting" : s.state === "running" ? "running" : "denied"}</em>}
+              {s.state !== "done" && <em>{s.state === "failed" ? "didn’t work" : s.state}</em>}
             </li>
           ))}
         </ol>
