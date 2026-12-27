@@ -55,6 +55,13 @@ jobs:
       - run: npm ci
       - name: Frontend type-check and build
         run: npm run check -- build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: scripts/art/requirements.txt
+      - name: Install artwork test dependencies
+        run: python3 -m pip install -r scripts/art/requirements.txt
       - name: Frontend tests
         run: npm run check -- tests
       - name: Bench checks (each fails on its fixture, passes on its solution)
