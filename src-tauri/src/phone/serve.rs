@@ -746,7 +746,7 @@ async fn say(host: AnyHost, chat: String, text: String) -> AppResult<()> {
             attachments: Vec::new(),
         };
         let run = auto::run(host.state(), args, auto.then_some(true), &sink);
-        let error = place::asked(run).await.err();
+        let error = place::asked(crate::agent::from_phone(run)).await.err();
         if begun.load(Ordering::Relaxed) {
             let error = error.as_ref().map(ToString::to_string);
             let end = json!({ "chat": chat, "is": "end", "error": error });
@@ -951,6 +951,8 @@ mod tests {
         let ws = workspace_with("a.txt", "a");
         let chat = {
             let conn = state.db.lock().unwrap();
+            // "Always allow" on the Mac doesn't reach the phone: it still asks below.
+            db::set_setting(&conn, &crate::agent::permission_key("run_shell"), "allow").unwrap();
             db::create_conversation(&conn, Some("m".into()), Some(ws.clone())).unwrap()
         };
         let bench = Arc::new(Bench {

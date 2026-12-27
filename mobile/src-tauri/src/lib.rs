@@ -113,6 +113,7 @@ pub fn run() {
     let app = app
         .plugin(tauri_plugin_biometric::init())
         .plugin(tauri_plugin_haptics::init())
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_barcode_scanner::init());
     app.setup(|app| {
         let handle = app.handle().clone();

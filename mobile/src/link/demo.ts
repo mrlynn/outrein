@@ -61,7 +61,7 @@ function reply(id: string): Entry {
   return {
     id,
     from: "pip",
-    text: "All 14 upload tests pass, ten runs in a row.\n\nThe test and the server both waited exactly two seconds, so whichever woke first won. I gave the retry a small random delay. The change is one line in upload.rs, ready for you to look at on the Mac.",
+    text: "**All 14 upload tests pass**, ten runs in a row.\n\n- The test and the server both waited exactly two seconds, so whichever woke first won.\n- I gave the retry a small random delay.\n\nThe change is one line in `upload.rs`, ready for you to look at on the Mac.",
   };
 }
 

@@ -6,6 +6,7 @@ import { Feather } from "../art/Feather";
 import type { Ask, Entry, Step } from "../link/link";
 import { useLink, useMac } from "../link/LinkContext";
 import { Composer } from "./Composer";
+import { Words } from "./Words";
 
 export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => void; onAsk: (ask: Ask) => void }) {
   const link = useLink();
@@ -127,7 +128,7 @@ function EntryView({ entry }: { entry: Entry }) {
   if (entry.from === "note") return <p className="note selectable">{entry.text}</p>;
   return (
     <div className="answer selectable" aria-busy={entry.writing}>
-      {entry.text.split("\n\n").map((p, i) => <p key={i}>{p}</p>)}
+      <Words text={entry.text} />
     </div>
   );
 }
