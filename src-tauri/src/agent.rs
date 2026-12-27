@@ -396,6 +396,18 @@ pub async fn run_with_handoff(
 pub const HEADLESS_REFUSAL: &str = "This tool call needs approval and nobody is present to give it, so it was refused. Do not call it again; finish another way.";
 
 tokio::task_local! {
+    /// Set while doing what someone asked for from their phone.
+    static FROM_PHONE: ();
+}
+
+/// Runs `fut` as work asked for from a phone. "Always allow" for terminal
+/// commands is a choice for the Mac: a phone is easier to lose, so there each
+/// command asks. A rule for that very command still lets it through.
+pub async fn from_phone<F: std::future::Future>(fut: F) -> F::Output {
+    FROM_PHONE.scope((), fut).await
+}
+
+tokio::task_local! {
     /// Set in a scheduled run of an assistant. True once it has read a
     /// connected app.
     static SCHEDULED: std::sync::atomic::AtomicBool;
@@ -4319,6 +4331,11 @@ async fn run_one(
                             .is_some_and(|r| r.branch.is_some() && !r.on_default()) =>
                 {
                     Permission::Allow
+                }
+                Permission::Allow
+                    if shell_command.is_some() && FROM_PHONE.try_with(|()| ()).is_ok() =>
+                {
+                    Permission::Ask
                 }
                 p => p,
             },

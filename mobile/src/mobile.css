@@ -125,6 +125,26 @@ html[data-typing] .composer { margin-bottom: 10px; }
 .said p { text-align: left; background: var(--oh-elevated); box-shadow: var(--oh-shadow-card); border-radius: 20px 20px 6px 20px; padding: 11px 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .said span { font-size: 14px; color: var(--oh-lamp); }
 .answer { display: grid; gap: 12px; line-height: 1.52; overflow-wrap: anywhere; }
+/* Wide things scroll by themselves, so the page never does. */
+.answer > * { min-width: 0; margin: 0; }
+.answer h1, .answer h2, .answer h3, .answer h4, .answer h5, .answer h6 { font-size: 19px; font-weight: 600; line-height: 1.3; margin-top: 6px; }
+.answer h1 { font-size: 22px; }
+.answer ul, .answer ol { padding-left: 24px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0; }
+.answer li > ul, .answer li > ol { margin-top: 6px; }
+.answer li > p { margin: 0 0 6px; }
+.answer li::marker { color: var(--oh-label-2); font-variant-numeric: tabular-nums; }
+.answer li:has(> input) { list-style: none; margin-left: -24px; }
+.answer a { color: var(--oh-accent); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.answer code { font-family: var(--oh-mono); font-size: 0.88em; }
+.answer :not(pre) > code { padding: 1px 5px; border-radius: 6px; background: var(--oh-code); border: 1px solid var(--oh-separator); }
+.answer pre { padding: 12px 14px; border-radius: 14px; background: var(--oh-code); overflow-x: auto; overflow-wrap: normal; line-height: 1.45; }
+.answer blockquote { padding-left: 14px; border-left: 2px solid var(--oh-accent); color: var(--oh-label-2); }
+.answer blockquote p { margin: 0; }
+.answer hr { width: 100%; border: 0; border-top: 1px solid var(--oh-separator); }
+.answer .wide { overflow-x: auto; overflow-wrap: normal; }
+.answer table { border-collapse: collapse; font-size: 15px; }
+.answer th, .answer td { padding: 7px 14px 7px 0; border-bottom: 1px solid var(--oh-separator); text-align: left; font-variant-numeric: tabular-nums; vertical-align: top; }
+.answer th { font-weight: 600; color: var(--oh-label-2); }
 .note { font-size: 15px; color: var(--oh-label-2); }
 .said [role="alert"] { display: block; margin-top: 4px; color: var(--oh-label-2); }
 .work { display: grid; grid-template-columns: minmax(0, 1fr); }
