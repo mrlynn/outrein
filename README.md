@@ -7,7 +7,7 @@
   </picture>
 </h1>
 
-[![Latest release](https://img.shields.io/github/v/release/mrlynn/outrein?label=download&logo=apple&color=2f6f6a)](https://github.com/mrlynn/outrein/releases/latest)
+[![Latest release](.github/assets/readme-badge.svg)](https://github.com/mrlynn/outrein/releases/latest)
 [![macOS 13+](https://img.shields.io/badge/macOS-13%2B-555)](#install)
 [![License: MIT](https://img.shields.io/badge/license-MIT-555)](LICENSE)
 

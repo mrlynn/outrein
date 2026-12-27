@@ -1,0 +1,94 @@
+name: README badge
+
+# The README's download badge is an SVG this repo renders itself
+# (scripts/write-readme-badge.mjs), not a Shields.io image. When a stable
+# release is published, open a pull request that moves the badge to that
+# version. Drafts never reach this workflow and prereleases are skipped, so
+# the badge only ever shows a stable release.
+#
+# The change lands as a pull request rather than a direct push: main takes
+# changes through pull requests like any other change (see docs/releasing.md).
+# Merge it and the badge is current; checks run on the pull request as usual.
+# Consecutive releases reuse the readme-badge branch and its pull request, so
+# there is never more than one open at a time.
+#
+# Run it by hand from the Actions tab with a version, for example 0.7.0, to
+# redo an update that failed or was missed.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to show, for example 0.7.0"
+        required: true
+        type: string
+
+concurrency:
+  group: readme-badge
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  badge:
+    name: Open a badge pull request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    # A prerelease is not a stable release; leave the badge alone.
+    if: ${{ github.event_name != 'release' || !github.event.release.prerelease }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      # The script uses only Node's own modules, so there is nothing to install.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Work out the version
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$EVENT" = "release" ]; then
+            version="${TAG#v}"
+          else
+            version="${INPUT_VERSION#v}"
+          fi
+          echo "version=$version" >> "$GITHUB_ENV"
+
+      - name: Render the badge for that version
+        run: node scripts/write-readme-badge.mjs "$version"
+
+      - name: Open a pull request when the badge changed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          badge=.github/assets/readme-badge.svg
+          if [ -z "$(git status --porcelain -- "$badge")" ]; then
+            echo "The badge already shows v$version. Nothing to do." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B readme-badge
+          git add "$badge"
+          git commit -m "Update the README badge to v$version"
+          git push origin readme-badge --force-with-lease
+          if gh pr view readme-badge --json url -q .url >/dev/null 2>&1; then
+            echo "Updated the open badge pull request: $(gh pr view readme-badge --json url -q .url)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            url=$(gh pr create --base "$BASE" --head readme-badge \
+              --title "Update the README badge to v$version" \
+              --body "Regenerates the self-hosted download badge for v$version with \`node scripts/write-readme-badge.mjs $version\`, so README.md stops pointing at an older release. No other files change.")
+            echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"
+          fi
