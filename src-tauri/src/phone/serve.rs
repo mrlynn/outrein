@@ -1664,6 +1664,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_picture_in_a_new_chat_goes_to_a_model_that_sees() {
+        let model = |name: &str| json!({ "name": name, "size": 4_000_000_000_u64 });
+        let models = json!([model("small:4b"), model("llava:13b")]);
+        // What each model can do isn't said, so its name decides.
+        let says = (0..9).map(|_| "{}\n".to_string()).collect();
+        let (url, _) = fake_ollama_with(says, Some(models)).await;
+        let state = state_for(&url);
+        let found = sees(&state, "ollama::small:4b", true).await.unwrap();
+        assert!(found.ends_with("llava:13b"), "{found}");
+        assert_eq!(sees(&state, &found, false).await.unwrap(), found);
+        let no = sees(&state, "ollama::small:4b", false).await.unwrap_err();
+        assert!(no.to_string().contains("can't see pictures"));
+    }
+
+    #[tokio::test]
     async fn a_phone_picks_who_answers_but_never_a_cloud_model() {
         let state = state_for("http://127.0.0.1:9");
         let (wren, dear, chat) = {
