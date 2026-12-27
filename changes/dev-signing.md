@@ -1,0 +1,1 @@
+- **Running from source: no more password prompts after every build.** `npm run tauri dev` signs the app with your own Apple certificate when you have one, so **Always Allow** on a saved key lasts. See [docs/dev-signing.md](docs/dev-signing.md).
