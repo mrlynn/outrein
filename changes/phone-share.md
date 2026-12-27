@@ -1,0 +1,2 @@
+- **Share to Pip from any iPhone app.** Tap Share on a page or some text, choose Outrein, and say what Pip should do with it. It goes to your Mac when you next open Outrein.
+- **The phone finds your Mac again at once** when you come back to Outrein. It could take up to 15 seconds before.

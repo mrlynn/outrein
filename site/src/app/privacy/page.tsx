@@ -38,6 +38,7 @@ export default function PrivacyPage() {
           <ul>
             <li><b>Kept on the phone:</b> the name and network addresses of your Mac, a key that proves it is your phone, notes that wait for your Mac, who you last picked to answer, and a copy of up to twelve recent chats. The copy isn’t in your backups.</li>
             <li><b>Sent to your Mac:</b> what you write, your answers to what Pip asks, which chat you open, and the phone’s name.</li>
+            <li><b>Shared from other apps:</b> what you give to Pip in the share sheet waits on the phone, and goes to your Mac when you next open Outrein.</li>
             <li><b>Sent to us:</b> nothing.</li>
             <li><b>The camera</b> only reads the code on your Mac. No picture is kept.</li>
             <li><b>Face ID</b> is checked by the phone. Outrein only learns whether it was you.</li>
