@@ -101,7 +101,7 @@ html[data-typing] .perch > .who { display: none; }
 .ask-sheet.who-sheet.MuiDrawer-paper { overflow-y: auto; max-height: calc(100% - var(--top) - 24px); padding-top: 28px; }
 .who-sheet h3 { font-size: 14px; font-weight: 600; color: var(--oh-label-2); margin: 22px 0 0; }
 .who-sheet [role="radiogroup"]:first-of-type { margin-top: 10px; }
-.choice { min-height: 62px; justify-content: flex-start; }
+.choice { min-height: 62px; padding: 8px 0; justify-content: flex-start; }
 .choice .row-words { flex: 1; }
 .choice .MuiSvgIcon-root { color: var(--oh-accent); flex: none; }
 .choice-bird { width: 48px; height: 48px; flex: none; }
@@ -211,6 +211,8 @@ html[data-typing] .composer { margin-bottom: 10px; }
 .ask-detail span, .ask-note { font-size: 14px; color: var(--oh-label-2); }
 .ask-note { text-align: center; }
 .ask-sheet .ask-note { overflow-wrap: anywhere; }
+
+.ask-sheet .quiet { justify-self: center; min-height: 44px; font-size: 15px; font-weight: 400; color: var(--oh-label-2); }
 
 /* Files Pip wants to write */
 .changes { position: relative; list-style: none; margin: 0; padding: 0; max-height: 46vh; overflow-y: auto; border-radius: 16px; background: var(--oh-code); }

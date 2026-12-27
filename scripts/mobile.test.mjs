@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { withFolders, withNetwork } from "./mobile.mjs";
+import { printOf, teamOf, withFolders } from "./mobile.mjs";
 
 const step = String.raw`shellScript = "npm run -- tauri ios xcode-script -v --platform \"${"$"}{PLATFORM_DISPLAY_NAME:?}\"\n";`;
 
@@ -16,9 +16,13 @@ it("leaves other steps alone", () => {
   expect(withFolders('shellScript = "echo hi";', ["/a"])).toBe('shellScript = "echo hi";');
 });
 
-it("links what the network needs in every build setting, once", () => {
-  const project = "a = {\n\t\tPRODUCT_BUNDLE_IDENTIFIER = x;\n};\nb = {\n\t\tPRODUCT_BUNDLE_IDENTIFIER = x;\n};";
-  const once = withNetwork(project);
-  expect(once.match(/-framework SystemConfiguration -lresolv/g)).toHaveLength(2);
-  expect(withNetwork(once)).toBe(once);
+it("keeps the signing team that was picked", () => {
+  expect(teamOf("a;\nDEVELOPMENT_TEAM = ABCDE12345;\n")).toBe("ABCDE12345");
+  expect(teamOf('DEVELOPMENT_TEAM = "ABCDE12345";')).toBe("ABCDE12345");
+  expect(teamOf('DEVELOPMENT_TEAM = "";')).toBeUndefined();
+});
+
+it("makes the project again only when its template has changed", () => {
+  expect(printOf("a")).toBe(printOf("a"));
+  expect(printOf("a")).not.toBe(printOf("b"));
 });

@@ -27,7 +27,7 @@ In a browser it always shows a demo, since only the app can reach a Mac.
 You need Xcode, CocoaPods (`brew install cocoapods`), and Rust's iPhone targets: `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
 
 ```sh
-npm run mobile -- ios init    # once: makes the Xcode project
+npm run mobile -- ios init    # once: makes the Xcode project, from src-tauri/ios/project.yml
 npm run mobile -- ios dev     # asks which simulator or phone
 ```
 
@@ -81,6 +81,7 @@ What a phone can ask for is all in `phone-link/src/proto.rs`. A phone can pick w
 | `src-tauri/src/keeper.rs` | Calls the Mac, and calls again when it went away |
 | `../phone-link/` | The messages and the encrypted link, shared with the Mac app |
 | `src/useKeyboard.ts` | Keeps the page in place when the iPhone keyboard opens |
+| `src-tauri/ios/` | The Xcode project’s template, and what Apple wants to know about data |
 | `src-tauri/` | The shell. It is a package of its own, because the Mac app's can't be built for a phone |
 
 Pip, the land, the theme and the colors come straight from the Mac app in `../src`, so a change there shows up here too. `npm run check -- mobile` checks types and the build. CI doesn't build the shell yet.

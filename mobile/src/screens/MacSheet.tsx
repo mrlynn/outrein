@@ -2,6 +2,9 @@ import { Button, Drawer } from "@mui/material";
 import { Pip } from "../../../src/art/pip/Pip";
 import { useLink, useMac } from "../link/LinkContext";
 import { touring } from "../link/demo";
+import { visit } from "../touch";
+
+export const PRIVACY = "https://outrein.com/privacy";
 
 /** Which Mac this is, and the way out. */
 export function MacSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -27,6 +30,7 @@ export function MacSheet({ open, onClose }: { open: boolean; onClose: () => void
         ? <Button className="wide" variant="contained" onClick={leave}>Connect your Mac</Button>
         : <Button className="wide" variant="outlined" color="error" onClick={leave}>Forget this Mac</Button>}
       <Button className="wide" onClick={onClose}>Close</Button>
+      <Button className="quiet" onClick={() => visit(PRIVACY)}>Privacy</Button>
     </Drawer>
   );
 }
