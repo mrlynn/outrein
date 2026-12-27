@@ -17,11 +17,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{Semaphore, mpsc, oneshot};
 
+use super::bag::{self, Bag};
 use super::{hub, view};
 use crate::agent::{ChatEvent, RunArgs};
 use crate::awake::{Awake, When};
 use crate::error::{AppError, AppResult};
-use crate::{AppState, auto, db, menubar, place, profiles, secrets};
+use crate::{AppState, auto, db, menubar, place, profiles, secrets, vision};
 
 const SETTING: &str = "phones";
 const KEY: &str = "phone.key";
@@ -750,6 +751,7 @@ async fn follow(
     let mut tick = tokio::time::interval(Duration::from_secs(2));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut sent = Sent::default();
+    let bag = Arc::new(Mutex::new(Bag::default()));
     loop {
         let mut check = false;
         tokio::select! {
@@ -775,7 +777,7 @@ async fn follow(
                             return;
                         }
                     }
-                    please(host, &name, re, what, done.clone());
+                    please(host, &name, &bag, re, what, done.clone());
                 }
                 None => return,
             },
@@ -823,8 +825,15 @@ fn listen_to(mut rx: Receiver) -> mpsc::Receiver<(u32, Request)> {
     asked
 }
 
-fn please(host: &AnyHost, phone: &str, re: u32, what: Request, done: mpsc::Sender<ToPhone>) {
-    let (host, phone) = (host.clone(), phone.to_string());
+fn please(
+    host: &AnyHost,
+    phone: &str,
+    bag: &Arc<Mutex<Bag>>,
+    re: u32,
+    what: Request,
+    done: mpsc::Sender<ToPhone>,
+) {
+    let (host, phone, bag) = (host.clone(), phone.to_string(), bag.clone());
     tokio::spawn(async move {
         let error = if !view::sensible(&what) {
             Some("That can't be done from a phone.".into())
@@ -871,11 +880,18 @@ fn please(host: &AnyHost, phone: &str, re: u32, what: Request, done: mpsc::Sende
                         None => Some("Something went wrong.".into()),
                     }
                 }
+                Request::Bring {
+                    file,
+                    name,
+                    at,
+                    data,
+                } => bag.lock().unwrap().add(&file, &name, at, &data).err(),
                 Request::Say {
                     chat,
                     id,
                     text,
                     with,
+                    files,
                 } => {
                     let said = format!("{phone}/{id}");
                     let again = {
@@ -892,7 +908,14 @@ fn please(host: &AnyHost, phone: &str, re: u32, what: Request, done: mpsc::Sende
                     if again {
                         None
                     } else {
-                        let error = say(host, chat, text, with).await.err();
+                        let brought = bag.lock().unwrap().get(&files);
+                        let error = match brought {
+                            Some(brought) => say(host, chat, text, with, brought).await.err(),
+                            None => Some(AppError::Other(MISSING.into())),
+                        };
+                        if error.is_none() {
+                            bag.lock().unwrap().forget(&files);
+                        }
                         if error.is_some() {
                             // It wasn't said, so it may be tried again.
                             SAID.lock().unwrap().retain(|s| *s != said);
@@ -906,21 +929,49 @@ fn please(host: &AnyHost, phone: &str, re: u32, what: Request, done: mpsc::Sende
     });
 }
 
+/// The link was new since they were brought.
+const MISSING: &str = "What goes with this didn't arrive. Send it again.";
+
 /// Says something in a chat, new or not. Comes back once it is saved, and the
 /// reply goes on by itself, also when the phone is gone.
-async fn say(host: AnyHost, chat: String, text: String, with: Option<With>) -> AppResult<()> {
+async fn say(
+    host: AnyHost,
+    chat: String,
+    text: String,
+    with: Option<With>,
+    files: Vec<(String, Arc<Vec<u8>>)>,
+) -> AppResult<()> {
     let other = |s: &str| AppError::Other(s.into());
-    if text.trim().is_empty() {
+    if text.trim().is_empty() && files.is_empty() {
         return Err(other("There is nothing to send."));
     }
+    // Before anything is saved, so what can't be read leaves no trace.
+    let read = on_host(&host, move |_| bag::read(&files)).await;
+    let bag::Read {
+        images,
+        attachments,
+    } = read.ok_or_else(|| other("Something went wrong."))??;
+    let named = with.as_ref().is_some_and(|w| w.model.is_some());
     let id = chat.clone();
     let ready = on_host(&host, move |h| prepare(h.state(), &id, with)).await;
     let Ready {
-        model,
+        mut model,
         auto,
         tools,
         new,
     } = ready.ok_or_else(|| other("Something went wrong."))??;
+    if !images.is_empty() && !auto {
+        match sees(host.state(), &model, new && !named).await {
+            Ok(m) => model = m,
+            Err(e) => {
+                if new {
+                    let conn = host.state().db.lock().unwrap();
+                    let _ = db::delete_conversation(&conn, &chat);
+                }
+                return Err(e);
+            }
+        }
+    }
     let (saved, wait) = oneshot::channel();
     tokio::spawn(async move {
         // The phone may be gone long before the reply is done.
@@ -948,8 +999,8 @@ async fn say(host: AnyHost, chat: String, text: String, with: Option<With>) -> A
             model,
             content: text,
             use_tools: tools,
-            images: Vec::new(),
-            attachments: Vec::new(),
+            images,
+            attachments,
         };
         let run = auto::run(host.state(), args, auto.then_some(true), &sink);
         let error = place::asked(crate::agent::from_phone(run)).await.err();
@@ -975,6 +1026,33 @@ async fn say(host: AnyHost, chat: String, text: String, with: Option<With>) -> A
     });
     wait.await
         .unwrap_or_else(|_| Err(other("Something went wrong.")))
+}
+
+/// The model for a message with pictures: this one if it sees, or with `any`
+/// another that does.
+async fn sees(state: &AppState, model: &str, any: bool) -> AppResult<String> {
+    if vision::detect(state, model).await?.supported {
+        return Ok(model.into());
+    }
+    if !any {
+        return Err(AppError::Other(
+            "This chat's model can't see pictures. Pick another at the top, or start a new chat."
+                .into(),
+        ));
+    }
+    let list = crate::models_within(state, Duration::from_secs(5)).await?;
+    let mut others = view::choices(state, &list)?.models;
+    others.sort_by_key(|m| !vision::name_suggests_vision(&m.name));
+    for m in others {
+        let look = vision::detect(state, &m.key);
+        let look = tokio::time::timeout(Duration::from_secs(3), look).await;
+        if matches!(look, Ok(Ok(v)) if v.supported) {
+            return Ok(m.key);
+        }
+    }
+    Err(AppError::Other(
+        "No model on your Mac can see pictures yet. You can get one there, under Explore.".into(),
+    ))
 }
 
 struct Ready {
@@ -1207,7 +1285,7 @@ mod tests {
             let say = json!({ "role": "assistant", "content": "", "tool_calls": calls });
             format!("{}\n", json!({ "message": say, "done": true }))
         };
-        let (url, _) = fake_ollama(vec![
+        let (url, heard) = fake_ollama(vec![
             step("echo yes > said.txt"),
             end("It is written."),
             step("echo no > never.txt"),
@@ -1215,6 +1293,7 @@ mod tests {
             edits,
             end("Both are ready."),
             end("Only the first, then."),
+            end("Two seeds and a windowsill."),
         ])
         .await;
         let state = state_for(&url);
@@ -1293,6 +1372,7 @@ mod tests {
             id: id.into(),
             text: "Write it down".into(),
             with: None,
+            files: Vec::new(),
         };
         assert_eq!(p.please(write("1")).await, None);
         p.until("an ask", |p| p.home.asks.len() == 1).await;
@@ -1398,6 +1478,57 @@ mod tests {
         p.until("the third reply", over).await;
         assert_eq!(std::fs::read_to_string(at("a.txt")).unwrap(), "b");
         assert!(!at("new.txt").exists());
+
+        // What a phone brings goes with the message that names it.
+        let mut picture = std::io::Cursor::new(Vec::new());
+        image::RgbImage::new(900, 600)
+            .write_to(&mut picture, image::ImageFormat::Png)
+            .unwrap();
+        let bring = |file: &str, name: &str, bytes: &[u8]| Request::Bring {
+            file: file.into(),
+            name: name.into(),
+            at: 0,
+            data: B64.encode(bytes),
+        };
+        let with = |id: &str, files: &[&str]| Request::Say {
+            chat: chat.id.clone(),
+            id: id.into(),
+            text: String::new(),
+            with: None,
+            files: files.iter().map(ToString::to_string).collect(),
+        };
+        let mode = |mode: &str| {
+            let conn = host.state().db.lock().unwrap();
+            db::set_setting(&conn, &vision::mode_key("m"), mode).unwrap();
+        };
+        let before = p.chat.entries.len();
+        assert_eq!(p.please(with("5", &["gone"])).await, Some(MISSING.into()));
+        for ask in [
+            bring("f1", "seeds.md", b"Beans, then peas"),
+            bring("f2", "Photo", picture.get_ref()),
+        ] {
+            assert_eq!(p.please(ask).await, None);
+        }
+        mode("off");
+        let blind = p.please(with("5", &["f1", "f2"])).await.unwrap();
+        assert!(blind.contains("can't see pictures"), "{blind}");
+        assert_eq!(p.chat.entries.len(), before);
+        // They are still there for the next try, and not after that.
+        mode("on");
+        assert_eq!(p.please(with("5", &["f1", "f2"])).await, None);
+        p.until("a look at them", |p| {
+            over(p) && p.chat.entries.len() == before + 2
+        })
+        .await;
+        let Entry::Person { text, files, .. } = &p.chat.entries[before] else {
+            panic!("{:?}", p.chat.entries);
+        };
+        assert_eq!((text.as_str(), files.len()), ("", 2));
+        assert!(files[0].picture && files[0].small.is_some());
+        assert_eq!(files[1].name, "seeds.md");
+        let last = heard.lock().unwrap().last().unwrap().clone();
+        assert!(last.contains("Beans, then peas") && last.contains("images"));
+        assert_eq!(p.please(with("6", &["f1"])).await, Some(MISSING.into()));
 
         // A phone may keep a chat to read later, whole, but not all there are.
         let keep = |chats: Vec<String>| Request::Keep { chats };
@@ -1530,6 +1661,21 @@ mod tests {
         ];
         let all = all.iter().map(|ip| ip.parse().unwrap());
         assert_eq!(ways(all), ["10.0.0.4", "192.168.1.20", "100.101.7.8"]);
+    }
+
+    #[tokio::test]
+    async fn a_picture_in_a_new_chat_goes_to_a_model_that_sees() {
+        let model = |name: &str| json!({ "name": name, "size": 4_000_000_000_u64 });
+        let models = json!([model("small:4b"), model("llava:13b")]);
+        // What each model can do isn't said, so its name decides.
+        let says = (0..9).map(|_| "{}\n".to_string()).collect();
+        let (url, _) = fake_ollama_with(says, Some(models)).await;
+        let state = state_for(&url);
+        let found = sees(&state, "ollama::small:4b", true).await.unwrap();
+        assert!(found.ends_with("llava:13b"), "{found}");
+        assert_eq!(sees(&state, &found, false).await.unwrap(), found);
+        let no = sees(&state, "ollama::small:4b", false).await.unwrap_err();
+        assert!(no.to_string().contains("can't see pictures"));
     }
 
     #[tokio::test]

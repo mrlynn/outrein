@@ -3366,6 +3366,7 @@ dependencies = [
 name = "outrein-mobile"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "objc2-foundation",
  "outrein-phone-link",
  "security-framework",

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Snackbar } from "@mui/material";
 import type { Ask } from "./link/link";
 import { useLink, useMac } from "./link/LinkContext";
@@ -7,9 +7,11 @@ import { ChatScreen } from "./screens/ChatScreen";
 import { Pair } from "./screens/Pair";
 import { Perch } from "./screens/Perch";
 import { useKeyboard } from "./useKeyboard";
+import { useTextSize } from "./useTextSize";
 
 export function App() {
   useKeyboard();
+  useTextSize();
   const link = useLink();
   const { paired, asks, trouble, arrived } = useMac();
   const params = new URLSearchParams(location.search);
@@ -25,11 +27,20 @@ export function App() {
     setMet(arrived);
     setChat(arrived);
   }
+  // VoiceOver goes on from the top of a new screen, not from where the last button was.
+  const phone = useRef<HTMLDivElement>(null);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) return void (first.current = false);
+    const main = phone.current?.querySelector("main");
+    main?.setAttribute("tabindex", "-1");
+    main?.focus({ preventScroll: true });
+  }, [chat, landed]);
   // Answered on the Mac meanwhile, or the Mac went away.
   const ask = asks.find((a) => a.id === asked?.id) ?? null;
 
   return (
-    <div className="phone">
+    <div className="phone" ref={phone}>
       {!paired || !landed
         ? <Pair onLanded={() => setLanded(true)} />
         : chat

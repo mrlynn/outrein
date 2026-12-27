@@ -5,8 +5,11 @@ import { Pip } from "../../../src/art/pip/Pip";
 import { FlyingPip } from "../art/FlyingPip";
 import { Land } from "../art/Land";
 import { useLink, useMac } from "../link/LinkContext";
-import { readCode, stopReading } from "../scan";
-import { chime, tick } from "../touch";
+import { NO_CAMERA, readCode, stopReading } from "../scan";
+import { chime, tick, visit } from "../touch";
+
+/** Where the Mac app is. */
+export const HOME = "https://outrein.com";
 
 /** Meeting the Mac. Pip flies in, and lands once both screens agree on three words. */
 export function Pair({ onLanded }: { onLanded: () => void }) {
@@ -15,6 +18,7 @@ export function Pair({ onLanded }: { onLanded: () => void }) {
   const [scanning, setScanning] = useState(false);
   const [typing, setTyping] = useState(false);
   const [code, setCode] = useState("");
+  const [blind, setBlind] = useState(false);
   const landed = useRef(onLanded);
   landed.current = onLanded;
   useEffect(() => {
@@ -34,7 +38,11 @@ export function Pair({ onLanded }: { onLanded: () => void }) {
     // A browser has no camera to offer, so the demo goes straight on.
     if (!isTauri()) return link.pair("");
     setScanning(true);
-    const read = await readCode().catch(() => null);
+    setBlind(false);
+    const read = await readCode().catch((e) => {
+      setBlind(e instanceof Error && e.message === NO_CAMERA);
+      return null;
+    });
     if (stopped.current) return;
     setScanning(false);
     if (read) {
@@ -80,6 +88,7 @@ export function Pair({ onLanded }: { onLanded: () => void }) {
             <p>In Outrein on your Mac, open Settings, then Phone, and choose <b>Add a phone</b>.</p>
             <Button className="wide" variant="contained" onClick={() => void start()}>Scan the code</Button>
             <Button className="wide" onClick={link.tour}>Look around first</Button>
+            <Button className="quiet" onClick={() => visit(HOME)}>Get Outrein for your Mac</Button>
           </>
         )}
         {step === "typing" && (
@@ -90,7 +99,7 @@ export function Pair({ onLanded }: { onLanded: () => void }) {
             }}
           >
             <h1 className="oh-display">Paste the link</h1>
-            <p>On your Mac, choose <b>Copy as a link</b> and paste it here.</p>
+            <p>{blind && "Outrein may not use the camera. You can change that in this phone’s settings, or do it this way. "}On your Mac, choose <b>Copy as a link</b> and paste it here.</p>
             <InputBase
               className="pair-link"
               fullWidth

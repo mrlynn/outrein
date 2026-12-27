@@ -7,6 +7,7 @@
 //! reach the Mac on a network they share, which Tailscale can be, or through a
 //! relay once the person turns that on.
 
+mod bag;
 pub mod commands;
 mod hub;
 mod serve;

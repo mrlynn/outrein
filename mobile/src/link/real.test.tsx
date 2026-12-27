@@ -7,6 +7,7 @@ let says: (n: News) => void;
 let asked: { ask: string; [k: string]: unknown }[];
 let shelf: string | null;
 let shared: Shared[];
+let bag: Set<string>;
 let answer: (what: { ask: string }) => Promise<void>;
 const chatLine = (id: string, busy = false) => ({ id, title: "Seeds", at: Date.now(), busy });
 const home = (over = {}): News => ({ is: "said", what: { is: "home", asks: [], jobs: [], chats: [chatLine("c1")], ...over } });
@@ -24,6 +25,7 @@ beforeEach(() => {
   asked = [];
   shelf = null;
   shared = [];
+  bag = new Set();
   answer = async () => {};
   const kept = new Map<string, string>();
   vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v) });
@@ -38,6 +40,13 @@ const link = async (mac: string | null = "Studio", here = true) => {
       if (command === "shelf_write") shelf = args!.text as string | null;
       if (command === "shared_read") return [...shared] as T;
       if (command === "shared_drop") shared = shared.filter((x) => x.id !== args!.id);
+      if (command === "bag_keep") for (const id of bag) if (!(args!.ids as string[]).includes(id)) bag.delete(id);
+      if (command === "bag_send") {
+        const what = { ask: "bring", id: args!.id };
+        asked.push(what);
+        await answer(what);
+        if (!bag.has(args!.id as string)) throw "gone";
+      }
       if (command === "link_please") {
         const what = args!.what as { ask: string };
         asked.push(what);
@@ -46,6 +55,7 @@ const link = async (mac: string | null = "Studio", here = true) => {
       return undefined as T;
     },
     hear: async (f) => void (says = f),
+    put: async (id) => void bag.add(id),
   };
   const l = await realLink({ onTour: () => {}, core });
   if (here) says({ is: "here", here });
@@ -283,4 +293,49 @@ test("shared words are quoted, and nothing is said twice", () => {
   expect(inWords({ ...page1, note: "", title: "Hello", link: "", text: "Hello" })).toBe("> Hello");
   expect(inWords({ ...page1, text: "One\n\nTwo" })).toBe("Sum it up\n\nSeed swap\nhttps://seeds.example/swap\n\n> One\n>\n> Two");
   expect(inWords({ ...page1, title: "", text: page1.link })).toBe("Sum it up\n\nhttps://seeds.example/swap");
+});
+
+const draft = (id: string) => ({ id, name: "a.md", picture: false, blob: new Blob(["# Plan"]) });
+const sent = () => asked.filter((a) => a.ask === "bring" || a.ask === "say").map((a) => (a.ask === "say" ? a.files : a.id));
+
+test("photos and files go before the note that names them, and leave the phone with it", async () => {
+  const l = await link("Studio", false);
+  l.send(null, "", [draft("f1"), draft("f2")]);
+  await turn();
+  expect(l.get().chats[0]).toMatchObject({ title: "a.md", entries: [{ files: [{ id: "f1" }, { id: "f2" }], waiting: "mac" }] });
+  expect(bag).toEqual(new Set(["f1", "f2"]));
+  // A Mac from before this could only lose them.
+  says({ is: "here", here: true, level: 2 });
+  await turn();
+  expect(l.get().chats[0].entries).toMatchObject([{ waiting: "update" }]);
+  expect(sent()).toEqual([]);
+  says({ is: "here", here: true, level: 3 });
+  await vi.waitFor(() => expect(bag.size).toBe(0));
+  expect(sent()).toEqual(["f1", "f2", ["f1", "f2"]]);
+});
+
+test("a note the Mac wouldn’t take can be tried again, with someone else", async () => {
+  const l = await link();
+  says({ is: "here", here: true, level: 3 });
+  answer = async (what) => {
+    if (what.ask === "say") throw "This chat's model can't see pictures.";
+  };
+  const id = l.send("c1", "What is it?", [draft("f1")]);
+  await vi.waitFor(() => expect(l.get().chats[0].entries).toMatchObject([{ trouble: expect.stringContaining("see pictures") }]));
+  expect(bag.has("f1")).toBe(true);
+  answer = async () => {};
+  l.pick(id, { assistant: null, model: { key: "ollama::gemma4:12b", name: "Gemma 4", on: "Ollama" } });
+  l.retry(l.get().chats[0].entries[0].id);
+  await vi.waitFor(() => expect(sent()).toHaveLength(4));
+  expect(asked.at(-1)).toMatchObject({ ask: "say", with: { model: "ollama::gemma4:12b" }, files: ["f1"] });
+});
+
+test("what was shared with photos keeps them until the Mac has them", async () => {
+  shared = [{ id: "S2", note: "What is this?", title: "IMG_1.HEIC", link: "", text: "", files: [{ id: "S2-0", name: "Photo", picture: true }] }];
+  bag.add("S2-0");
+  const l = await link("Studio", false);
+  await turn();
+  await turn();
+  expect(l.get().chats[0].entries).toMatchObject([{ text: "What is this?", files: [{ id: "S2-0" }] }]);
+  expect(bag.has("S2-0")).toBe(true);
 });

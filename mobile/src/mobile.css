@@ -6,6 +6,7 @@
 }
 html, body { background: var(--oh-content); }
 body { font-size: 17px; line-height: 1.45; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+main:focus { outline: none; }
 .oh-display { font-family: var(--oh-font-display); font-optical-sizing: auto; font-weight: 500; }
 .phone h1, .phone h2, .phone p, .ask-sheet h2, .ask-sheet p { margin: 0; }
 
@@ -27,14 +28,15 @@ body { font-size: 17px; line-height: 1.45; -webkit-tap-highlight-color: transpar
 /* A tall window on the long land. It keeps the plate's shape and crops the sides. */
 .land {
   position: relative;
-  height: calc(var(--top) + 292px);
+  --land: 292px;
+  height: calc(var(--top) + var(--land));
   overflow: hidden;
   -webkit-mask-image: linear-gradient(180deg, #000 74%, transparent 99%);
   mask-image: linear-gradient(180deg, #000 74%, transparent 99%);
 }
-.land > .oh-pano { position: absolute !important; bottom: 0; left: 50%; width: calc((var(--top) + 292px) * 3.3333) !important; margin-left: calc((var(--top) + 292px) * -1.6667); }
+.land > .oh-pano { position: absolute !important; bottom: 0; left: 50%; width: calc((var(--top) + var(--land)) * 3.3333) !important; margin-left: calc((var(--top) + var(--land)) * -1.6667); }
 .land.tall { height: 60%; }
-.land.tall > .oh-pano { --h: calc(var(--app-h, 100dvh) * 0.6); height: var(--h) !important; width: calc(var(--h) * 3.3333) !important; margin-left: calc(var(--h) * -1.6667); }
+.land.tall > .oh-pano { --h: calc(var(--app-h, 100dvh) * var(--tall, 0.6)); height: var(--h) !important; width: calc(var(--h) * 3.3333) !important; margin-left: calc(var(--h) * -1.6667); }
 
 /* Perch */
 .perch-hello { padding: 4px var(--gutter) 0; }
@@ -110,11 +112,12 @@ html[data-typing] .perch > .who { display: none; }
 .composer {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
-  gap: 8px;
+  gap: 0 4px;
   margin: 0 12px;
   margin-bottom: max(12px, calc(var(--bottom) - 6px));
-  padding: 6px 6px 6px 18px;
+  padding: 6px;
   min-height: 52px;
   border-radius: 27px;
   background: var(--oh-elevated);
@@ -122,9 +125,29 @@ html[data-typing] .perch > .who { display: none; }
   --feather-paper: var(--oh-elevated);
 }
 html[data-typing] .composer { margin-bottom: 10px; }
-.composer .MuiInputBase-root { font: inherit; padding: 8px 0; color: inherit; }
+.composer .MuiInputBase-root { flex: 1; width: 0; font: inherit; padding: 8px 4px 8px 0; color: inherit; }
 .composer:has(textarea:focus) { box-shadow: 0 0 0 1.5px var(--oh-accent), var(--oh-shadow-card); }
 .composer textarea:focus-visible { outline: none; }
+/* Its height is measured in a hidden copy that wouldn't grow with the letters, so they grow here. */
+.composer textarea { font-size: calc(17px * var(--text, 1)); min-height: 1.45em; -webkit-text-size-adjust: none; text-size-adjust: none; }
+.add { width: 44px; height: 44px; flex: none; border-radius: 50%; color: var(--oh-accent); }
+.add:active { background: var(--oh-fill); }
+.composer-problem { flex-basis: 100%; padding: 0 12px; font-size: 15px; color: var(--oh-label-2); }
+.composer-problem:not(:empty) { padding-top: 6px; }
+.drafts { flex-basis: 100%; min-width: 0; display: flex; gap: 10px; margin: 0; padding: 8px 8px 6px; list-style: none; overflow-x: auto; }
+.drafts li { position: relative; flex: none; }
+.drafts img { display: block; width: 76px; height: 76px; object-fit: cover; border-radius: 14px; }
+.drafts .file { height: 76px; max-width: 200px; padding-right: 40px; background: var(--oh-fill); box-shadow: none; }
+/* 44 points to touch around a small mark. */
+.drop { position: absolute; top: -8px; right: -8px; width: 44px; height: 44px; }
+.drop span { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--oh-elevated); color: var(--oh-label); box-shadow: var(--oh-shadow-card); }
+.drop .MuiSvgIcon-root { font-size: 17px; }
+.file { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 11px 16px 11px 12px; border-radius: 14px; background: var(--oh-elevated); box-shadow: var(--oh-shadow-card); font-size: 15px; }
+.file .MuiSvgIcon-root { flex: none; font-size: 22px; color: var(--oh-label-2); }
+.file b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pictures { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.pictures img { display: block; max-width: min(100%, 260px); max-height: 300px; border-radius: 20px 20px 6px 20px; box-shadow: var(--oh-shadow-card); }
+.pictures[data-many] img { width: 118px; height: 118px; object-fit: cover; border-radius: 16px; }
 .send { width: 44px; height: 44px; flex: none; border-radius: 50%; color: var(--oh-label); transition: background 160ms, transform 160ms; }
 .send:not(:disabled) { background: var(--oh-accent); --feather-paper: var(--oh-accent); }
 .send:not(:disabled) svg { color: var(--oh-on-accent) !important; }
@@ -139,9 +162,10 @@ html[data-typing] .composer { margin-bottom: 10px; }
 .chat-bar h1 { font-size: 20px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat-bar p { font-size: 14px; color: var(--oh-label-2); }
 .entries { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 20px var(--gutter) 0; }
-.said { justify-self: end; max-width: 86%; text-align: right; }
+.said { justify-self: end; max-width: 86%; display: grid; justify-items: end; gap: 6px; text-align: right; }
 .said p { text-align: left; background: var(--oh-elevated); box-shadow: var(--oh-shadow-card); border-radius: 20px 20px 6px 20px; padding: 11px 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.said span { font-size: 14px; color: var(--oh-lamp); }
+.said small { font-size: 14px; color: var(--oh-lamp); }
+.said .retry { min-height: 44px; margin: -6px 0; font: inherit; font-size: 15px; font-weight: 600; color: var(--oh-accent); }
 .answer { display: grid; gap: 12px; line-height: 1.52; overflow-wrap: anywhere; }
 /* Wide things scroll by themselves, so the page never does. */
 .answer > * { min-width: 0; margin: 0; }
@@ -165,7 +189,7 @@ html[data-typing] .composer { margin-bottom: 10px; }
 .answer th { font-weight: 600; color: var(--oh-label-2); }
 .note { font-size: 15px; color: var(--oh-label-2); }
 .note.missing { margin: 18px var(--gutter) 0; }
-.said [role="alert"] { display: block; margin-top: 4px; color: var(--oh-label-2); }
+.said [role="alert"] { color: var(--oh-label-2); }
 .work { display: grid; grid-template-columns: minmax(0, 1fr); }
 .work > button { justify-content: flex-start; gap: 10px; min-height: 44px; font: inherit; font-size: 15px; color: var(--oh-label-2); }
 .work ol { list-style: none; margin: 0; padding: 0 0 0 14px; }
@@ -299,3 +323,23 @@ html[data-scanning], html[data-scanning] body, html[data-scanning] .phone { back
   .phone *, .ask-sheet * { animation: none !important; transition: none !important; }
   .sent-feather { display: none; }
 }
+
+/* Large letters, as set on the phone (useTextSize.ts). Words get the room, and nothing is cut off. */
+html[data-large] :is(.row-words b, .chat-bar h1, .work li > span, .file b) { white-space: normal; overflow-wrap: anywhere; }
+html[data-large] .ask-card code { white-space: pre-wrap; overflow-wrap: anywhere; }
+html[data-large] .row { padding-block: 10px; }
+html[data-large] .work li { height: auto; min-height: 40px; }
+html[data-large] .work li > span { line-height: 1.3; padding-bottom: 6px; }
+html[data-large] .land { --land: 190px; }
+html[data-large] .row time { flex: none; }
+html[data-large] .land.tall { --tall: 0.34; height: 34%; }
+html[data-large] .pair { overflow-y: auto; }
+html[data-large] .pair-words { padding-top: 34vh; }
+html[data-large] .perch-hello p { max-width: none; }
+html[data-large] .branch:not(.has-ask) { padding-top: 96px; }
+html[data-large] .branch.has-ask { padding-top: 104px; }
+html[data-large] .branch-pip { top: -4px; }
+html[data-large] .ask-sheet.MuiDrawer-paper { overflow-y: auto; max-height: calc(100% - var(--top) - 16px); }
+html[data-large] .ask-pip { display: none; }
+html[data-large] .ask-sheet > * { flex-shrink: 0; }
+html[data-large] .drafts .file { max-width: 260px; }

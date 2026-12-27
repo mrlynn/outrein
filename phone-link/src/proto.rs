@@ -11,7 +11,14 @@ pub const VERSION: u32 = 1;
 ///
 /// 1: [`Request::Keep`]
 /// 2: [`Request::Choices`], and [`With`]
-pub const LEVEL: u32 = 2;
+/// 3: [`Request::Bring`], and `files` in [`Request::Say`]
+pub const LEVEL: u32 = 3;
+
+/// The most bytes in one [`Request::Bring`], before base64.
+pub const PIECE: usize = 256 * 1024;
+
+/// The largest file a phone may bring.
+pub const LARGEST: usize = 32 * 1024 * 1024;
 
 /// Chats a phone may keep at once.
 pub const KEPT: usize = 12;
@@ -57,6 +64,19 @@ pub enum Request {
         /// the Mac in a new chat.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         with: Option<With>,
+        /// What goes with it, by the ids it was brought under.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<String>,
+    },
+    /// A piece of a photo or file, in order. The first is at 0, and starts it
+    /// over. The Mac keeps it for as long as this link lasts, or until it was
+    /// said.
+    Bring {
+        file: String,
+        name: String,
+        at: usize,
+        /// Base64.
+        data: String,
     },
     /// Who can answer. Answered with [`ToPhone::Choices`].
     Choices,
@@ -261,6 +281,8 @@ pub enum Entry {
     Person {
         id: String,
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<File>,
     },
     Pip {
         id: String,
@@ -276,6 +298,17 @@ pub enum Entry {
         id: String,
         text: String,
     },
+}
+
+/// What went with a message.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct File {
+    /// Empty for a picture, which has no name on the Mac.
+    pub name: String,
+    pub picture: bool,
+    /// A small JPEG in base64, for the latest pictures in a chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub small: Option<String>,
 }
 
 impl Entry {

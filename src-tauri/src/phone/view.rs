@@ -1,10 +1,11 @@
 //! What a phone is shown, made from what the Mac keeps.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, Mutex};
 
 use outrein_phone_link::{
-    Ask, Assistant, Change, ChatLine, ChatUpdate, Choices, ENTRIES, Entry, FileChange, Home, Job,
-    KEPT, Model, Request, Step, StepState,
+    Ask, Assistant, Change, ChatLine, ChatUpdate, Choices, ENTRIES, Entry, File, FileChange, Home,
+    Job, KEPT, Model, Request, Step, StepState,
 };
 use serde_json::Value;
 
@@ -14,7 +15,7 @@ use crate::changeset::{self, ChangesetDecision, ChangesetView};
 use crate::db::{self, Message, StoredToolCall};
 use crate::error::AppResult;
 use crate::plan::PlanDecision;
-use crate::{AppState, activity, backend, menubar, place, profiles, runtime};
+use crate::{AppState, activity, attach, backend, menubar, place, profiles, runtime, vision};
 
 const CHATS: usize = 30;
 /// An ask whose text is longer than this is answered on the Mac. Cutting it
@@ -475,7 +476,7 @@ pub fn saved(state: &AppState, chat: &str) -> AppResult<Option<Saved>> {
         || menubar::asks_in(state)
             .iter()
             .any(|a| a.conversation_id == chat);
-    let (mut entries, doing) = entries(&messages, live.running, &waiting);
+    let (mut entries, doing) = entries(&messages, live.running, &waiting, &small(&messages));
     let before = entries.len().saturating_sub(ENTRIES);
     entries.drain(..before);
     Ok(Some(Saved {
@@ -668,7 +669,44 @@ fn short_model(key: &str) -> String {
     name.trim_end_matches(".gguf").into()
 }
 
-fn entries(messages: &[Message], running: bool, waiting: &HashSet<String>) -> (Vec<Entry>, String) {
+/// Pictures of a chat that a phone is shown. Older ones are only named.
+const SHOWN: usize = 8;
+
+/// The latest pictures the person sent, made small, by message and place.
+/// A message never changes, so each is made once.
+fn small(messages: &[Message]) -> HashMap<(String, usize), String> {
+    type Made = HashMap<(String, usize), Option<String>>;
+    static MADE: LazyLock<Mutex<Made>> = LazyLock::new(Default::default);
+    let sent = messages.iter().rev().filter(|m| m.role == "user");
+    let pictures = sent.flat_map(|m| {
+        let all = m.images.as_deref().unwrap_or_default().iter().enumerate();
+        all.rev().map(|(n, b64)| ((m.id.clone(), n), b64))
+    });
+    let mut out = HashMap::new();
+    for (key, b64) in pictures.take(SHOWN) {
+        let known = MADE.lock().unwrap().get(&key).cloned();
+        let made = known.unwrap_or_else(|| {
+            let made = crate::imagegen::thumbnail(b64);
+            let mut all = MADE.lock().unwrap();
+            if all.len() > 200 {
+                all.clear();
+            }
+            all.insert(key.clone(), made.clone());
+            made
+        });
+        if let Some(made) = made {
+            out.insert(key, made);
+        }
+    }
+    out
+}
+
+fn entries(
+    messages: &[Message],
+    running: bool,
+    waiting: &HashSet<String>,
+    small: &HashMap<(String, usize), String>,
+) -> (Vec<Entry>, String) {
     let results: HashMap<&str, bool> = messages
         .iter()
         .filter_map(|m| Some((m.tool_call_id.as_deref()?, m.tool_ok.unwrap_or(true))))
@@ -683,15 +721,23 @@ fn entries(messages: &[Message], running: bool, waiting: &HashSet<String>) -> (V
         let calls = m.tool_calls.as_deref().unwrap_or_default();
         match m.role.as_str() {
             "user" => {
-                let files = m.attachments.as_ref().map_or(0, Vec::len)
-                    + m.images.as_ref().map_or(0, Vec::len);
-                let text = match (text.is_empty(), files) {
-                    (true, 0) => continue,
-                    (true, 1) => "One attachment".into(),
-                    (true, n) => format!("{n} attachments"),
-                    _ => cut(&text),
-                };
-                out.push(Entry::Person { id, text });
+                let pictures = m.images.as_ref().map_or(0, Vec::len);
+                let pictures = (0..pictures).map(|n| File {
+                    name: String::new(),
+                    picture: true,
+                    small: small.get(&(m.id.clone(), n)).cloned(),
+                });
+                let others = m.attachments.iter().flatten().map(|a| File {
+                    name: a.name.clone(),
+                    picture: false,
+                    small: None,
+                });
+                let files: Vec<File> = pictures.chain(others).collect();
+                if text.is_empty() && files.is_empty() {
+                    continue;
+                }
+                let text = cut(&text);
+                out.push(Entry::Person { id, text, files });
             }
             "assistant" if calls.is_empty() => {
                 if !text.is_empty() {
@@ -828,11 +874,16 @@ pub fn sensible(what: &Request) -> bool {
             chat,
             id: said,
             with,
+            files,
             ..
         } => {
             let picked = with.iter().flat_map(|w| [&w.assistant, &w.model]);
-            id(chat) && id(said) && picked.flatten().all(|p| id(p))
+            id(chat)
+                && id(said)
+                && picked.flatten().all(|p| id(p))
+                && files.len() <= vision::MAX_IMAGES + attach::MAX_FILES
         }
+        Request::Bring { file, .. } => id(file),
         Request::Answer { id: ask, .. } => id(ask),
         Request::Apply { id: ask, files } => id(ask) && !files.is_empty(),
         Request::Stop { job } => id(job),

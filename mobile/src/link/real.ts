@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Ask, Chat, Choices, Entry, Job, Link, Meeting, Snapshot, Who } from "./link";
+import type { Ask, Chat, Choices, Draft, Entry, Job, Link, Meeting, Snapshot, Who } from "./link";
 import { inWords, type Shared } from "./shared";
 import { atRest, Shelf, type ChatLine, type Page } from "./shelf";
 import { when } from "./when";
@@ -30,6 +30,8 @@ interface Note {
   id: string;
   chat: string;
   text: string;
+  /** Kept in the bag until the Mac has the note. */
+  files?: { id: string; name: string; picture: boolean }[];
   at: number;
   /** Who should answer, when the person said so. */
   with?: { assistant: string | null; model: string | null };
@@ -60,16 +62,21 @@ const BUSY = "busy";
 const KEEPS = 1;
 /** It says who can answer. */
 const CHOOSES = 2;
+/** It takes photos and files. */
+const TAKES = 3;
 
 /** How the phone's core is reached. A test has its own. */
 export interface Core {
   call<T>(command: string, args?: Record<string, unknown>): Promise<T>;
   hear(news: (n: News) => void): Promise<unknown>;
+  /** Keeps a photo or file in the bag. */
+  put(id: string, bytes: Uint8Array): Promise<void>;
 }
 
 const tauri: Core = {
   call: (command, args) => invoke(command, args),
   hear: (news) => listen<News>("link", (e) => news(e.payload)),
+  put: (id, bytes) => invoke("bag_put", bytes, { headers: { id } }),
 };
 
 function kept(): Note[] {
@@ -101,6 +108,14 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
   let page: Extract<Said, { is: "chat" }> | null = null;
   let notes = kept();
   let sending = false;
+  /** The note whose photos and files are on their way. */
+  let bringing: string | null = null;
+  /** Notes whose photos and files are still being written to the bag. */
+  const packing = new Set<string>();
+  /** Files the Mac has got since it came back, so another try needn't bring them again. */
+  const brought = new Set<string>();
+  /** Pictures of the bag that were shown. */
+  const shown = new Map<string, Promise<string | null>>();
   /** Chats that take the next note once their reply is done. */
   const full = new Set<string>();
   /** The refusal that was shown last. The core calls again and hears it again. */
@@ -121,18 +136,22 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
   const heard = new Set<() => void>();
   let now: Snapshot;
 
-  function waits(n: Note): "mac" | "pip" | undefined {
+  function waits(n: Note): "mac" | "pip" | "update" | "sending" | undefined {
     if (n.trouble) return undefined;
     if (!here) return "mac";
+    if (tooOld(n)) return "update";
+    if (bringing === n.id) return "sending";
     return full.has(n.chat) ? "pip" : undefined;
   }
+
+  const tooOld = (n: Note) => !!n.files?.length && level < TAKES;
 
   function chat(id: string, line?: ChatLine): Chat {
     const live = page?.id === id;
     const read = live ? page : shelf.get(id);
     const entries = read?.entries ?? [];
     const mine = notes.filter((n) => n.chat === id);
-    const first = mine[0]?.text.split("\n")[0] ?? "";
+    const first = mine[0]?.text.split("\n")[0] || mine[0]?.files?.[0]?.name || "";
     return {
       id,
       title: line?.title || read?.title || (first.length > 38 ? `${first.slice(0, 36).trimEnd()}…` : first),
@@ -145,7 +164,7 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
       busy: here && (read?.busy ?? line?.busy ?? false),
       entries: [
         ...(live && here ? entries : atRest(entries)),
-        ...mine.map((n): Entry => ({ id: n.id, from: "person", text: n.text, waiting: waits(n), trouble: n.trouble })),
+        ...mine.map((n): Entry => ({ id: n.id, from: "person", text: n.text, files: n.files, waiting: waits(n), trouble: n.trouble })),
       ],
     };
   }
@@ -185,7 +204,22 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
     }, LOOKING);
   }
 
-  const keep = () => localStorage.setItem(NOTES, JSON.stringify(notes.filter((n) => !n.sent)));
+  /** What the bag held last, so it is only cleared when something may go. */
+  let bagged: string | null = null;
+  /** Nothing is put in the bag while it is being cleared. */
+  let clearing: Promise<unknown> = Promise.resolve();
+  const keep = () => {
+    localStorage.setItem(NOTES, JSON.stringify(notes.filter((n) => !n.sent)));
+    const ids = notes.flatMap((n) => n.files ?? []).map((f) => f.id);
+    if (packing.size || taking || bagged === ids.join()) return;
+    bagged = ids.join();
+    for (const [id, url] of shown) {
+      if (ids.includes(id)) continue;
+      shown.delete(id);
+      void url.then((u) => u && URL.revokeObjectURL(u));
+    }
+    clearing = core.call("bag_keep", { ids }).catch(() => {});
+  };
   const please = (what: object) => core.call<void>("link_please", { what });
 
   /** Sends what waits, one at a time and in order. */
@@ -194,16 +228,29 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
     sending = true;
     try {
       for (;;) {
-        const note = here ? notes.find((n) => !n.sent && !n.trouble && !full.has(n.chat)) : undefined;
+        const note = here ? notes.find((n) => !n.sent && !n.trouble && !full.has(n.chat) && !tooOld(n) && !packing.has(n.id)) : undefined;
         if (!note) return;
         try {
-          await please({ ask: "say", chat: note.chat, id: note.id, text: note.text, with: note.with });
+          const files = note.files?.map((f) => f.id);
+          for (const f of note.files ?? []) {
+            if (brought.has(f.id)) continue;
+            bringing = note.id;
+            draw();
+            await core.call("bag_send", { id: f.id, name: f.name });
+            brought.add(f.id);
+          }
+          await please({ ask: "say", chat: note.chat, id: note.id, text: note.text, with: note.with, files });
           note.sent = true;
         } catch (e) {
           // It may have been heard. Its id keeps it from being said twice.
           if (String(e) === AWAY) return;
           if (String(e) === BUSY) full.add(note.chat);
-          else note.trouble = String(e);
+          else {
+            note.trouble = String(e);
+            for (const f of note.files ?? []) brought.delete(f.id);
+          }
+        } finally {
+          bringing = null;
         }
         settle();
         keep();
@@ -285,6 +332,8 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
         answered.clear();
         full.clear();
         fetched.clear();
+        // The Mac lets go of them with the link.
+        brought.clear();
         told = null;
         // The Mac doesn't remember which chat this phone had open.
         if (open) void please({ ask: "open", chat: open }).catch(() => {});
@@ -320,6 +369,8 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
   search();
   draw();
 
+  // Wi-Fi came or went. The link may still look fine, and lead nowhere.
+  window.addEventListener("online", () => void core.call("link_wake").catch(() => {}));
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return shelf.flush();
     if (!here) search();
@@ -328,15 +379,36 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
     draw();
   });
 
-  function send(chatId: string | null, text: string) {
+  /** Writes what goes with a note to the bag. Until that is done it doesn't leave. */
+  async function pack(note: Note, drafts: Draft[]) {
+    packing.add(note.id);
+    await clearing;
+    try {
+      for (const d of drafts) {
+        if (d.url) shown.set(d.id, Promise.resolve(d.url));
+        await core.put(d.id, new Uint8Array(await d.blob.arrayBuffer()));
+      }
+    } catch (e) {
+      note.trouble = String(e);
+    }
+    packing.delete(note.id);
+    keep();
+    draw();
+    void deliver();
+  }
+
+  function send(chatId: string | null, text: string, files: Note["files"] = [], drafts: Draft[] = []) {
     const id = chatId ?? crypto.randomUUID();
-    const shown = page?.id === id ? page : shelf.get(id);
-    if (shown) before = new Set(shown.entries.filter((e) => e.from === "person").map((e) => e.id));
+    const read = page?.id === id ? page : shelf.get(id);
+    if (read) before = new Set(read.entries.filter((e) => e.from === "person").map((e) => e.id));
     // One that was refused has been read by now.
     notes = notes.filter((n) => n.chat !== id || !n.trouble);
     const by = chatId ? picked.get(id) : who;
     const said = by && (chatId || by.assistant || by.model) ? { assistant: by.assistant?.id ?? null, model: by.model?.key ?? null } : undefined;
-    notes.push({ id: crypto.randomUUID(), chat: id, text, at: Date.now(), with: said });
+    const note: Note = { id: crypto.randomUUID(), chat: id, text, at: Date.now(), with: said };
+    if (files.length) note.files = files;
+    notes.push(note);
+    if (drafts.length) void pack(note, drafts);
     // It is shown until the Mac tells who answers now.
     if (!chatId && by) picked.set(id, by);
     keep();
@@ -349,11 +421,12 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
   async function take() {
     if (!mac || taking) return;
     taking = true;
+    await clearing;
     try {
       for (const s of (await core.call<Shared[] | undefined>("shared_read")) ?? []) {
         // The note is kept on the phone before the original goes.
         const text = inWords(s);
-        if (text) arrived = send(null, text);
+        if (text || s.files?.length) arrived = send(null, text, s.files);
         draw();
         await core.call("shared_drop", { id: s.id });
       }
@@ -361,6 +434,7 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
       // It is still there, for the next time the app opens.
     } finally {
       taking = false;
+      keep();
     }
   }
   void take();
@@ -397,7 +471,26 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
       draw();
       if (here) void please({ ask: "open", chat: id }).catch(() => {});
     },
-    send,
+    send: (chatId, text, drafts = []) => send(chatId, text, drafts.map(({ id, name, picture }) => ({ id, name, picture })), drafts),
+    retry(id) {
+      const note = notes.find((n) => n.id === id);
+      if (!note?.trouble) return;
+      note.trouble = undefined;
+      const by = picked.get(note.chat);
+      if (by) note.with = { assistant: by.assistant?.id ?? null, model: by.model?.key ?? null };
+      keep();
+      draw();
+      void deliver();
+    },
+    picture(id) {
+      let url = shown.get(id);
+      if (!url) {
+        const bytes = core.call<ArrayBuffer>("bag_get", { id });
+        url = bytes.then((b) => (b.byteLength ? URL.createObjectURL(new Blob([b], { type: "image/jpeg" })) : null)).catch(() => null);
+        shown.set(id, url);
+      }
+      return url;
+    },
     look,
     pick(chatId, next) {
       if (chatId) picked.set(chatId, next);
