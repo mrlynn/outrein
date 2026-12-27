@@ -25,7 +25,7 @@ interface Props {
   startTab?: Tab;
   /** `made` is an assistant that was just made. */
   onClose: (changed: boolean, made?: Profile) => void;
-  /** Opens the Model hub, once the sheet is out of the way. */
+  /** Opens Models, once the sheet is out of the way. */
   onFindModel?: () => void;
   /** Opens the Connect apps page, once the sheet is out of the way. */
   onConnect?: () => void;
@@ -135,7 +135,7 @@ export function AssistantSheet({ open, models, currentModel, start, startTab, on
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** Where you were going when unsaved changes stopped you: another assistant, "new", out, or on to the Model hub. */
+  /** Where you were going when unsaved changes stopped you: another assistant, "new", out, or on to Models. */
   const [leaving, setLeaving] = useState<string | null>(null);
 
   const [tab, setTab] = useState<Tab>("about");

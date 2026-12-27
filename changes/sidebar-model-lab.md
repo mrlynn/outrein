@@ -1,0 +1,1 @@
+- **Model Lab inside Library.** When Lab is on, Compare, Test, Runs and Lessons sit in a Model Lab group under Library, so the top of the sidebar stays New chat, Search and Library. Library opens on those screens. ⌘K and the shortcuts still open every Lab screen.

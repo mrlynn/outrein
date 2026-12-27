@@ -5,6 +5,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import CssBaseline from "@mui/material/CssBaseline";
 import { theme } from "@/theme";
 import "./globals.css";
+import "@/components/site-art.css";
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://outrein.com";
 

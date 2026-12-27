@@ -8,7 +8,7 @@ import { Pip } from "../art/pip/Pip";
 import { Panorama } from "../art/Panorama";
 import { RatchetLog } from "./RatchetLog";
 import { ScoreRule } from "./ScoreRule";
-import { STATUS_LABEL, changeLine, dayOf, isCode, minutes, scoreLines } from "../ratchet/cycles";
+import { STATUS_LABEL, changeLine, commandDeltas, dayOf, isCode, minutes, reading, scoreLines, type CommandDelta } from "../ratchet/cycles";
 
 const TONE: Record<string, string> = {
   kept: "var(--oh-lamp)",
@@ -26,7 +26,8 @@ const TONE: Record<string, string> = {
  */
 export function CycleEntry({ c, project, actions, compact = false, hideStatus = false, logFixture, onOpenProject }: { c: RatchetCycle; project?: string; actions?: ReactNode; compact?: boolean; hideStatus?: boolean; logFixture?: RatchetLogLine[]; onOpenProject?: (id: string) => void }) {
   const [showLog, setShowLog] = useState(c.status === "running");
-  const scores = scoreLines(c);
+  const deltas = compact ? [] : commandDeltas(c);
+  const scores = deltas.length ? [] : scoreLines(c);
   const change = changeLine(c);
   const quiet = c.status === "rejected" || c.status === "stopped" || c.status === "discarded" || c.status === "failed";
   return (
@@ -72,6 +73,7 @@ export function CycleEntry({ c, project, actions, compact = false, hideStatus = 
           ))}
         </Box>
       )}
+      {deltas.length > 0 && <CommandTable deltas={deltas} quiet={quiet} />}
       {change && (
         <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)", mt: 0.75 }}>
           {c.lane === "bench" ? "Drafted" : "Changed"} {change}
@@ -102,6 +104,53 @@ export function CycleEntry({ c, project, actions, compact = false, hideStatus = 
         {actions}
       </Box>
       {showLog && <RatchetLog cycleId={c.id} live={c.status === "running"} fixture={logFixture} />}
+    </Box>
+  );
+}
+
+const VERDICT_TONE: Record<CommandDelta["verdict"], string> = {
+  better: "var(--oh-accent)",
+  worse: "var(--oh-red, #c0392b)",
+  same: "var(--oh-label-2)",
+};
+
+/** Your own project's commands before and after a change, one row each. */
+export function CommandTable({ deltas, quiet = false }: { deltas: CommandDelta[]; quiet?: boolean }) {
+  return (
+    <Box
+      component="table"
+      aria-label="Before and after"
+      sx={{
+        mt: 1,
+        borderCollapse: "collapse",
+        fontSize: 13,
+        fontVariantNumeric: "tabular-nums",
+        opacity: quiet ? 0.8 : 1,
+        "& th": { textAlign: "left", fontWeight: 500, color: "var(--oh-label-3)", fontSize: 12, pb: 0.25, pr: 2 },
+        "& td": { py: 0.35, pr: 2, borderTop: "0.5px solid var(--oh-separator)" },
+      }}
+    >
+      <thead>
+        <tr>
+          <th>Command</th>
+          <th>Before</th>
+          <th>After</th>
+          <th />
+        </tr>
+      </thead>
+      <tbody>
+        {deltas.map((d) => (
+          <tr key={d.id}>
+            <td>
+              {d.name}
+              {d.gate && <span style={{ color: "var(--oh-label-3)", fontSize: 11.5 }}> · gate</span>}
+            </td>
+            <td style={{ color: "var(--oh-label-2)" }}>{reading(d.before)}</td>
+            <td style={{ color: VERDICT_TONE[d.verdict], fontWeight: d.verdict === "same" ? 400 : 600 }}>{reading(d.after)}</td>
+            <td style={{ color: VERDICT_TONE[d.verdict], fontSize: 12 }}>{d.verdict === "same" ? (d.text.includes("noise") ? "within the noise" : "") : d.verdict}</td>
+          </tr>
+        ))}
+      </tbody>
     </Box>
   );
 }

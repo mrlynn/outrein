@@ -31,9 +31,9 @@ One command runs what a pull request must pass, and lists what failed at the end
 
 ```sh
 npm run check             # everything
-npm run check -- web      # type-check and build, Vitest, the bench self-test
+npm run check -- web      # type-check and build (Mac and phone screens), Vitest, the bench self-test
 npm run check -- rust     # format, Clippy, cargo test (needs python3), the recipe gallery
-npm run check -- lint     # one check: build, tests, bench, format, lint, rust-tests or gallery
+npm run check -- lint     # one check: build, mobile, tests, bench, format, lint, rust-tests, link-tests, phone-tests or gallery
 ```
 
 Site:
@@ -55,7 +55,7 @@ Linux CI builds the Rust code with macOS-only modules switched off by `cfg`. Tho
 - by hand from the Actions tab
 - on a pull request that carries the **`mac-ci`** label (and on later pushes while the label stays on)
 
-The run takes about 12 minutes, against 5 for Linux, so most pull requests don't need it: the run on `main` catches the rest soon after the merge. If that run fails, fix it before merging more.
+The Mac run is slower than Linux, and a pull request can be merged without waiting for it. Most don't need it at all: the run on `main` catches the rest soon after the merge. If that run fails, fix it before merging more.
 
 Add **`mac-ci`** only when you change macOS-only code: computer use, the menu bar, the keychain, Seatbelt, Listen, or anything behind `cfg(target_os = "macos")`. Helpers used only by tests still have to compile on Linux.
 
@@ -105,5 +105,9 @@ Say what changed. Do not add `Co-authored-by` trailers. Do not commit personal c
 ## Pull requests
 
 Use the pull request template. Include tests, light and dark screenshots for UI, and a README or docs update when the change is user-facing. Keep personal content out of screenshots and fixtures.
+
+A pull request from a fork gets an **Outside PR safety** status. If it changes anything that can run, the status waits until a maintainer has read that commit. That is normal and needs nothing from you. A new push starts it over. See [docs/outside-pull-requests.md](docs/outside-pull-requests.md).
+
+Check what you write against the code, above all if an AI tool helped. A page that describes a command Outrein doesn't have is worse than no page.
 
 Starter tasks, with file paths and acceptance criteria, are in [docs/community/good-first-issues.md](docs/community/good-first-issues.md).

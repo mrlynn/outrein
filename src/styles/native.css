@@ -124,6 +124,12 @@ body,
   overflow: hidden;
 }
 
+/* Browser preview (`?preview=1`) is a gallery taller than the window. */
+.preview-root {
+  height: 100vh;
+  overflow-y: auto;
+}
+
 /* The window keeps its vibrancy material for the Quick Ask panel; the main window paints opaque paper over it. */
 html.native,
 html.native body {

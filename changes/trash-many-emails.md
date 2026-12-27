@@ -1,0 +1,1 @@
+- **Move a pile of email to the trash with one yes**, when you ask to delete it. The card lists the emails, and Undo brings them back within 30 days.

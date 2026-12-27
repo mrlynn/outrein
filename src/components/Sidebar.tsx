@@ -17,7 +17,6 @@ import ArchiveIcon from "@mui/icons-material/Inventory2Outlined";
 import BackIcon from "@mui/icons-material/ChevronLeftRounded";
 import FolderIcon from "@mui/icons-material/FolderOutlined";
 import AddIcon from "@mui/icons-material/AddRounded";
-import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import ChevronIcon from "@mui/icons-material/ChevronRightRounded";
 import ConnectIcon from "@mui/icons-material/CableOutlined";
 import SleepIcon from "@mui/icons-material/NightsStayOutlined";
@@ -36,15 +35,38 @@ import { isActivateKey } from "../ui/keys";
 import { useActivityLabel } from "../ui/activity";
 import { wordmarkFont } from "../art/Logo";
 
-const LAB_OPEN_KEY = "outrein.labKeptOpen";
 /** Whether the Library fold stays open after the person leaves a Library screen. */
 export const LIBRARY_OPEN_KEY = "outrein.libraryOpen";
 const LIBRARY_GROUP_ID = "oh-sidebar-library";
+const LAB_HEADING_ID = "oh-sidebar-lab";
 /** One height for every row, so the lists get the room and not the gaps. */
 const ROW_H = 30;
 const INDENT_ROW_H = 28;
 /** Projects listed before the rest fold behind "more", so Recents stays in view. */
 const PROJECTS_SHOWN = 5;
+
+/** Quiet label for Model Lab inside Library. */
+function LabHeading() {
+  return (
+    <Typography
+      component="h3"
+      id={LAB_HEADING_ID}
+      sx={{
+        m: 0,
+        mx: 1,
+        pl: 3.25,
+        pr: 1,
+        pt: 1,
+        pb: 0.25,
+        fontSize: 12,
+        fontWeight: 600,
+        color: "var(--oh-label-3)",
+      }}
+    >
+      Model Lab
+    </Typography>
+  );
+}
 
 /** Quiet group label: Projects, Recents. */
 function Eyebrow({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
@@ -88,7 +110,6 @@ function NavRow({
   active,
   onClick,
   dot = false,
-  indent = false,
   nested = false,
   expanded,
   controls,
@@ -103,7 +124,6 @@ function NavRow({
   onClick: () => void;
   /** An accent dot after the label: something new to look at. */
   dot?: boolean;
-  indent?: boolean;
   /** A child of Library: same height as other rows, icon kept, indented. */
   nested?: boolean;
   /** Set for a row that opens and closes a group. */
@@ -140,9 +160,9 @@ function NavRow({
           alignItems: "center",
           gap: 1.25,
           mx: 1,
-          pl: indent ? 4.5 : nested ? 3.25 : 1.25,
+          pl: nested ? 3.25 : 1.25,
           pr: 1,
-          height: indent ? INDENT_ROW_H : ROW_H,
+          height: ROW_H,
           border: 0,
           borderRadius: "8px",
           bgcolor: active ? "var(--oh-accent-soft)" : "transparent",
@@ -156,8 +176,8 @@ function NavRow({
           "&:hover .oh-nav-hint, &:focus-visible .oh-nav-hint": { opacity: 1 },
         }}
       >
-        {!indent && <Icon sx={{ fontSize: 20, color: active ? "var(--oh-accent)" : "var(--oh-label-2)" }} />}
-        <Typography noWrap sx={{ fontSize: indent ? 14 : 15, fontWeight: active ? 600 : 400 }}>
+        <Icon sx={{ fontSize: 20, color: active ? "var(--oh-accent)" : "var(--oh-label-2)" }} />
+        <Typography noWrap sx={{ fontSize: 15, fontWeight: active ? 600 : 400 }}>
           {label}
         </Typography>
         {dot && (
@@ -225,9 +245,9 @@ interface Props {
   /** Save the chat as Markdown. */
   onExport?: (id: string) => void;
   onOpenSettings: () => void;
-  /** Opens Settings › Models, from the model server status line. */
+  /** Opens Settings › Models, when the status line has nowhere else to go. */
   onOpenModels?: () => void;
-  /** Opens the list of everything running, from the same line. */
+  /** Opens Running now, from the status line. */
   onOpenRunning?: () => void;
   status: BackendStatus;
   section: Section;
@@ -249,8 +269,6 @@ interface Props {
   onMoveToProject?: (chatId: string, projectId: string | null) => void;
   /** Opens the Go to Sleep dialog. */
   onSleep?: () => void;
-  onOpenJournal?: () => void;
-  journalActive?: boolean;
   onOpenMemory?: () => void;
   memoryActive?: boolean;
   /** Opens the Connect apps page. */
@@ -495,8 +513,6 @@ export function Sidebar({
   onNewChatInProject,
   onMoveToProject,
   onSleep,
-  onOpenJournal,
-  journalActive = false,
   onOpenMemory,
   memoryActive = false,
   onOpenConnect,
@@ -608,7 +624,8 @@ export function Sidebar({
         : "No model server found";
   // Work under way takes the line over, so it costs no extra row.
   const running = useActivityLabel();
-  const showRunning = !!onOpenRunning && (ok || !!running);
+  // One click, one place: Running now already shows the connection and a Model settings button.
+  const showRunning = !!onOpenRunning;
   const statusDetail = [
     ok ? `${status.modelCount} model${status.modelCount === 1 ? "" : "s"}` : "",
     status.unreachable.length ? `Not reachable: ${status.unreachable.join(", ")}` : "",
@@ -616,24 +633,14 @@ export function Sidebar({
     .filter(Boolean)
     .join(" · ");
 
-  // Model Lab opens by itself while one of its screens is shown and folds away
-  // after. Only opening it by hand keeps it open.
   const labSection = learnActive || LAB_NAV.some((n) => n.id === section);
-  const [labKept, setLabKept] = useState(() => localStorage.getItem(LAB_OPEN_KEY) === "1");
-  const [labFolded, setLabFolded] = useState(false);
-  useEffect(() => {
-    if (!labSection) setLabFolded(false);
-  }, [labSection]);
-  useEffect(() => localStorage.setItem(LAB_OPEN_KEY, labKept ? "1" : "0"), [labKept]);
-  const labOpen = labKept || (labSection && !labFolded);
-  const toggleLab = () => {
-    setLabKept(!labOpen);
-    setLabFolded(labOpen);
-  };
-  // Library opens by itself on one of its screens and folds away after.
-  // Only opening it by hand keeps it open, matching Model Lab.
+  // Library opens by itself on one of its screens, including a Lab screen
+  // when Lab is on, and folds away after. Only opening it by hand keeps it open.
   const librarySection =
-    (!learnActive && (section === "explore" || section === "recipes" || section === "activity")) || memoryActive || connectActive;
+    (!learnActive && (section === "explore" || section === "recipes" || section === "activity")) ||
+    memoryActive ||
+    connectActive ||
+    (lab && labSection);
   const [libraryKept, setLibraryKept] = useState(() => localStorage.getItem(LIBRARY_OPEN_KEY) === "1");
   const [libraryFolded, setLibraryFolded] = useState(false);
   useEffect(() => {
@@ -645,8 +652,9 @@ export function Sidebar({
     setLibraryKept(!libraryOpen);
     setLibraryFolded(libraryOpen);
   };
-  const libraryAttention = activityBadge > 0;
+  const libraryAttention = activityBadge > 0 || journalBadge > 0;
   const libraryLabel = !libraryOpen && libraryAttention ? "Library, something needs attention" : "Library";
+  const memoryLabel = journalBadge ? `Memory, ${journalBadge} to review` : "Memory";
   // A hairline under the fixed nav once the list scrolls beneath it, so a
   // half-hidden group label reads as scrolled away, not as overlapping rows.
   const [listScrolled, setListScrolled] = useState(false);
@@ -783,70 +791,58 @@ export function Sidebar({
                     onClick={() => onSection("activity")}
                   />
                   {onOpenMemory && (
-                    <NavRow nested label="Memory" ariaLabel="Memory" Icon={PinIcon} active={memoryActive} onClick={onOpenMemory} />
+                    <NavRow
+                      nested
+                      label="Memory"
+                      ariaLabel={memoryLabel}
+                      Icon={PinIcon}
+                      active={memoryActive}
+                      dot={journalBadge > 0}
+                      onClick={onOpenMemory}
+                      trailing={
+                        onSleep && (
+                          <Tooltip title="Go to Sleep…">
+                            <IconButton size="small" onClick={onSleep} aria-label="Go to Sleep" sx={{ p: 0.5 }}>
+                              <SleepIcon sx={{ fontSize: 17 }} />
+                            </IconButton>
+                          </Tooltip>
+                        )
+                      }
+                    />
                   )}
                   {onOpenConnect && (
                     <NavRow nested label="Connect apps" Icon={ConnectIcon} active={connectActive} onClick={onOpenConnect} />
                   )}
+                  {lab && (
+                    <Box role="group" aria-labelledby={LAB_HEADING_ID} sx={{ display: "flex", flexDirection: "column", gap: "1px" }}>
+                      <LabHeading />
+                      {LAB_NAV.map((item) => (
+                        <NavRow
+                          key={item.id}
+                          nested
+                          label={item.label}
+                          hint={item.hint}
+                          Icon={item.Icon}
+                          active={!learnActive && section === item.id}
+                          onClick={() => onSection(item.id)}
+                        />
+                      ))}
+                      {onLearn && (
+                        <NavRow
+                          nested
+                          label="Lessons"
+                          ariaLabel={learnProgress ? `Lessons, ${learnProgress}` : "Lessons"}
+                          hint={learnProgress}
+                          Icon={SchoolIcon}
+                          active={learnActive}
+                          onClick={onLearn}
+                        />
+                      )}
+                    </Box>
+                  )}
                 </Box>
               </Collapse>
             </Box>
-            {lab && (
-              <Box component="nav" aria-label="Lab" sx={{ display: "flex", flexDirection: "column", gap: "1px" }}>
-                <NavRow
-                  label="Model Lab"
-                  Icon={ScienceIcon}
-                  active={false}
-                  expanded={labOpen}
-                  onClick={toggleLab}
-                />
-                {labOpen && (
-                  <>
-                    {LAB_NAV.map((item) => (
-                      <NavRow
-                        key={item.id}
-                        indent
-                        label={item.label}
-                        hint={item.hint}
-                        Icon={item.Icon}
-                        active={!learnActive && section === item.id}
-                        onClick={() => onSection(item.id)}
-                      />
-                    ))}
-                    {onLearn && (
-                      <NavRow
-                        indent
-                        label="Lessons"
-                        ariaLabel={learnProgress ? `Lessons, ${learnProgress}` : "Lessons"}
-                        hint={learnProgress}
-                        Icon={SchoolIcon}
-                        active={learnActive}
-                        onClick={onLearn}
-                      />
-                    )}
-                  </>
-                )}
-              </Box>
-            )}
-            {onOpenJournal && (
-              <NavRow
-                label="Dream Journal"
-                ariaLabel={journalBadge ? `Dream Journal, ${journalBadge} to review` : "Dream Journal"}
-                Icon={MoonIcon}
-                dot={journalBadge > 0}
-                active={journalActive}
-                onClick={onOpenJournal}
-                trailing={
-                  onSleep && (
-                    <Tooltip title="Go to Sleep…">
-                      <IconButton size="small" onClick={onSleep} aria-label="Go to Sleep" sx={{ p: 0.5 }}>
-                        <SleepIcon sx={{ fontSize: 17 }} />
-                      </IconButton>
-                    </Tooltip>
-                  )
-                }
-              />
-            )}
           </Box>
         )}
         {conversations.length === 0 && (
@@ -1122,12 +1118,12 @@ export function Sidebar({
           </Box>
         )}
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, height: 48 }}>
-          <Tooltip title={showRunning ? "Show what's running (⇧⌘A)" : statusDetail}>
+          <Tooltip title={showRunning ? "Show running work (⇧⌘A)" : statusDetail || "Model settings"}>
             <Box
               component="button"
               type="button"
               onClick={showRunning ? onOpenRunning : (onOpenModels ?? onOpenSettings)}
-              aria-label={showRunning ? `${running || statusText}. Show what's running` : `${statusText}. Model settings`}
+              aria-label={showRunning ? `${running || statusText}. Show running work` : `${statusText}. Model settings`}
               sx={{
                 flex: 1,
                 minWidth: 0,

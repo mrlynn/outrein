@@ -1,0 +1,45 @@
+{
+  "source": "scripts/art/feathers-reference.jpg",
+  "sourceSha256": "47bdac2ffb62d1d124df9eadd97bed9408f3932b06f89516937cb9b1adcb0ff4",
+  "sizes": {
+    "primary": [
+      309,
+      620
+    ],
+    "covert": [
+      182,
+      354
+    ],
+    "tail": [
+      208,
+      381
+    ],
+    "down": [
+      211,
+      244
+    ],
+    "quill": [
+      234,
+      641
+    ]
+  },
+  "files": {
+    "primary.png": "dec05de60fd38727c439fc8a476ddb3a3a2139ab41b111a7e5ab368497b1fb5f",
+    "primary-light.png": "d21bf56f78f4c3df0a3b8b746cb3a7abcdd84249813c63b157d7f308aca5f7d5",
+    "primary-dark.png": "0bf1bae5563b971ff35c9dbe3ff609fc2aabf2595b36f363a06f9e0e1c7d6dc4",
+    "covert.png": "cc85b706a7fd23da484cd8d91603b10b1c099cce62f884d4e680f4f2f846623d",
+    "covert-light.png": "61b2afae8edf25dc7c404a9e1abf613f1a3c7231eb20412e639be085198445a0",
+    "covert-dark.png": "44687bae032ad1316236b849760aeeac5d3e28db13ba28205540e3d6a341ef50",
+    "tail.png": "855879ebdd726ff00d9299a0ff5f461e388862281acf1efde88340492022ad1d",
+    "tail-light.png": "f52b9da5a4918c5aae0a0063db1b253bf2fdb54406d48371670a012c309154ec",
+    "tail-dark.png": "8e9f588eccaeaab410a2f3e63ff634746ca3a3c590a641b60e5e3423324535c5",
+    "down.png": "12bb72130fdc0c045f58b472753694935cc5b7e884ff5e97c8fc175deb5acad9",
+    "down-light.png": "93e88a1c0fcc1728ce0fcfcb72c116b5d68c8ff750faf61eb1b3c32dcc4d8321",
+    "down-dark.png": "d5d4b0ba9bf61c3f8f0bf6516874c62b0f6c654a194ceda7a875b93c6cfe6f82",
+    "quill.png": "d3bf5d9dace1e3ef265463998307d8ea67e2357e953649d5b3f08d22fa836fc1",
+    "quill-light.png": "fe6a46c3488e6c8ee0242928c86e05430e1398fc9e0094ba8c45d991a6492bb9",
+    "quill-dark.png": "12e32e7de8c595e5ad468c3480fe275bb8dee33f4bce438eb5af6b70d638bc5b",
+    "sheet-light.png": "31cf83cf2a4cf44ec9e7c182636894fc961dbfad1ce412bfb91583754d43a285",
+    "sheet-dark.png": "5a57076507c83f842be9b403bbd91be76bb4feab7d33a8b532d4cd88f5bb8888"
+  }
+}

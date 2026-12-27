@@ -1,8 +1,9 @@
+
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="brand/outrein/lockup-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="brand/outrein/lockup-light.svg" />
-    <img src="brand/outrein/lockup-light.svg" alt="Outrein" height="64" />
+    <source media="(prefers-color-scheme: dark)" srcset="brand/outrein/readme-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="brand/outrein/readme-light.png" />
+    <img src="brand/outrein/readme-light.png" alt="Outrein, with Pip, an etched round bird on a perch" width="500" />
   </picture>
 </h1>
 
@@ -62,7 +63,7 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 
 ## What you can learn
 
-**Model hub.** Search GGUF models on Hugging Face, each sized against the memory this Mac has for models, with a picker for every version and a Download into the built-in engine. On this Mac lists what your model servers offer and what Ollama, LM Studio, oMLX and others already left on disk. Every model has a plain-language page: architecture, parameter count, context length, quantization, the chat template, tool calling, and benchmarks copied from the model card with the source named, plus its fingerprint and its family. If a pull fails, the message says what to try next, and Ollama’s own words stay under Details.
+**Models.** Search GGUF models on Hugging Face, each sized against the memory this Mac has for models, with a picker for every version and a Download into the built-in engine. On this Mac lists what your model servers offer and what Ollama, LM Studio, oMLX and others already left on disk. Every model has a plain-language page: architecture, parameter count, context length, quantization, the chat template, tool calling, and benchmarks copied from the model card with the source named, plus its fingerprint and its family. If a pull fails, the message says what to try next, and Ollama’s own words stay under Details.
 
 **Fingerprint.** A radar of how a model behaved on this machine: instruction following, JSON, tool calling, reasoning, code, long-context recall, refusal, verbosity, and speed. Each axis is the mean of your own probe scores and, for long context, the recall map. One sample is drawn dashed. An axis with no samples is left empty. Hover or focus an axis to see which probes and runs produced it, how many samples, and the date. **Fingerprint this model** runs only the probes still missing. The same chart overlays two to four models in Compare, in each model’s color, and it is saved on an experiment card when a run measured any axis.
 
@@ -87,20 +88,22 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 ![Runs inspector, light](docs/screenshots/runs/runs-read-light.png)
 ![Runs inspector, dark](docs/screenshots/runs/runs-read-dark.png)
 
-**Lessons.** Short readings that open the screens already in the app: temperature in the lab, token confidence, quantization against the leaderboard, context and lost-in-the-middle on the recall map, tool calling in the runs debugger, and fingerprinting a model. Each lesson is a JSON file with a try step and one check question. The built-in pack ships with the app. Progress stays in SQLite. Lessons is in the command palette. Turn on **Settings › General › Show Lab and learning** to put Lessons under Model Lab in the sidebar. A try step still opens when no model is installed.
+**Lessons.** Short readings that open the screens already in the app: temperature in the lab, token confidence, quantization against the leaderboard, context and lost-in-the-middle on the recall map, tool calling in the runs debugger, and fingerprinting a model. Each lesson is a JSON file with a try step and one check question. The built-in pack ships with the app. Progress stays in SQLite. Lessons is in the command palette. Turn on **Settings › General › Show Lab and learning** to put Lessons under Model Lab, inside Library. A try step still opens when no model is installed.
 
 **Chat.** The same harness as a workbench: tools, approvals, profiles, MCP servers, and side-by-side replies. No cloud model is required.
 
-**Activity.** Long work keeps going when you switch chats or screens. **Activity** under **Library** in the sidebar shows what is running, what needs you, and what finished, including after a restart. Search with ⌘F, filter by kind, and answer Allow, Deny, or Approve in the list. A failed run says why in plain words and offers Retry. Closing the window leaves the work in the menu bar. Quitting asks first if something is still going. See [docs/activity.md](docs/activity.md). Preview: `?preview=1#activity`.
+**Activity.** **Activity** under **Library** in the sidebar is the home for running work: what is running, what needs you, and what finished, including after a restart. Long work keeps going when you switch chats or screens. **Running now** (the line at the bottom of the sidebar, or ⇧⌘A) is a compact live list; **See all in Activity** opens this screen. Search with ⌘F, filter by kind, and answer Allow, Deny, or Approve in the list. A failed run says why in plain words and offers Retry. Closing the window leaves the work in the menu bar. Quitting asks first if something is still going. See [docs/activity.md](docs/activity.md). Preview: `?preview=1#activity`.
 
 ![Activity, light](docs/screenshots/activity/activity-light.png)
 ![Activity, dark](docs/screenshots/activity/activity-dark.png)
+![Running now, with See all in Activity, light](docs/screenshots/running-now-activity-light.png)
+![Running now, with See all in Activity, dark](docs/screenshots/running-now-activity-dark.png)
 ![A failed item, light](docs/screenshots/activity/activity-failed-light.png)
 ![A failed item, dark](docs/screenshots/activity/activity-failed-dark.png)
 ![Quit confirm, light](docs/screenshots/activity/activity-quit-light.png)
 ![Quit confirm, dark](docs/screenshots/activity/activity-quit-dark.png)
 
-**Memory and context.** Each answer can show a quiet chip for how full the window was, such as `6.2k of 8k`. Open it to see what the model saw beside the answer: system and standing instructions, the recipe, memories, project context, mentions, files, earlier messages, tool results, and anything left out, with token counts. Esc closes that panel. **Memory** under **Library** in the sidebar lists every saved fact so you can search with ⌘F, edit, pin, forget, and scope it to Everywhere or one project. See [docs/memory-and-context.md](docs/memory-and-context.md).
+**Memory and context.** Each answer can show a quiet chip for how full the window was, such as `6.2k of 8k`. Open it to see what the model saw beside the answer: system and standing instructions, the recipe, memories, project context, mentions, files, earlier messages, tool results, and anything left out, with token counts. Esc closes that panel. **Memory** under **Library** in the sidebar lists every saved fact so you can search with ⌘F, edit, pin, forget, and scope it to Everywhere or one project. The **Dreams** tab holds the Dream Journal: nights of sleep, Morning review, and the Ratchet logbook. See [docs/memory-and-context.md](docs/memory-and-context.md).
 
 ![Context chip, light](docs/screenshots/context-chip-light.png)
 ![Context chip, dark](docs/screenshots/context-chip-dark.png)
@@ -110,22 +113,35 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 ![Memory, dark](docs/screenshots/memory-view-dark.png)
 ![Memory scope, light](docs/screenshots/memory-scope-light.png)
 ![Memory scope, dark](docs/screenshots/memory-scope-dark.png)
+![Memory Dreams, light](docs/screenshots/memory-dreams-light.png)
+![Memory Dreams, dark](docs/screenshots/memory-dreams-dark.png)
 
 **Recipes.** Guided local projects. A recipe is JSON and Markdown: stages, skills, a tool allow-list, privacy defaults, and optional guide fields (summary, duration, starters, what each stage needs). It never carries code. Built-in starters ship with the app and stay read-only: **Poetry Assistant**, **Meeting notes to action items**, **Learn a topic step by step**, **Careful code review**, and **Letter or email drafter**. **New recipe** opens a builder that writes the same folder, with a live preview of the card and overview. Duplicate any recipe to make a copy you can edit. **Export recipe…** writes one `.outrein-recipe` file. **Import recipe…** shows a preview, then adds it. If that id is already here, Replace or Keep both. Built-in ids are never overwritten. **Recipes › Shared** lists recipes from the gallery on GitHub, fetched only when you open that tab. **Share to gallery…** exports a file and explains how to submit it. See [docs/recipes.md](docs/recipes.md) and [gallery/README.md](gallery/README.md). Recipes opens a gallery; a card opens an overview, not a chat. A run keeps a stage stepper in the header. The Now card sits with the conversation. Recipes without a work surface keep the chat centered; Poetry Studio splits the window beside the chat. You can delete a run from the gallery or the run header; the conversation and stage progress go, and files it wrote stay unless you also move them to the Trash. A copy you own moves to the Trash when you delete it. Built-in starters can be hidden, then shown again. Poetry Assistant still checks meter in Rust from the CMU Pronouncing Dictionary. Common meter accepts a clean 8/6 pair, including a short line scanned on its own. A recipe turn scans at most twice, then keeps the best draft on the Poetry Studio work surface. Repeated tool steps fold into one quiet line such as “Checking the rhythm…”. See [docs/recipes.md](docs/recipes.md).
 
-![Recipes gallery](docs/screenshots/recipes/gallery-light.png)
-![New recipe builder](docs/screenshots/recipes/builder-filled-light.png)
-![Import recipe preview](docs/screenshots/recipes/import-preview-light.png)
-![Shared recipes](docs/screenshots/recipes/shared-light.png)
-![Poetry Assistant overview](docs/screenshots/recipes/overview-light.png)
-![Poetry Assistant at the Intent stage](docs/screenshots/recipes/intent-light.png)
-![Poetry Assistant after a stopped meter loop](docs/screenshots/recipes/poetry-loop-light.png)
+![Recipes gallery, light](docs/screenshots/recipes/gallery-light.png)
+![Recipes gallery, dark](docs/screenshots/recipes/gallery-dark.png)
+![New recipe builder, light](docs/screenshots/recipes/builder-filled-light.png)
+![New recipe builder, dark](docs/screenshots/recipes/builder-filled-dark.png)
+![Import recipe preview, light](docs/screenshots/recipes/import-preview-light.png)
+![Import recipe preview, dark](docs/screenshots/recipes/import-preview-dark.png)
+![Shared recipes, light](docs/screenshots/recipes/shared-light.png)
+![Shared recipes, dark](docs/screenshots/recipes/shared-dark.png)
+![Poetry Assistant overview, light](docs/screenshots/recipes/overview-light.png)
+![Poetry Assistant overview, dark](docs/screenshots/recipes/overview-dark.png)
+![Poetry Assistant at the Intent stage, light](docs/screenshots/recipes/intent-light.png)
+![Poetry Assistant at the Intent stage, dark](docs/screenshots/recipes/intent-dark.png)
+![Poetry Assistant after a stopped meter loop, light](docs/screenshots/recipes/poetry-loop-light.png)
+![Poetry Assistant after a stopped meter loop, dark](docs/screenshots/recipes/poetry-loop-dark.png)
 
 ## Design
 
 The app uses one shared visual system: spacing, type, radii, color, and motion tokens, plus page, split, card, and empty-state pieces. See [docs/design/system.md](docs/design/system.md) and the screen audit in [docs/design/audit.md](docs/design/audit.md).
 
-Screenshots of the app show the default sidebar, with Lab off and Library folded. Lab screens such as Runs turn Lab on so Model Lab is visible.
+**Pip.** Illustrated Pip, at 40px and larger, has living eyes: it blinks, looks toward the pointer, and breathes very slightly. From 64px the idle drawing is cut into a head, wing, tail, body and perch, so the head can turn a little toward the gaze, the body can breathe on its own, a wing can ruffle now and then at idle, and the tail can flick when a run finishes. Between 40px and 64px the single drawing keeps the living eyes. The same eyes take on the mood of the moment — listening while you type, thinking after you send, working while a reply streams, a short happy squint or wide-eyed startle, and a curious lean when the pointer rests nearby. Assistant birds keep the same living eyes from 40px up, printed in each look’s ink; only the assistant running the chat takes those moods, and the others stay idle. Pixel, Still and Hidden stay as they are. The living eyes and layers rest with Reduce Motion, Low Power Mode, and when the window is hidden. Preview: `?preview=1#pip-rig`.
+
+The marketing site uses that same layered Pip in the hero, and `python3 scripts/art/feathers.py` cuts Pip's engraved feather sheet for the field-guide plate. See [`site/README.md`](site/README.md).
+
+Screenshots of the app show the default sidebar, with Lab off and Library folded. Lab screens such as Runs turn Lab on, and Library opens so Model Lab is visible inside it.
 
 Home offers **Listen to a call**, and **Review changes** when a thread is waiting. **Compare models** is on Home when **Settings › General › Show Lab and learning** is on.
 
@@ -187,7 +203,7 @@ Home offers **Listen to a call**, and **Review changes** when a thread is waitin
 - **Subagents** (Settings → Subagents, off by default): the model gets a `delegate` tool and can hand a self-contained task to a subagent. A subagent starts with a clean context, its own short prompt and the brief, never the chat, and only its final report comes back. Each one has a model (the chat model, the profile's fast or heavy model, or any `backend::model` key) and a tool allow-list. Two come built in: a read-only `explorer` on the fast model and a `worker` with every tool on the heavy model. Its tool calls go through the same chain as the main agent's (profile, hooks, command rules, tool setting), and approval cards name the subagent. Its steps are nested under the delegate call in Runs. Subagents cannot delegate further. When the message has images, the main agent can pass them along with `images: true`; a subagent whose model can't see gets a note instead
 - **Skills and slash commands** (Settings → Skills): a skill is a folder with a `SKILL.md` (front matter `name` and `description`, then instructions). Skills come from the app's library folder and from the workspace's `.outrein/skills`, `.agents/skills` or `.claude/skills`, where a project skill replaces a library skill with the same name. The system prompt lists only names and descriptions, and the model loads one with the `load_skill` tool when a task matches, so a small window pays one line per skill. Typing `/name` in the composer loads a skill for that message, with the rest of the message as what to apply it to; the load is saved in the chat like a tool call, so later turns keep it. The Lab's Skill dial adds a library skill to the system prompt for one side, to measure whether it helps a model, and the experiment keeps the text it ran with. Install skill packs such as gstack, pstack or Matt Pocock's skills from GitHub with Settings → Skills → Add from GitHub… or `outrein skills add owner/repo`: you see every skill and its notes before installing, nothing in a pack runs, and pack skills start as slash commands only (see [docs/skill-packs.md](docs/skill-packs.md)). Headless runs take `--skills on|off`
 - **Project wiki** (project page → Wiki): a per-project Markdown wiki, after Karpathy's LLM wiki, that the model reads before working and keeps up to date with `wiki_read`, `wiki_search` and `wiki_write`. You add sources and ingest them, run a check (lint) pass, and read or edit pages; it lives in the app's data folder. See [docs/wiki.md](docs/wiki.md).
-- **Web search** (Settings → Tools): a `web_search` tool, off until you pick a provider. SearXNG can run on the same Mac (turn on its json format); the Brave Search API takes a key. Each query leaves the machine, so the tool starts at Ask, and a profile can leave it out. Results are a numbered list of titles, URLs and snippets, and the model reads a page in full with `fetch_url`. Search results change over time, so a run that searched may not repeat exactly; the tool result in Runs keeps what the model saw. Headless runs take `--web-search on|off`.
+- **Web search** (Settings › Servers & Search): a `web_search` tool, off until you pick a provider. SearXNG can run on the same Mac (turn on its json format); the Brave Search API takes a key. Each query leaves the machine, so the tool starts at Ask, and a profile can leave it out. Results are a numbered list of titles, URLs and snippets, and the model reads a page in full with `fetch_url`. Search results change over time, so a run that searched may not repeat exactly; the tool result in Runs keeps what the model saw. Headless runs take `--web-search on|off`.
 - **Image generation and editing** (Settings → Images): `image_generate` and `image_edit` tools backed by a local image backend: an OpenAI-compatible `/v1/images/generations` server (such as LocalAI or stable-diffusion.cpp's sd-server; set an edit model and `image_edit` uses its multipart `/v1/images/edits`, as mlx-openai-server offers), Draw Things' HTTP API server, or a ComfyUI workflow exported in API format with `{{prompt}}`, `{{seed}}` and friends as placeholders. Images are saved under `images/` in the workspace (written directly, not staged for review) and shown under the tool call in the chat; Runs keeps a thumbnail on the tool result step. `image_edit` takes a workspace `path`, or edits the latest image in the chat, whether attached or generated. The model gets the tool's text, not the pixels. Both tools start at Ask. Ollama removed its experimental image generation in 0.32.6, so pointing the OpenAI-compatible backend at Ollama fails; the tool and the Check button say so. A setup error tells the agent not to retry. Headless runs take `--image-gen on|off`.
 - **Built-in image engine** (Settings → Images → Built-in): makes images on the Mac itself, with no other app. **Set up** installs a private Python with [mflux](https://pypi.org/project/mflux/) (MLX) into the app's own `engine/` folder (uv from its PyPI wheel, then a hash-locked list of 60 packages, about 280 MB to download) and downloads the recommended model for the Mac's memory: FLUX.2 Klein 4B in q3, q4 or q8 (Apache-2.0). Z-Image Turbo and FLUX.2 Klein 9B (non-commercial, needs a license tick) are optional. Models come from `mflux-community` on Hugging Face, pinned to the revision listed when the download starts, checked against their SHA-256, resumable, and refused when the disk is short. A small helper (`engine/server.py`) starts on demand on a random loopback port with a per-launch token, loads the model once, streams steps, and stops after 10 idle minutes (configurable) to free memory; quitting the app stops it, and it exits by itself if the app crashes. Results include the model, seed, steps, load time and peak memory, so runs can be compared. Needs Apple silicon and macOS 14; elsewhere the option explains why. **Remove engine** deletes the one folder. With FLUX.2 Klein (4B or 9B) it also offers `image_edit`: the source (a workspace file or the latest image in the chat) is passed as a reference to mflux's FLUX.2 Klein edit model, the result keeps the source's size and goes to a new file, and the original is never changed. Z-Image Turbo only creates, so with it `image_edit` is not offered.
 - **See-and-redo for images** (Settings → Images → Review): after `image_generate` or `image_edit`, a vision model (the chat's own, or one you pick) looks at the result and answers PASS or REDO with concrete prompt fixes. The verdict is appended to the tool result, so even a text-only agent can try again, up to a set number of redos per turn (default 2). An unclear answer counts as PASS, so a confused reviewer never causes a loop. Each verdict is an `image_review` step in Runs. Headless runs take `--image-review on|off`, which is the way to compare with and without review on the same prompts, since Lab probes do not run tools.
@@ -195,25 +211,25 @@ Home offers **Listen to a call**, and **Review changes** when a thread is waitin
 - **Transcript export**: File → Export Chat as Markdown (⇧⌘E), the chat's right-click menu, or Copy Chat as Markdown in the ⌘K palette. The file has the chat's model, workspace and profile, every message with the model (and fast or heavy route) that wrote it, and each tool call with its arguments, diff and result folded in `<details>`, so it reads well on GitHub. Long results are cut at 4,000 characters, and images become a one-line note. Headless: `outrein transcript ID -o chat.md`
 - **Git worktrees and commit on apply**: when the workspace is a git repository, the workspace menu shows the branch and offers Work in a New Git Worktree, which moves the chat to a worktree on its own `outrein/<chat>` branch (kept under the app's data folder), so the agent's edits stay off your checkout. Remove Worktree, Keep Its Branch goes back to the main checkout and leaves the branch and its commits. The changeset review gets a Commit to `<branch>` box: applied files, and only those, are committed with the message you give, which starts as the chat's title; your own staged work stays out, and your git config and hooks apply. A failed commit leaves the files written and says why. Headless: `--commit MESSAGE`. Pull requests are left to you
 - **Connect apps** (under Library in the sidebar): let the agent read Calendar and Reminders on your Mac, and Notion, Linear, Todoist and GitHub after you sign in with your browser. Reading is free, every change asks first, and there is no Outrein server. See [docs/connect-apps.md](docs/connect-apps.md)
-- **MCP servers** (Settings → MCP servers): add a local stdio server by command line, a remote Streamable HTTP server (URL, headers, bearer token), or paste the `mcpServers` JSON you already use in Claude Desktop, Cursor or VS Code — including `url` entries. The active workspace is advertised as an MCP root, and recent stderr from stdio servers is shown so a failed server can be debugged. Their tools join the built-in ones as `server__tool`, start on Ask, and get the same approval cards. Uses the official Rust SDK, so it works with both the 2026-07-28 stateless protocol and older servers
+- **MCP servers** (Settings › Servers & Search): add a local stdio server by command line, a remote Streamable HTTP server (URL, headers, bearer token), or paste the `mcpServers` JSON you already use in Claude Desktop, Cursor or VS Code — including `url` entries. The active workspace is advertised as an MCP root, and recent stderr from stdio servers is shown so a failed server can be debugged. Their tools join the built-in ones as `server__tool`, start on Ask, and get the same approval cards. Uses the official Rust SDK, so it works with both the 2026-07-28 stateless protocol and older servers
 - **Tool calling for any model**: per model, choose Native (the API's tool calling), Prompt (tools described in the system prompt, `<tool_call>` blocks parsed from the reply) or Auto, which starts native and switches a model to Prompt the first time it reports no tool support
 - Follows macOS light and dark mode
-- **Model hub**: GGUF search on Hugging Face vetted for this Mac (`modelhub.rs`), models already on disk (`localmodels.rs`), and model cards from Ollama (`/api/tags`, `/api/show`) and the Hub ( README, `config.json`, GGUF files, license, downloads). Each model has a plain-language page: architecture, parameter count, context length, quantization, an estimated VRAM fit on this machine, chat template, tool calling, and benchmarks copied from the model card with the source named. Short explainers sit beside the cards. Hub pages are cached in SQLite. A GGUF or Ollama tag can be pulled from the detail page. A repo without a GGUF file explains that and suggests GGUF versions instead of a pull that cannot work
+- **Models**: GGUF search on Hugging Face vetted for this Mac (`modelhub.rs`), models already on disk (`localmodels.rs`), and model cards from Ollama (`/api/tags`, `/api/show`) and the Hub ( README, `config.json`, GGUF files, license, downloads). Each model has a plain-language page: architecture, parameter count, context length, quantization, an estimated VRAM fit on this machine, chat template, tool calling, and benchmarks copied from the model card with the source named. Short explainers sit beside the cards. Hub pages are cached in SQLite. A GGUF or Ollama tag can be pulled from the detail page. A repo without a GGUF file explains that and suggests GGUF versions instead of a pull that cannot work
 - **Compare**: pick two to four models. A spec table highlights what differs, and the same prompt streams live in each column
 - **Test**: probes, bake-off, the harness A/B lab, recall, the hardware leaderboard (with an optional watt-hours column), experiment cards, and probe packs. See [What you can learn](#what-you-can-learn). A model step in a probe trace has the same Tokens toggle as chat. The lab scorecard shows the mean, the spread, and whether the gap is within that noise. A request diff shows the messages, tools, and options that were sent. An override can change more than one dial; the scorecard then says the result is confounded. Recall runs in the background, one cell at a time, and can be cancelled. Every new probe result, bake-off, and lab experiment stores reproducibility metadata. Rows from before that show unknown
 - **Runs**: a debugger for a chat, a comparison, a probe, a bake-off, a fork, or a lab trial. The page uses the full window: a run list on the left, a clear header for the open run, a timeline with full step titles, and a large pane for the selected step. A chat lists every saved turn; opening one loads that turn alone. Lanes show setup, model turns, tool calls, results, repairs, and verify. Durations are written in words, such as "under a second" or "about 8 seconds". Tool results keep how long the tool ran. An approval card is a permission step: allowed once, always allowed, denied, or stopped while waiting, with the wait. A transport steps through the run (← → or ↑ ↓, and space to play). Each model step keeps the exact messages, tool schemas, and options that were sent. The reply is drawn as text. System prompt, tool schemas, and messages fold until you open them. Tool calls and results are pretty-printed JSON, with a copy button. A context meter says how full the window was, and flags a prompt the server truncated. The token counts sit under Window details. Fork from a model step edits the system prompt, a message, a tool result, the temperature, top_p, top_k, seed, or num_predict, and re-runs from there on a temporary copy of the workspace, so the real folder changes only when you stage the result for changeset review. A repair opens the raw model text (first bad character marked), what the schema expected, and what the harness sent back. The Failures filter collects those across runs. Export JSON saves the open trace. The Test scorecard shows a repair rate. A cost chip on a run, a probe suite, a bake-off, a lab experiment, and a saved card estimates watt-hours, electricity, and the same token counts at public list prices. The assumptions are one click away, and the figure is labeled estimate or measured. Runs saved before a step kept its full request are marked rebuilt and cannot be replayed exactly
-- **Lessons**: a built-in pack of short readings. Each one explains a concept, opens a screen with preset dials, and asks one check question. Progress is stored locally. Lessons is in the command palette. Turn on **Settings › General › Show Lab and learning** to put Lessons under Model Lab in the sidebar.
+- **Lessons**: a built-in pack of short readings. Each one explains a concept, opens a screen with preset dials, and asks one check question. Progress is stored locally. Lessons is in the command palette. Turn on **Settings › General › Show Lab and learning** to put Lessons under Model Lab, inside Library.
 
 Tool calling works best with models that support it natively, such as Qwen 3, Llama 3.1+, Mistral and GPT-OSS. Models without native tool calling use the prompt-based fallback.
 
 ## Using it
 
-The window follows your Mac: light or dark appearance, your accent colour, and a translucent sidebar. By default the sidebar lists New chat, Search, Library, Dream Journal, then Projects, Pinned, Recents and Archived. Library is folded until you open it; inside it are Recipes, Models (the Model hub), Activity, Memory and Connect apps. The connection status and Settings sit at the bottom. Turn on **Settings › General › Show Lab and learning** to add the Model Lab fold. Every command is in the menu bar, and these are the ones worth learning:
+The window follows your Mac: light or dark appearance, your accent colour, and a translucent sidebar. By default the sidebar lists New chat, Search, Library, then Projects, Pinned, Recents and Archived. Library is folded until you open it; inside it are Recipes, Models, Activity, Memory and Connect apps. Dreams, the Dream Journal, is a tab on Memory. Activity is the home for running work. The connection status and Settings sit at the bottom; the status line always opens Running now, which shows the connection, a Model settings button, and a link to Activity. Turn on **Settings › General › Show Lab and learning** to add a Model Lab group inside Library, with Compare, Test, Runs and Lessons. Runs is eval and experiment history, not live work. Every command is in the menu bar, and these are the ones worth learning:
 
 | Shortcut | Does |
 | --- | --- |
 | ⌘K | Command palette: actions, models, profiles, lessons, and chats |
-| ⌘1 | Model hub |
+| ⌘1 | Models |
 | ⌘2 … ⌘4 | Compare, Test (Probes, Bake-off, Lab, Recall, Board, Cards, Packs), Runs, when Lab is on |
 | ⌘5 | Back to the chat |
 | ⌘N / ⇧⌘N | New chat / new comparison (comparison needs Lab on) |
@@ -229,7 +245,7 @@ The window follows your Mac: light or dark appearance, your accent colour, and a
 | ← / → or ↑ / ↓ | Previous / next step, on the Runs debugger |
 | Space | Play or pause the Runs debugger |
 
-Paste, drop or attach images in the composer to ask a vision model about them. Ollama's capability list and OMLX's model types decide which models can see; servers without capability metadata fall back to a name check. A model that can't see is told so before anything is sent, and the model hub marks the models that read images. Runs keep a short note in place of each image, and forking a step puts the images back from the chat. When subagents are on, the `delegate` tool can pass the message's images to a subagent whose model can see.
+Paste, drop or attach images in the composer to ask a vision model about them. Ollama's capability list and OMLX's model types decide which models can see; servers without capability metadata fall back to a name check. A model that can't see is told so before anything is sent, and Models marks which models read images. Runs keep a short note in place of each image, and forking a step puts the images back from the chat. When subagents are on, the `delegate` tool can pass the message's images to a subagent whose model can see.
 
 When the agent asks to run a tool, Return allows it once and Esc denies it. Right-click or double-click a chat in the sidebar to rename it.
 
@@ -250,7 +266,7 @@ When the agent asks to run a tool, Return allows it once and Esc denies it. Righ
 4. ✅ Local code index with `search_code`, macOS Seatbelt around `run_shell`, and MCP over Streamable HTTP with roots and stderr
 5. ✅ Optional changeset review, and model bake-off on isolated workspace copies
 
-The app is now organized around chat, recipes, and the model hub. Compare, Test, Runs and Lessons stay in Model Lab until you turn on Show Lab and learning. Local cost and energy estimates and a built-in lesson pack are still there.
+The app is now organized around chat, recipes, and Models. Compare, Test, Runs and Lessons stay in Model Lab until you turn on Show Lab and learning. Local cost and energy estimates and a built-in lesson pack are still there.
 
 ## Run it
 
@@ -260,6 +276,8 @@ Prerequisites: macOS 13+, [Node 22+](https://nodejs.org), [Rust](https://rustup.
 npm install
 npm run tauri dev
 ```
+
+The browser preview gallery (`npm run dev`, then `http://localhost:1420/?preview=1`) scrolls, so screens taller than the window stay reachable.
 
 Build a `.app` and `.dmg` (unsigned for now):
 
@@ -278,6 +296,8 @@ npm run icons
 ```
 
 The files land in `src-tauri/icons/` (what the app bundles) and `brand/outrein/desktop/`. Do not run `tauri icon` on the SVG itself: that rasterizes the embedded bitmap at each small size and makes Cmd+Tab look pixelated.
+
+The etched Pip at the top of this page is cut from `brand/outrein/engraved-reference.png`. `python3 brand/outrein/readme-lockup.py` rebuilds the light and dark versions.
 
 ### Headless
 
@@ -305,7 +325,7 @@ npm run release -- --dry-run    # show every step, change nothing
 npm run release -- 0.4.0 --publish
 ```
 
-The script checks that you are on a clean `main` that matches origin, that the tag is new, that `gh` is signed in, and that the updater public key is set. If `CHANGELOG.md` has no `## [X.Y.Z]` section, it joins the notes in [`changes/`](changes/README.md), or drafts one from merged pull requests and commits since the last tag, and opens `$EDITOR` (or shows the draft and asks). Then it runs `version:set`, commits `Release X.Y.Z`, tags `vX.Y.Z`, and pushes. `.github/workflows/release.yml` builds one universal app and attaches `Outrein.dmg`, the CLI tarball, `SHA256SUMS.txt`, `Outrein.app.tar.gz`, its `.sig`, and `latest.json` to a **draft** release. `--publish` watches that workflow, checks those files, and publishes the draft. `/releases/latest/download/latest.json` starts working only after the release is published and not marked prerelease. See [docs/releasing.md](docs/releasing.md).
+The script checks that you are on a clean `main` that matches origin, that the tag is new, that `gh` is signed in, and that the updater public key is set. If `CHANGELOG.md` has no `## [X.Y.Z]` section, it joins the notes in [`changes/`](changes/README.md), or drafts one from merged pull requests and commits since the last tag, and opens `$EDITOR` (or shows the draft and asks). Then it runs `version:set`, opens a pull request named `Release X.Y.Z`, merges it when its checks pass, tags `vX.Y.Z`, and pushes the tag. If it stops partway, run the same version again. `.github/workflows/release.yml` builds one universal app and attaches `Outrein.dmg`, the CLI tarball, `SHA256SUMS.txt`, `Outrein.app.tar.gz`, its `.sig`, and `latest.json` to a **draft** release. `--publish` watches that workflow, checks those files, and publishes the draft. `/releases/latest/download/latest.json` starts working only after the release is published and not marked prerelease. See [docs/releasing.md](docs/releasing.md).
 
 Builds are ad-hoc signed until Apple Developer ID secrets are added (listed at the top of the workflow). With them, the same workflow signs and notarizes. Updater signing is separate: the public key is in `tauri.conf.json`, and the private key stays in `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. See [docs/updater.md](docs/updater.md).
 
@@ -314,10 +334,11 @@ Builds are ad-hoc signed until Apple Developer ID secrets are added (listed at t
 ```
 brand/outrein/       Pip master art, app-icon.svg, generated desktop icons
 scripts/generate-icons.py  Rebuilds every app icon from the 1024 px master
+scripts/art/feathers.py    Cuts Pip's engraved feather sheet for the marketing site
 scripts/release.mjs        Cuts a release: changelog, version, tag, and publish
 src/                 React + MUI frontend
   api.ts             Typed wrappers around the Rust commands
-  App.tsx            Main window: Model hub, Compare, Test, Runs, and Chat
+  App.tsx            Main window: Models, Compare, Test, Runs, and Chat
   useAgentRun.ts     Hook that runs the agent for one chat and tracks its events
   components/        Sidebar, model library, probes, inspector, chat, profiles, settings, the cost chip, and lessons
   lessons/           Lesson player logic. The pack itself lives in src-tauri/lessons
@@ -327,7 +348,7 @@ src-tauri/engine/    Built-in image engine helper (server.py) and its hash-locke
 src-tauri/imagemodels/ Built-in image engine model catalog
 src-tauri/src/
   lib.rs             Tauri commands and app state
-  modelhub.rs        The model hub's search: GGUF repos sized and vetted for this Mac
+  modelhub.rs        Models search: GGUF repos sized and vetted for this Mac
   catalog.rs         Model cards, plain-language summaries, spec rows, Hub cache
   huggingface.rs     Hugging Face search, model cards, config, and README benchmarks
   probes.rs          Probe definitions (JSON/TOML), scoring, and the probe runner

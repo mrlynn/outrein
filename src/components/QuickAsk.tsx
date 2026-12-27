@@ -323,6 +323,7 @@ export function QuickAsk({ embedded = false, initial = [], modelsFixture, assist
           )}
           <InputBase
             inputRef={input}
+            data-pip-gaze="composer"
             autoFocus
             multiline
             maxRows={5}

@@ -1,6 +1,6 @@
 # Headless runner
 
-The app's own binary doubles as a command-line tool. When its first argument is `run`, `probes`, `lab`, `card` or `list`, it runs headless and prints JSON instead of opening a window. It uses the same database as the app, so runs, probe sessions, Lab experiments and cards it makes show up in Runs, Test and Cards.
+The app's own binary doubles as a command-line tool. When its first argument is a command name, such as `run`, `goal`, `probes`, `lab`, `card`, `list`, `transcript`, `ratchet`, `fitness`, `prove`, `kits`, `route`, `listen`, `install-cli` or `uninstall-cli`, it runs that command in the terminal instead of opening a window. Most of these commands print JSON, and the full set is listed in the Commands table below. The exceptions are `tui`, which opens interactive chat in a terminal, and `art`, which prints the wordmark. It uses the same database as the app, so runs, probe sessions, Lab experiments and cards it makes show up in Runs, Test and Cards.
 
 In the app, choose **Outrein › Install Command Line Tool…**. That adds `/usr/local/bin/outrein` as a link to this copy of the app, so later updates in the same place keep working. If macOS needs an administrator password, it asks. You can also install for this user only, at `~/.local/bin/outrein`. Settings › General shows whether the command is installed.
 
@@ -68,7 +68,7 @@ Useful `run` options: `--model` (a `backend::model` key from `list models`), `--
 
 ## Running commands in the app
 
-While a command works, the app lists it under Running now (⇧⌘A), marked "from Terminal", with its step, progress and model. Most can be stopped there. Both must use the same data folder. Each command keeps a small file in `<data folder>/activity/` while it runs; if it is killed, the app notices and removes the file.
+While a command works, the app lists it under Running now (⇧⌘A) and on Activity, marked "from Terminal", with its step, progress and model. Most can be stopped there. **See all in Activity** on Running now opens the full list. Both must use the same data folder. Each command keeps a small file in `<data folder>/activity/` while it runs; if it is killed, the app notices and removes the file.
 
 ## Terminal art
 

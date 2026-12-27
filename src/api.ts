@@ -1,3 +1,4 @@
+import type { UsageSharingView } from "./usage/types";
 import type { SynthesisIdea } from "./sleep/synthesis";
 import type { NewsSettings, NewsFeed } from "./morning/news";
 import type { KnowledgeData, KnowledgeConnection, KnowledgeContextLayer } from "./sleep/knowledge";
@@ -936,6 +937,8 @@ export interface ConnectAsk {
 export interface MailMove {
   id: string;
   emails: number;
+  /** To the trash, not the archive. */
+  trash: boolean;
   /** It was undone. */
   back: boolean;
 }
@@ -999,6 +1002,32 @@ export interface GitSettings {
   trailer: string;
   /** Offer git_push and open_pull_request. */
   remote: boolean;
+}
+
+/** Phones that may follow along, and the invitation on screen if there is one. */
+export interface PhoneStatus {
+  on: boolean;
+  mac: string;
+  phones: { id: string; name: string; pairedAt: string; lastSeen: string; here: boolean }[];
+  invitation: {
+    link: string;
+    /** The code's rows, "1" for a dark square. */
+    code: string[];
+    until: number;
+    asking: { name: string; words: string } | null;
+  } | null;
+  trouble: string | null;
+  /** Phones may come from other networks too, through `relay`, or the usual ones when it is empty. */
+  away: boolean;
+  relay: string;
+  /** A phone on another network could come in right now. */
+  reachable: boolean;
+}
+
+/** Whether Tailscale is on this Mac, and whether a phone is signed in to the same account. */
+export interface Tailscale {
+  mac: "absent" | "off" | "on";
+  phone: boolean;
 }
 
 export interface GitPractices {
@@ -2434,6 +2463,10 @@ export interface ProjectCommand {
   pattern: string;
   better: "higher" | "lower";
   timeoutMin: number;
+  /** Runs per measurement, 1-5; over 1 the middle reading counts and a number only moves when the runs don't overlap. */
+  repeat?: number;
+  /** Held out: never shown to the worker, never an item's check. */
+  hidden?: boolean;
 }
 
 /** What Find Commands saw in the project's folder. */
@@ -2454,6 +2487,8 @@ export interface CommandResult {
   value: number | null;
   timedOut: boolean;
   tail: string;
+  /** Every reading, when it ran more than once. */
+  values?: number[];
 }
 
 /** Measure Now's result: the charter's commands on main (`ratchet_project::Measurement`). */
@@ -2527,7 +2562,7 @@ export interface BacklogItem {
   target: string | null;
   files: string[];
   size: "S" | "M" | "L";
-  source: "repairs" | "bench" | "goals" | "commands" | "lab" | "person";
+  source: "repairs" | "bench" | "goals" | "commands" | "model" | "lab" | "person";
   model: string | null;
   evidence: number;
   state: BacklogState;
@@ -2641,6 +2676,8 @@ export interface RatchetDigest {
   stuck: string[];
   merged: string[];
   line: string;
+  /** Your own project: each command's latest reading ("Unit tests 44"). */
+  numbers?: string[];
 }
 
 /** When a project's nights run (`ratchet::NightPlan`). */
@@ -4016,6 +4053,8 @@ export const api = {
   /** Runs the charter's commands on main in a separate copy; resolves when they finish. */
   ratchetMeasure: (project: string) => invoke<Measurement>("ratchet_measure", { project }),
   ratchetMeasurement: (project: string) => invoke<Measurement | null>("ratchet_measurement", { project }),
+  /** Suggest Ideas: the worker model proposes tests and perf items. */
+  ratchetIdeas: (project: string) => invoke<Backlog>("ratchet_ideas", { project }),
   ratchetBacklog: (project: string) => invoke<Backlog>("ratchet_backlog", { project }),
   /** Gathers ideas from repairs, bench misses and stuck goals, checked against the charter. */
   ratchetBacklogCollect: (project: string) => invoke<Backlog>("ratchet_backlog_collect", { project }),
@@ -4097,7 +4136,7 @@ export const api = {
       approved,
     }),
   /** What the menu bar's menu shows: the model new chats use, the models to pick from, unseen releases. */
-  setMenuContext: (context: { model: string; models: { key: string; name: string }[]; newModels: number }) =>
+  setMenuContext: (context: { model: string; models: { key: string; name: string }[]; newModels: number; auto: boolean; noTools: boolean }) =>
     invoke<void>("set_menu_context", { context }),
   listMarketplaces: () => invoke<Marketplace[]>("list_marketplaces"),
   addMarketplace: (source: string) => invoke<Marketplace>("add_marketplace", { source }),
@@ -4214,6 +4253,10 @@ export const api = {
   writeChatTitle: (id: string) => invoke<string | null>("write_chat_title", { id }),
   getAutoTitles: () => invoke<boolean>("get_auto_titles"),
   setAutoTitles: (on: boolean) => invoke<void>("set_auto_titles", { on }),
+  getUsageSharing: () => invoke<UsageSharingView>("get_usage_sharing"),
+  setUsageSharing: (on: boolean) => invoke<UsageSharingView>("set_usage_sharing", { on }),
+  /** Turns sharing off and deletes every report this Mac sent. */
+  forgetUsage: () => invoke<UsageSharingView>("forget_usage"),
   getUpdateSettings: () => invoke<{ checkAutomatically: boolean; downloadAutomatically: boolean }>("get_update_settings"),
   setUpdateSettings: (checkAutomatically: boolean, downloadAutomatically: boolean) =>
     invoke<{ checkAutomatically: boolean; downloadAutomatically: boolean }>("set_update_settings", {
@@ -4354,6 +4397,16 @@ export const api = {
   sessionGuesses: (sessionId: string) => invoke<GradedGuess[]>("session_guesses", { sessionId }),
   writeExport: (path: string, data: number[]) => invoke<void>("write_export", { path, data }),
   gitInfo: (workspace: string) => invoke<GitInfo>("git_info", { workspace }),
+  phoneStatus: () => invoke<PhoneStatus>("phone_status"),
+  phoneTurn: (on: boolean) => invoke<PhoneStatus>("phone_turn", { on }),
+  phoneInvite: () => invoke<PhoneStatus>("phone_invite"),
+  phoneUninvite: () => invoke<PhoneStatus>("phone_uninvite"),
+  phoneConfirm: (yes: boolean) => invoke<PhoneStatus>("phone_confirm", { yes }),
+  phoneAway: (on: boolean, relay: string) => invoke<PhoneStatus>("phone_away", { on, relay }),
+  phoneTailscale: () => invoke<Tailscale>("phone_tailscale"),
+  /** Brings Tailscale's window to the front. False when it has none. */
+  phoneTailscaleShow: () => invoke<boolean>("phone_tailscale_show"),
+  phoneRemove: (id: string) => invoke<PhoneStatus>("phone_remove", { id }),
   getGitPractices: () => invoke<GitPractices>("get_git_practices"),
   saveGitPractices: (settings: GitSettings) => invoke<GitSettings>("save_git_practices", { settings }),
   getConnectedApps: () => invoke<ConnectedApps>("get_connected_apps"),
