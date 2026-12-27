@@ -16,6 +16,14 @@ Outrein is local first. Your chats, memories, wikis and runs live in one folder 
 - **Check for updates automatically** and **Download updates automatically**: both on. Outrein looks at the published GitHub release, downloads in the background, and never restarts until you choose **Restart to Update**. The sheet shows the release notes as formatted text. **Check for Updates…** is in the Outrein menu.
 - **Quick Ask** and **Show in the menu bar**: see [The menu bar and Pip](/docs/menu-bar).
 
+#### Your data
+
+Under **Settings**, then **General**, then **Your data**, save or restore a `.outreinbackup` file. It is a ZIP archive with a manifest and SHA-256 checksums.
+
+A backup holds chats, projects, memory, assistants, settings, wikis, skills, plugins and files created in chats. Saved API keys are excluded or blanked; on the original Mac they can be filled in again from the Keychain. The archive is not encrypted, so keep it private and only restore a backup you made.
+
+Use the [command line](/docs/cli) with `backup save`, `backup check` and `backup restore`. Restoration takes effect the next time Outrein or an `outrein` command starts.
+
 ### Memory
 
 Memory is personal context that follows you from chat to chat.
