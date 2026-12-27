@@ -1,7 +1,7 @@
 import { lazy as lazyPreview, Suspense as PreviewBoundary } from "react";
 import { Panorama } from "./art/Panorama";
 import { LANDMARKS, type Landmark, type Season, type Weather } from "./art/land";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { HomeView } from "./components/HomeView";
 import { useFeatures } from "./features";
 import { AssistantSheet } from "./components/AssistantSheet";
@@ -3549,7 +3549,20 @@ function HomeScreen() {
 const PreviewAbout = lazyPreview(() => import("./components/AboutOutrein"));
 const PreviewPipRig = lazyPreview(() => import("./art/pip/PipRigPreview").then((m) => ({ default: m.PipRigPreview })));
 
+/** The app shell clips html/body/#root. The browser preview is a gallery, so this root scrolls. */
+export function PreviewRoot({ children }: { children: ReactNode }) {
+  return (
+    <div className="preview-root" data-preview-root="">
+      {children}
+    </div>
+  );
+}
+
 export function PreviewApp() {
+  return <PreviewRoot>{previewBody()}</PreviewRoot>;
+}
+
+function previewBody() {
   if (window.location.hash === "#about") return <PreviewBoundary fallback={null}><PreviewAbout close={() => window.location.replace("?preview=1")} /></PreviewBoundary>;
   if (window.location.hash === "#pip-rig") return <PreviewBoundary fallback={null}><PreviewPipRig /></PreviewBoundary>;
   primePreviewReleases();
