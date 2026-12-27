@@ -8110,6 +8110,7 @@ pub fn run() {
             phone::commands::phone_uninvite,
             phone::commands::phone_confirm,
             phone::commands::phone_remove,
+            phone::commands::phone_away,
             activity_now,
             activity_stop,
             activity_feed,

@@ -11,6 +11,9 @@ pub struct Mac {
     pub id: String,
     pub name: String,
     pub at: Vec<String>,
+    /// Relays that reach it from another network, when its owner allows that.
+    #[serde(default)]
+    pub relays: Vec<String>,
 }
 
 fn file(dir: &Path) -> PathBuf {

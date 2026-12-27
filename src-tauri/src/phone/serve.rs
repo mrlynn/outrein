@@ -10,7 +10,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use outrein_phone_link::{
     BUSY, ChatUpdate, Connection, Endpoint, Home, Invite, Receiver, Refusal, Request, SecretKey,
-    Sender, ToMac, ToPhone, VERSION, accept, endpoint, lost, words,
+    Sender, ToMac, ToPhone, VERSION, accept, endpoint, lost, relay, relayed, usual_relays,
+    watch_relays, words,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -62,6 +63,21 @@ struct Config {
     on: bool,
     port: u16,
     phones: Vec<Known>,
+    /// Phones may come from other networks too.
+    away: bool,
+    /// The person's own relay, or empty for the usual ones.
+    relay: String,
+}
+
+impl Config {
+    /// Who helps phones find this Mac. Nobody, unless the person wants that.
+    fn relays(&self) -> Vec<String> {
+        match (self.away, self.relay.is_empty()) {
+            (false, _) => Vec::new(),
+            (true, true) => usual_relays(),
+            (true, false) => vec![self.relay.clone()],
+        }
+    }
 }
 
 fn config(state: &AppState) -> Config {
@@ -103,6 +119,7 @@ struct Open {
     name: String,
     /// Names and addresses with the port, best first.
     host: String,
+    relays: Vec<String>,
 }
 
 static OPEN: LazyLock<tokio::sync::Mutex<Option<Open>>> = LazyLock::new(Default::default);
@@ -169,13 +186,15 @@ async fn open_door(host: &AnyHost) -> AppResult<()> {
     })
     .await
     .map_err(|e| AppError::Other(e.to_string()))?;
-    let kept = match config(host.state()).port {
+    let c = config(host.state());
+    let relays = c.relays();
+    let kept = match c.port {
         0 => PORT,
         port => port,
     };
-    let endpoint = match endpoint(key.clone(), kept).await {
+    let endpoint = match endpoint(key.clone(), kept, &relays).await {
         Ok(e) => e,
-        Err(_) => endpoint(key, 0)
+        Err(_) => endpoint(key, 0, &relays)
             .await
             .map_err(|e| AppError::Other(e.to_string()))?,
     };
@@ -189,7 +208,14 @@ async fn open_door(host: &AnyHost) -> AppResult<()> {
         endpoint.clone(),
         name.clone(),
     ));
+    if !relays.is_empty() {
+        let host = host.clone();
+        tokio::spawn(watch_relays(endpoint.clone(), move || {
+            host.emit("phones-changed", Value::Null);
+        }));
+    }
     *door = Some(Open {
+        relays,
         endpoint,
         name,
         host: local.map_or_else(String::new, |l| format!("{l}.local:{port}")),
@@ -204,6 +230,35 @@ pub async fn close(host: &AnyHost) -> AppResult<()> {
         open.endpoint.close().await;
     }
     *TROUBLE.lock().unwrap() = None;
+    host.emit("phones-changed", Value::Null);
+    Ok(())
+}
+
+/// Lets phones come from other networks, or only from this one. `with` is the
+/// person's own relay, or empty for the usual ones. Phones that are here come
+/// back by themselves and learn the new way in.
+pub async fn away(host: &AnyHost, on: bool, with: &str) -> AppResult<()> {
+    let with = match with.trim() {
+        "" => String::new(),
+        text => relay(text).ok_or_else(|| {
+            AppError::Other(
+                "That isn’t a relay’s address. It looks like https://relay.example.com.".into(),
+            )
+        })?,
+    };
+    let old = config(host.state()).relays();
+    change(host.state(), |c| {
+        c.away = on;
+        c.relay = with;
+    })?;
+    if config(host.state()).relays() != old {
+        // On its own, so the door is free again when it opens.
+        let door = OPEN.lock().await.take();
+        if let Some(door) = door {
+            door.endpoint.close().await;
+            open(host).await?;
+        }
+    }
     host.emit("phones-changed", Value::Null);
     Ok(())
 }
@@ -307,11 +362,17 @@ pub struct Status {
     phones: Vec<Phone>,
     invitation: Option<Invitation>,
     trouble: Option<String>,
+    away: bool,
+    /// The person's own relay, or empty.
+    relay: String,
+    /// A phone on another network could come in right now.
+    reachable: bool,
 }
 
 pub async fn status(host: &AnyHost) -> AppResult<Status> {
     let open = OPEN.lock().await;
     let c = config(host.state());
+    let (away, relay) = (c.away, c.relay);
     let here = HERE.lock().unwrap();
     let phones = c
         .phones
@@ -352,6 +413,9 @@ pub async fn status(host: &AnyHost) -> AppResult<Status> {
         phones,
         invitation,
         trouble: TROUBLE.lock().unwrap().clone(),
+        away,
+        relay,
+        reachable: open.as_ref().is_some_and(|o| relayed(&o.endpoint)),
     })
 }
 
@@ -489,10 +553,17 @@ async fn visit(host: &AnyHost, door: &Endpoint, mac: &str, conn: &Connection) {
         return tx.finish().await;
     }
     let id = conn.remote_id().to_string();
-    let local = OPEN.lock().await.as_ref().map(|o| o.host.clone());
-    let at = places_of(door, &local.unwrap_or_default());
-    let mac = mac.to_string();
-    if tx.send(&ToPhone::Welcome { mac, at }).await.is_err() {
+    let (local, relays) = {
+        let open = OPEN.lock().await;
+        let open = open.as_ref().map(|o| (o.host.clone(), o.relays.clone()));
+        open.unwrap_or_default()
+    };
+    let welcome = ToPhone::Welcome {
+        mac: mac.to_string(),
+        at: places_of(door, &local),
+        relays,
+    };
+    if tx.send(&welcome).await.is_err() {
         return;
     }
     let me = conn.stable_id();
@@ -854,6 +925,7 @@ mod tests {
         done: HashMap<u32, Option<String>>,
         words: Option<String>,
         welcome: bool,
+        relays: Vec<String>,
         refused: Option<Refusal>,
         re: u32,
         /// The key's own end, which must live as long as the link.
@@ -862,10 +934,10 @@ mod tests {
 
     impl Pocket {
         async fn call(key: &SecretKey, to: &Invite, first: ToMac) -> Self {
-            let own = endpoint(key.clone(), 0).await.unwrap();
+            let own = endpoint(key.clone(), 0, &[]).await.unwrap();
             let port = to.at[0].rsplit(':').next().unwrap();
             let at = [format!("127.0.0.1:{port}")];
-            let (conn, mut tx, rx) = connect(&own, to.mac, &at).await.unwrap();
+            let (conn, mut tx, rx) = connect(&own, to.mac, &at, &[]).await.unwrap();
             tx.send(&first).await.unwrap();
             Self {
                 conn,
@@ -876,6 +948,7 @@ mod tests {
                 done: HashMap::new(),
                 words: None,
                 welcome: false,
+                relays: Vec::new(),
                 refused: None,
                 re: 0,
                 _own: own,
@@ -888,7 +961,10 @@ mod tests {
                 while !enough(self) {
                     match self.rx.next::<ToPhone>().await.expect(what) {
                         ToPhone::Words { words } => self.words = Some(words),
-                        ToPhone::Welcome { .. } => self.welcome = true,
+                        ToPhone::Welcome { relays, .. } => {
+                            self.welcome = true;
+                            self.relays = relays;
+                        }
                         ToPhone::Refused { why } => self.refused = Some(why),
                         ToPhone::Home(home) => self.home = home,
                         ToPhone::Done { re, error } => {
@@ -985,7 +1061,7 @@ mod tests {
         let shown = status(&host).await.unwrap().invitation.unwrap();
         assert!(shown.code.iter().all(|r| r.len() == shown.code.len()));
         // A machine in a cloud may have no address at home.
-        let to = {
+        let mut to = {
             let open = OPEN.lock().await;
             let open = open.as_ref().unwrap();
             let port = open.endpoint.bound_sockets()[0].port();
@@ -1145,6 +1221,26 @@ mod tests {
         assert_eq!(std::fs::read_to_string(at("a.txt")).unwrap(), "b");
         assert!(!at("new.txt").exists());
 
+        // Letting it in from elsewhere starts the door again, and the phone
+        // comes back and learns the way. No relay is really there.
+        assert!(p.relays.is_empty());
+        assert!(away(&host, true, "http://relay.example.com").await.is_err());
+        assert!(!status(&host).await.unwrap().away);
+        for (on, relays) in [(true, vec!["http://127.0.0.1:9/"]), (false, vec![])] {
+            away(&host, on, "http://127.0.0.1:9").await.unwrap();
+            tokio::time::timeout(Duration::from_secs(5), lost(&p.conn))
+                .await
+                .unwrap();
+            let open = OPEN.lock().await;
+            let port = open.as_ref().unwrap().endpoint.bound_sockets()[0].port();
+            drop(open);
+            to.at = vec![format!("mac:{port}")];
+            p = Pocket::call(&key, &to, hello()).await;
+            p.until("in again", |p| p.welcome).await;
+            assert_eq!(p.relays, relays);
+            assert_eq!(status(&host).await.unwrap().away, on);
+        }
+
         // Removing it ends the link, and it is a stranger again.
         let id = key.public().to_string();
         remove(&host, &id).unwrap();
@@ -1197,6 +1293,9 @@ mod tests {
             state,
             events: Mutex::default(),
         });
+        if let Ok(relay) = std::env::var("OUTREIN_PHONE_RELAY") {
+            away(&host, true, &relay).await.unwrap();
+        }
         invite(&host).await.unwrap();
         let shown = status(&host).await.unwrap().invitation.unwrap();
         std::fs::write(&link, shown.link).unwrap();

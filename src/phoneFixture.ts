@@ -68,7 +68,7 @@ const code = [
 ];
 
 const mine = { id: "1", name: "Pocket phone", pairedAt: "2026-12-20T09:00:00Z", lastSeen: "2026-12-26T09:00:00Z", here: true };
-const none: PhoneStatus = { on: false, mac: "Studio", phones: [], invitation: null, trouble: null };
+const none: PhoneStatus = { on: false, mac: "Studio", phones: [], invitation: null, trouble: null, away: false, relay: "", reachable: false };
 const until = 4_102_444_800_000;
 
 /** What Settings → Phone looks like, for the preview and tests. */
@@ -76,5 +76,6 @@ export const PHONES: Record<string, PhoneStatus> = {
   none,
   code: { ...none, on: true, invitation: { link, code, until, asking: null } },
   words: { ...none, on: true, invitation: { link, code, until, asking: { name: "Pocket phone", words: "marsh, wren, copper" } } },
+  away: { ...none, on: true, phones: [mine], away: true, reachable: true },
   paired: { ...none, on: true, phones: [mine, { ...mine, id: "2", name: "Old phone", here: false }] },
 };

@@ -156,9 +156,9 @@ We should say openly what B reveals:
 - The relay can't read anything. It does see [which two devices talk, when, how much, and their internet addresses](https://docs.iroh.computer/concepts/security-privacy).
 - The alert says only "Pip needs you". The phone then fetches the details from your Mac.
 - Apple or Google learns that an alert was sent, and when.
-- It is off until you turn it on, and home use never touches it.
+- It is off until you turn it on. Turned off, nothing touches it.
 
-This doesn't have to be settled until phase 1 works.
+**Where this stands, 27 December 2026.** Michael asked for the phone to work away from home. The connection is built, with a switch on the Mac, iroh's free relays to try it with, and a field for another relay. Still to decide: which relay to rely on for good, since the free ones come with no promises. Notifications are a separate step.
 
 ## Risks
 

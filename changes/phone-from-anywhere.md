@@ -1,0 +1,1 @@
+- **Reach your Mac from anywhere.** Your phone can now find Outrein over mobile data or another Wi-Fi, not only at home. It's off until you turn on **Reach this Mac from anywhere** in Settings, under Phone. A relay helps the two meet and can't read what they say. You can name your own relay.

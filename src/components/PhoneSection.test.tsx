@@ -29,3 +29,21 @@ it("shows a code with room for Pip in the middle", () => {
   render(<PhoneSection fixture={PHONES.code} />);
   expect(screen.getByLabelText("Code to scan with your phone")).toBeTruthy();
 });
+
+it("reaches the Mac from anywhere only when asked to, through a relay of choice", async () => {
+  let now: PhoneStatus = PHONES.paired;
+  vi.spyOn(api, "phoneStatus").mockImplementation(async () => now);
+  vi.spyOn(api, "phoneUninvite").mockImplementation(async () => now);
+  const away = vi.spyOn(api, "phoneAway").mockImplementation(async (on, relay) => (now = { ...now, away: on, relay }));
+  render(<PhoneSection />);
+  expect(await screen.findByText(/only on the network they share/)).toBeTruthy();
+  fireEvent.click(screen.getByLabelText(/Reach this Mac from anywhere/));
+  expect(away).toHaveBeenLastCalledWith(true, "");
+  expect((await screen.findByRole("status")).textContent).toBe("Looking for the relay");
+  expect(screen.queryByText(/only on the network they share/)).toBeNull();
+  fireEvent.click(screen.getByText("Change relay"));
+  fireEvent.change(screen.getByLabelText("Your own relay"), { target: { value: "relay.example.com" } });
+  fireEvent.click(screen.getByText("Use this relay"));
+  expect(away).toHaveBeenLastCalledWith(true, "relay.example.com");
+  expect(await screen.findByText(/Relay: relay.example.com/)).toBeTruthy();
+});

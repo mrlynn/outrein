@@ -50,6 +50,15 @@ pub async fn phone_turn(app: AppHandle, on: bool) -> AppResult<Status> {
     serve::status(&host).await
 }
 
+/// Lets phones reach this Mac from other networks too, through `relay` or the
+/// usual ones when it is empty.
+#[tauri::command]
+pub async fn phone_away(app: AppHandle, on: bool, relay: String) -> AppResult<Status> {
+    let host = host(app);
+    serve::away(&host, on, &relay).await?;
+    serve::status(&host).await
+}
+
 /// Shows a code for one phone.
 #[tauri::command]
 pub async fn phone_invite(app: AppHandle) -> AppResult<Status> {

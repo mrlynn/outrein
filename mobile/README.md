@@ -45,9 +45,21 @@ If Tauri says a simulator SDK is not installed, your newest simulator is older t
 2. On the phone, choose **Scan the code**. A simulator has no camera, so it asks for the link: choose **Copy as a link** on the Mac and paste it.
 3. Compare the three words and choose **They match** on the Mac.
 
-The two find each other by their keys, on the same network only. The phone keeps its key in the Keychain and tries the addresses the Mac last had. macOS and iOS each ask once whether Outrein may use the local network.
+The two find each other by their keys, on the same network unless the Mac allows more (below). The phone keeps its key in the Keychain and tries the addresses the Mac last had. macOS and iOS each ask once whether Outrein may use the local network.
+
+## Away from home
+
+In Settings, then Phone, turn on **Reach this Mac from anywhere**. Open Outrein on the phone once while it shares a network with the Mac: that is when it learns which relays to use. After that it works over mobile data. Pairing still needs a shared network.
+
+The Mac stays in touch with a relay, and the two use it to find each other. When a direct connection can be made they switch to it. Otherwise the relay passes on what they say, encrypted. It can't read that, but it sees which two devices talk, when, how much, and their internet addresses. Turned off, neither side contacts a relay.
+
+The usual relays are [iroh's free ones](https://docs.iroh.computer/concepts/relays), meant for development and testing. **Change relay** names your own. `usual_relays` in `phone-link/src/relay.rs` is the one place that decides for everyone.
+
+## Try it without your own chats
 
 To try it without your own chats, run a Mac made for tests, with a scripted model behind it. It writes the link to a file, says yes by itself, and closes after five minutes:
+
+Set `OUTREIN_PHONE_RELAY` as well to have it use a relay, such as `http://127.0.0.1:3340` for `iroh-relay --dev`.
 
 ```sh
 OUTREIN_PHONE_LINK=/tmp/phone-link.txt cargo test --manifest-path src-tauri/Cargo.toml a_mac_for_a_real_phone -- --ignored --nocapture

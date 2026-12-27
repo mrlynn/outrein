@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Box, Button, Typography } from "@mui/material";
+import { Box, Button, TextField, Typography } from "@mui/material";
 import { api, type PhoneStatus } from "../api";
 import { Pip } from "../art/pip/Pip";
 import { Setting } from "./Setting";
@@ -80,11 +80,11 @@ export function PhoneSection({ fixture }: Props) {
             <Pip size={96} state={phones.some((p) => p.here) ? "done" : "idle"} id="phones" />
             <div>
               <Typography component="h2" className="oh-display" sx={{ fontSize: 28, lineHeight: 1.2 }}>
-                {phones.length ? "Pip visits your phone" : "Take Pip with you around the house"}
+                {phones.length ? "Pip visits your phone" : status.away ? "Take Pip with you" : "Take Pip with you around the house"}
               </Typography>
               <Typography sx={{ mt: 1, fontSize: 15, lineHeight: 1.5, color: "text.secondary" }}>
-                See what Pip is doing, write to a chat, and allow something once. Your chats stay on this Mac, and a phone
-                reaches it only on the network they share.
+                See what Pip is doing, write to a chat, and allow something once. Your chats stay on this Mac
+                {status.away ? "." : ", and a phone reaches it only on the network they share."}
               </Typography>
               <Button variant="contained" disabled={working} onClick={() => void act(api.phoneInvite)} sx={{ mt: 2 }}>
                 {phones.length ? "Add another phone" : "Add a phone"}
@@ -165,6 +165,7 @@ export function PhoneSection({ fixture }: Props) {
               Off keeps them out until you turn it on again. Outrein has to be open and the Mac awake.
             </Setting>
           </Box>
+          {status.on && <Away status={status} working={working} onChange={(on, relay) => void act(() => api.phoneAway(on, relay))} />}
         </section>
       )}
 
@@ -172,6 +173,67 @@ export function PhoneSection({ fixture }: Props) {
         A phone can say yes once or no. It can’t allow something for good, change a setting, or open a folder. The phone
         app isn’t in the App Store yet, so for now you build it yourself from the <code>mobile</code> folder.
       </Typography>
+    </Box>
+  );
+}
+
+/** Letting phones in from other networks, and who helps them find the way. */
+function Away({ status, working, onChange }: { status: PhoneStatus; working: boolean; onChange: (on: boolean, relay: string) => void }) {
+  const { away, relay, reachable } = status;
+  const [own, setOwn] = useState<string | null>(null);
+  return (
+    <Box sx={{ mt: 2 }}>
+      <Setting id="phones-away" checked={away} onChange={(on) => onChange(on, relay)} title="Reach this Mac from anywhere">
+        Works over mobile data and other Wi-Fi. A relay on the internet helps your phone and Mac find each other. It can’t
+        read what they say, but it sees which two devices talk, when, how much, and their internet addresses.
+      </Setting>
+      {away && (
+        <Box sx={{ ml: "50px", mt: 1.5, pl: 2, borderLeft: "2px solid var(--oh-separator)", maxWidth: 520 }}>
+          <Typography role="status" variant="body2" sx={{ fontWeight: 600, color: reachable ? "success.main" : "var(--oh-lamp)" }}>
+            {reachable ? "Ready" : "Looking for the relay"}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+            Open Outrein on your phone once while it’s on this network, so it learns the way.
+          </Typography>
+          {own === null ? (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+              {relay ? <>Relay: {relay}</> : "Uses iroh’s free relays, which are meant for trying things out and may be slow or away."}{" "}
+              <Button size="small" onClick={() => setOwn(relay)} sx={{ verticalAlign: "baseline", p: 0, minWidth: 0 }}>
+                Change relay
+              </Button>
+            </Typography>
+          ) : (
+            <Box
+              component="form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                onChange(true, own);
+                setOwn(null);
+              }}
+              sx={{ mt: 1.5 }}
+            >
+              <TextField
+                autoFocus
+                fullWidth
+                size="small"
+                label="Your own relay"
+                placeholder="https://relay.example.com"
+                helperText="Leave it empty for iroh’s free relays."
+                value={own}
+                onChange={(e) => setOwn(e.target.value)}
+              />
+              <Box sx={{ display: "flex", gap: 1, mt: 1 }}>
+                <Button type="submit" variant="contained" size="small" disabled={working}>
+                  Use this relay
+                </Button>
+                <Button size="small" onClick={() => setOwn(null)}>
+                  Cancel
+                </Button>
+              </Box>
+            </Box>
+          )}
+        </Box>
+      )}
     </Box>
   );
 }
