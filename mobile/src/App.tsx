@@ -11,7 +11,7 @@ import { useKeyboard } from "./useKeyboard";
 export function App() {
   useKeyboard();
   const link = useLink();
-  const { paired, asks, trouble } = useMac();
+  const { paired, asks, trouble, arrived } = useMac();
   const params = new URLSearchParams(location.search);
   const [chat, setChat] = useState<string | null>(params.get("chat"));
   const [asked, setAsk] = useState<Ask | null>(params.get("ask") ? (asks[0] ?? null) : null);
@@ -19,6 +19,12 @@ export function App() {
   const [landed, setLanded] = useState(paired);
   if (!paired && landed) setLanded(false);
   if (!paired && chat) setChat(null);
+  // Shared from another app: go to it, once.
+  const [met, setMet] = useState<string | null>(null);
+  if (paired && landed && arrived && arrived !== met) {
+    setMet(arrived);
+    setChat(arrived);
+  }
   // Answered on the Mac meanwhile, or the Mac went away.
   const ask = asks.find((a) => a.id === asked?.id) ?? null;
 

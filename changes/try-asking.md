@@ -1,1 +1,0 @@
-- **Suggested questions on Connect apps are asked right away.** Pressing one only put the text in the box of a new chat, so it looked like nothing had happened. It now starts the chat and asks.

@@ -128,7 +128,7 @@ export function Pair({ onLanded }: { onLanded: () => void }) {
         {step === "landed" && (
           <>
             <h1 className="oh-display">There you are</h1>
-            <p>{mac.name} knows this phone now. Your chats stay there, and this just opens the window.</p>
+            <p>{mac.name} knows this phone now. Your chats live there, and this phone keeps a copy of the latest ones.</p>
           </>
         )}
       </div>

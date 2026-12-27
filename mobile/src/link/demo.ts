@@ -1,11 +1,27 @@
-import type { Chat, Entry, Link, Snapshot } from "./link";
+import type { Chat, Choices, Entry, Link, Snapshot } from "./link";
+import { PIP } from "./who";
 
 const LOCAL = "Qwen3.5 9B on Mac mini";
+
+const CHOICES: Choices = {
+  assistants: [
+    { id: "wren", name: "Wren", about: "Writes and rewrites", look: "reader" },
+    { id: "rook", name: "Rook", about: "Reads and fixes code", look: "lens", model: "Qwen3.6 Coder 30B" },
+    { id: "scout", name: "Scout", about: "Looks things up", look: "glasses" },
+  ],
+  models: [
+    { key: "engine::qwen3.5-9b", name: "Qwen3.5 9B", on: "Built-in" },
+    { key: "ollama::gemma4:12b", name: "Gemma 4 12B", on: "Ollama" },
+  ],
+  usual: "Qwen3.5 9B",
+};
 
 const start = (paired: boolean, awake: boolean, quiet: boolean): Snapshot => ({
   paired,
   meeting: null,
   trouble: null,
+  choices: CHOICES,
+  who: PIP,
   mac: { name: "Mac mini", awake },
   asks: quiet || !awake
     ? []
@@ -161,11 +177,13 @@ export function demoLink({ params = new URLSearchParams(location.search), paired
       const id = chatId ?? `new-${++n}`;
       const said: Entry = { id: `said-${++n}`, from: "person", text, waiting: now.mac.awake ? undefined : "mac" };
       if (chatId) edit(id, (c) => ({ when: "Now", busy: now.mac.awake, entries: [...c.entries, said] }));
-      else set({ chats: [{ id, title: text.length > 38 ? `${text.slice(0, 36).trimEnd()}…` : text, when: "Now", madeBy: LOCAL, status: "", busy: now.mac.awake, entries: [said] }, ...now.chats] });
+      else set({ chats: [{ id, title: text.length > 38 ? `${text.slice(0, 36).trimEnd()}…` : text, when: "Now", madeBy: LOCAL, who: now.who, status: "", busy: now.mac.awake, entries: [said] }, ...now.chats] });
       if (now.mac.awake)
         later(1500, () => write(id, { id: `pip-${++n}`, from: "pip", text: "You are only looking around, so there is no Mac behind this. Once you connect yours, my answers are written there and appear here as they come." }));
       return id;
     },
+    look: () => {},
+    pick: (chatId, who) => (chatId ? edit(chatId, () => ({ who, fresh: true })) : set({ who })),
     confirm: async () => true,
     answer(askId, answer, files) {
       const ask = now.asks.find((a) => a.id === askId);

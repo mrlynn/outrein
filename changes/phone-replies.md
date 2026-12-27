@@ -1,2 +1,0 @@
-- **Pip's replies read well on the phone.** Bold, lists, code, tables and links are drawn properly, and a link opens in the browser.
-- **Commands from the phone always ask.** Even when the Mac always allows terminal commands, one sent from the phone waits for the feather and Face ID.

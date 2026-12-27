@@ -1,1 +1,0 @@
-- **Dreams on Memory.** The Dream Journal is the **Dreams** tab on Memory under Library, not its own sidebar row. ⌘K, Home, the menu bar and the old journal route still open it. Unread nights mark Dreams, Memory and Library.

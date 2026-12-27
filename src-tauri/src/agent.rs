@@ -6301,7 +6301,7 @@ pub(crate) mod tests {
 
     /// `installed` answers the model list, whenever it is asked for. Without
     /// it, every request takes the next body.
-    async fn fake_ollama_with(
+    pub(crate) async fn fake_ollama_with(
         bodies: Vec<String>,
         installed: Option<Value>,
     ) -> (String, Arc<Mutex<Vec<String>>>) {

@@ -2,7 +2,9 @@
 
 Status, 26 December 2026: phase 0 is done, and phase 1 works at home: pairing, Perch, chats, yes and no, plans, Face ID or the passcode before a yes, stopping, and notes that wait for the Mac. The phone app is in [`mobile/`](../mobile/README.md), the Mac's side in `src-tauri/src/phone/`, and what they share in `phone-link/`.
 
-Still to come in phase 1: reading and applying file changes on the phone, sharing to Pip from other apps, recent chats that open without the Mac, picking an assistant or model, and keeping the Mac awake. Until then file changes wait on the Mac, and a chat started on the phone uses the model picked there. If that is a cloud model, it uses the last local one, so a phone never spends money.
+Since then: file changes on the phone, reaching the Mac over Tailscale, a Mac that stays awake while the phone needs it, and recent chats that open without the Mac. The phone picks who answers, Pip or an assistant, and the model behind it. It is never offered a cloud model, nor an assistant that brings one, and the Mac turns them down if asked. A new chat for which nobody picked uses the model picked on the Mac, or the last local one if that is in the cloud.
+
+Decided by Michael on 27 December 2026: the iPhone app is finished and made ready for release before the private relay (step 2 below). It goes to TestFlight first, then the App Store. The icon, the privacy page and Apple's privacy manifest are in, and so is sharing links and text to Pip. Still to come: sharing photos and files, store pictures and texts, and the steps in Michael's Apple account. Outside testers also need a published Mac release that has the phone connection in it.
 
 Decided by Michael: companion first, and it must be beautiful, with Pip, etched art and feathers. He tests on an iPhone; Android is tested in an emulator.
 
@@ -96,7 +98,8 @@ A phone gets lost more easily than a Mac, and approving on a small screen invite
 - **Sharing a run between screens.** Today a run reports only to the window that started it. Its events need to go to everyone watching, with numbers so that a phone that drops off can catch up.
 - **A short list of requests** for the phone, about 15. The Mac app has 488 commands, and none of them is reachable unless we put it on the list.
 - **Paired phones,** with their keys and a log of what each one approved.
-- **Staying awake.** A sleeping Mac can't answer. The phone says so plainly, and the Mac gets a "stay awake while plugged in" choice.
+- **Staying awake.** A sleeping Mac can't answer. The phone says so plainly. The Mac stays awake while a phone is connected, for ten minutes after, and until a reply the phone asked for is done. A switch keeps it awake whenever it is plugged in. A closed laptop still sleeps (`src-tauri/src/awake.rs`).
+- **Chats to read without the Mac.** The phone keeps the latest twelve in its cache folder, which isn't backed up, and deletes them when the Mac is forgotten or removes the phone (`mobile/src/link/shelf.ts`).
 
 **Shared code.** Message types and the connection go into a small Rust crate that both apps use. The Mac app's own crate can't move to a phone: 33 of its files start other programs, which iPhones don't allow.
 

@@ -51,6 +51,9 @@ export function Footer({ weatherCredit = true }: { weatherCredit?: boolean } = {
         <Link href="/docs/glossary" underline="hover" sx={{ color: "inherit" }}>
           Glossary
         </Link>
+        <Link href="/privacy" underline="hover" sx={{ color: "inherit" }}>
+          Privacy
+        </Link>
         <Link href={SOURCE_URL} underline="hover" sx={{ color: "inherit" }}>
           Source on GitHub
         </Link>

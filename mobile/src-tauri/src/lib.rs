@@ -3,6 +3,7 @@
 
 mod keep;
 mod keeper;
+mod shared;
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -60,6 +61,52 @@ fn link_forget(link: Link) -> Result<(), String> {
 #[tauri::command]
 fn link_wake(link: Link) {
     link.wake();
+}
+
+/// Recent chats, as the screens last wrote them. They are in the cache folder,
+/// so they aren't in a backup, and the phone may clear them to make room.
+fn shelf(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+    Ok(dir.join("chats.json"))
+}
+
+#[tauri::command]
+async fn shelf_read(app: tauri::AppHandle) -> Option<String> {
+    std::fs::read_to_string(shelf(&app).ok()?).ok()
+}
+
+/// Replaces them, or with nothing, forgets them.
+#[tauri::command]
+async fn shelf_write(app: tauri::AppHandle, text: Option<String>) -> Result<(), String> {
+    let file = shelf(&app)?;
+    let write = || match &text {
+        Some(text) => {
+            std::fs::create_dir_all(file.parent().unwrap_or(&file))?;
+            let new = file.with_extension("new");
+            std::fs::write(&new, text)?;
+            std::fs::rename(new, &file)
+        }
+        None if file.exists() => std::fs::remove_file(&file),
+        None => Ok(()),
+    };
+    write().map_err(|e: std::io::Error| e.to_string())
+}
+
+/// What other apps shared to Pip, oldest first.
+#[tauri::command]
+async fn shared_read() -> Vec<shared::Shared> {
+    shared::folder()
+        .map(|f| shared::read(&f))
+        .unwrap_or_default()
+}
+
+/// The screens have it now.
+#[tauri::command]
+async fn shared_drop(id: String) -> Result<(), String> {
+    match shared::folder() {
+        Some(folder) => shared::drop(&folder, &id).map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
 }
 
 /// Face ID, a fingerprint or the phone's passcode. False when it wasn't them,
@@ -138,6 +185,10 @@ pub fn run() {
         link_cancel,
         link_forget,
         link_wake,
+        shelf_read,
+        shelf_write,
+        shared_read,
+        shared_drop,
         link_person,
         link_please
     ])

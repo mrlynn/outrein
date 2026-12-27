@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use outrein_phone_link::{
     Connection, Invite, Receiver, Refusal, Request, Sender, ToMac, ToPhone, VERSION, connect,
@@ -18,6 +18,9 @@ use crate::keep::{self, Mac};
 /// The person may first have to let the phone use the network.
 const PAIRING_FOR: Duration = Duration::from_secs(45);
 const LONGEST_WAIT: Duration = Duration::from_secs(12);
+/// How often it checks that the app wasn't asleep, and how long counts as that.
+const LOOK: Duration = Duration::from_secs(1);
+const SLEPT: Duration = Duration::from_secs(4);
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "is", rename_all = "camelCase")]
@@ -30,6 +33,8 @@ pub enum News {
     },
     Here {
         here: bool,
+        /// What the Mac can do. `LEVEL` in phone-link.
+        level: u32,
     },
     /// How pairing goes: the words to compare, or why it ended.
     Words {
@@ -178,7 +183,10 @@ impl Keeper {
                 _ = turn.changed() => wait = Duration::ZERO,
             }
             if self.out.lock().unwrap().take().is_some() {
-                self.say(News::Here { here: false });
+                self.say(News::Here {
+                    here: false,
+                    level: 0,
+                });
             }
         }
     }
@@ -215,7 +223,10 @@ impl Keeper {
             // It was there just now, so try again at once.
             Ok(End::Lost) if met => Duration::ZERO,
             _ => {
-                self.say(News::Here { here: false });
+                self.say(News::Here {
+                    here: false,
+                    level: 0,
+                });
                 next
             }
         }
@@ -270,7 +281,8 @@ impl Keeper {
             Ok(self.talk(to, &conn, tx, rx, pairing, met).await)
         };
         let end = end.await;
-        own.close().await;
+        // A link that slept can't say goodbye, and the next call shouldn't wait.
+        let _ = tokio::time::timeout(Duration::from_millis(500), own.close()).await;
         end
     }
 
@@ -295,6 +307,7 @@ impl Keeper {
             std::future::pending::<()>().await;
         };
         let mut reads = std::pin::pin!(reads);
+        let mut slept = std::pin::pin!(asleep(LOOK, SLEPT));
         let (out, mut asked) = mpsc::channel::<Asked>(16);
         let mut open: HashMap<u32, oneshot::Sender<Result<(), String>>> = HashMap::new();
         let mut re = 0u32;
@@ -315,7 +328,7 @@ impl Keeper {
                         Refusal::Declined => Why::Declined,
                         Refusal::Version => Why::Version,
                     }),
-                    Some(ToPhone::Welcome { mac, at, relays }) => {
+                    Some(ToPhone::Welcome { mac, at, relays, level }) => {
                         *met = true;
                         let mut at = at;
                         for old in &to.at {
@@ -327,7 +340,7 @@ impl Keeper {
                         let _ = keep::set_mac(&self.dir, Some(&kept));
                         *self.out.lock().unwrap() = Some(out.clone());
                         self.say(News::Mac { name: Some(mac), tailscale: kept.on_tailscale() });
-                        self.say(News::Here { here: true });
+                        self.say(News::Here { here: true, level });
                     }
                     Some(what) if *met => self.say(News::Said { what }),
                     Some(_) => {}
@@ -340,8 +353,25 @@ impl Keeper {
                     }
                 }
                 () = lost(conn) => return End::Lost,
+                // Its sockets are likely gone, which takes the link many seconds
+                // to notice. Someone is looking at the screen, so call again now.
+                () = &mut slept, if *met => return End::Lost,
             }
         }
+    }
+}
+
+/// Comes back once the app was put to sleep for longer than `gap` and woke up.
+/// By the clock on the wall, as the other one stops while the phone sleeps.
+async fn asleep(look: Duration, gap: Duration) {
+    let mut last = SystemTime::now();
+    loop {
+        tokio::time::sleep(look).await;
+        let now = SystemTime::now();
+        if now.duration_since(last).is_ok_and(|d| d > gap) {
+            return;
+        }
+        last = now;
     }
 }
 
@@ -381,6 +411,17 @@ mod tests {
         assert!(look.is_ok(), "{:?}", heard.lock().unwrap());
     }
 
+    #[tokio::test]
+    async fn it_notices_that_it_was_asleep() {
+        let ms = Duration::from_millis;
+        let slept = asleep(ms(10), ms(300));
+        let mut slept = std::pin::pin!(slept);
+        assert!(tokio::time::timeout(ms(100), &mut slept).await.is_err());
+        // Nothing runs meanwhile, as when the phone puts the app to sleep.
+        std::thread::sleep(ms(500));
+        assert!(tokio::time::timeout(ms(100), slept).await.is_ok());
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn it_pairs_comes_back_and_leaves_when_it_is_told_to() {
         let mac = endpoint(SecretKey::generate(), 0, &[]).await.unwrap();
@@ -411,9 +452,16 @@ mod tests {
             mac: "Studio".into(),
             at: vec![format!("127.0.0.1:{port}")],
             relays: Vec::new(),
+            level: 1,
         };
         tx.send(&welcome).await.unwrap();
-        until(&heard, |n| *n == News::Here { here: true }).await;
+        until(&heard, |n| {
+            *n == News::Here {
+                here: true,
+                level: 1,
+            }
+        })
+        .await;
         assert_eq!(keeper.mac().unwrap().name, "Studio");
         assert!(
             !heard
@@ -438,7 +486,13 @@ mod tests {
         // It calls again by itself when the link goes, as the phone it was.
         let id = conn.remote_id();
         conn.close(0u32.into(), b"");
-        until(&heard, |n| *n == News::Here { here: false }).await;
+        until(&heard, |n| {
+            *n == News::Here {
+                here: false,
+                level: 0,
+            }
+        })
+        .await;
         let conn = mac.accept().await.unwrap().await.unwrap();
         assert_eq!(conn.remote_id(), id);
         let (mut tx, mut rx) = accept(&conn).await.unwrap();

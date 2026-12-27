@@ -265,11 +265,15 @@ mod tests {
         assert!(relayed(&mac));
         let id = mac.id();
         tokio::spawn(async move {
-            let conn = mac.accept().await.unwrap().await.unwrap();
-            let (mut tx, mut rx) = accept(&conn).await.unwrap();
-            let _: ToMac = rx.next().await.unwrap();
-            tx.send(&"hello").await.unwrap();
-            lost(&conn).await;
+            // As the Mac does, it goes on after a call that was given up. The
+            // first one below can still get here, once there is a relay.
+            while let Some(call) = mac.accept().await {
+                let Ok(conn) = call.await else { continue };
+                let (mut tx, mut rx) = accept(&conn).await.unwrap();
+                let _: ToMac = rx.next().await.unwrap();
+                tx.send(&"hello").await.unwrap();
+                lost(&conn).await;
+            }
         });
         let phone = endpoint(SecretKey::generate(), 0, relays).await.unwrap();
         // An address from another network leads nowhere.

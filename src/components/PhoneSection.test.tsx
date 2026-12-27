@@ -50,6 +50,20 @@ it("reaches the Mac from anywhere only when asked to, through a relay of choice"
   expect(await screen.findByText(/Relay: relay.example.com/)).toBeTruthy();
 });
 
+it("keeps the Mac awake for phones only when asked to", async () => {
+  let now: PhoneStatus = PHONES.paired;
+  vi.spyOn(api, "phoneStatus").mockImplementation(async () => now);
+  vi.spyOn(api, "phoneUninvite").mockImplementation(async () => now);
+  vi.spyOn(api, "phoneTailscale").mockResolvedValue(TAILSCALE.on);
+  const awake = vi.spyOn(api, "phoneAwake").mockImplementation(async (on) => (now = { ...now, awake: on }));
+  render(<PhoneSection />);
+  const box = (await screen.findByLabelText(/Keep this Mac awake/)) as HTMLInputElement;
+  expect(box.checked).toBe(false);
+  await act(async () => void fireEvent.click(box));
+  expect(awake).toHaveBeenCalledWith(true);
+  expect(box.checked).toBe(true);
+});
+
 it("says what is left to do for Tailscale, and looks again when the person comes back", async () => {
   vi.spyOn(api, "phoneStatus").mockResolvedValue(PHONES.paired);
   vi.spyOn(api, "phoneUninvite").mockResolvedValue(PHONES.paired);

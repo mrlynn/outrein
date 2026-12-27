@@ -88,6 +88,24 @@ body { font-size: 17px; line-height: 1.45; -webkit-tap-highlight-color: transpar
 .ruffle { animation: ruffle 3.6s ease-in-out infinite; transform-origin: 6% 72%; }
 @keyframes ruffle { 0%, 100% { transform: rotate(2deg); } 50% { transform: rotate(-5deg); } }
 
+/* Who answers */
+.who { flex: none; font: inherit; font-size: 15px; color: var(--oh-label-2); min-height: 44px; min-width: 0; }
+.who .MuiSvgIcon-root { font-size: 20px; flex: none; }
+.perch > .who { align-self: flex-start; margin: 0 12px; padding: 0 12px 0 18px; }
+.perch > .who b { font-weight: 600; color: var(--oh-label); margin-right: 0.3em; }
+.chat-bar .who { max-width: 100%; justify-content: flex-start; font-size: 14px; min-height: 0; }
+/* The line is thin, but a thumb finds it. */
+.chat-bar .who::before { content: ""; position: absolute; inset: -6px 0 -14px; }
+.chat-bar .who > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-typing] .perch > .who { display: none; }
+.ask-sheet.who-sheet.MuiDrawer-paper { overflow-y: auto; max-height: calc(100% - var(--top) - 24px); padding-top: 28px; }
+.who-sheet h3 { font-size: 14px; font-weight: 600; color: var(--oh-label-2); margin: 22px 0 0; }
+.who-sheet [role="radiogroup"]:first-of-type { margin-top: 10px; }
+.choice { min-height: 62px; padding: 8px 0; justify-content: flex-start; }
+.choice .row-words { flex: 1; }
+.choice .MuiSvgIcon-root { color: var(--oh-accent); flex: none; }
+.choice-bird { width: 48px; height: 48px; flex: none; }
+
 /* Writing to Pip */
 .composer {
   flex: none;
@@ -146,6 +164,7 @@ html[data-typing] .composer { margin-bottom: 10px; }
 .answer th, .answer td { padding: 7px 14px 7px 0; border-bottom: 1px solid var(--oh-separator); text-align: left; font-variant-numeric: tabular-nums; vertical-align: top; }
 .answer th { font-weight: 600; color: var(--oh-label-2); }
 .note { font-size: 15px; color: var(--oh-label-2); }
+.note.missing { margin: 18px var(--gutter) 0; }
 .said [role="alert"] { display: block; margin-top: 4px; color: var(--oh-label-2); }
 .work { display: grid; grid-template-columns: minmax(0, 1fr); }
 .work > button { justify-content: flex-start; gap: 10px; min-height: 44px; font: inherit; font-size: 15px; color: var(--oh-label-2); }
@@ -154,8 +173,8 @@ html[data-typing] .composer { margin-bottom: 10px; }
 .work li svg { color: var(--oh-engrave); flex: none; }
 .work li > span { flex: 1; min-width: 0; line-height: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .work li em { font-style: normal; font-size: 14px; line-height: 30px; color: var(--oh-lamp); }
-.work li:is([data-state="waiting"], [data-state="denied"], [data-state="failed"]) .barbs { opacity: 0.28; }
-.work li:is([data-state="denied"], [data-state="failed"]) em { color: var(--oh-label-2); }
+.work li:is([data-state="waiting"], [data-state="denied"], [data-state="failed"], [data-state="unfinished"]) .barbs { opacity: 0.28; }
+.work li:is([data-state="denied"], [data-state="failed"], [data-state="unfinished"]) em { color: var(--oh-label-2); }
 .work li[data-state="running"] .barbs { animation: inkin 1.4s ease-in-out infinite; }
 @keyframes inkin { 50% { opacity: 0.2; } }
 .ask-card.in-chat { width: calc(100% - 2 * var(--gutter)); margin: 18px var(--gutter) 0; }
@@ -192,6 +211,8 @@ html[data-typing] .composer { margin-bottom: 10px; }
 .ask-detail span, .ask-note { font-size: 14px; color: var(--oh-label-2); }
 .ask-note { text-align: center; }
 .ask-sheet .ask-note { overflow-wrap: anywhere; }
+
+.ask-sheet .quiet { justify-self: center; min-height: 44px; font-size: 15px; font-weight: 400; color: var(--oh-label-2); }
 
 /* Files Pip wants to write */
 .changes { position: relative; list-style: none; margin: 0; padding: 0; max-height: 46vh; overflow-y: auto; border-radius: 16px; background: var(--oh-code); }

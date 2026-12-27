@@ -1,20 +1,26 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Ask, Chat, Entry, Job, Link, Meeting, Snapshot } from "./link";
+import type { Ask, Chat, Choices, Entry, Job, Link, Meeting, Snapshot, Who } from "./link";
+import { inWords, type Shared } from "./shared";
+import { atRest, Shelf, type ChatLine, type Page } from "./shelf";
 import { when } from "./when";
+import { PIP, savedWho, saveWho, still } from "./who";
 
 /** What the Mac says. The same as `ToPhone` in phone-link/src/proto.rs. */
 type Said =
   | { is: "home"; asks: Ask[]; jobs: Job[]; chats: ChatLine[] }
-  | { is: "chat"; id: string; title: string; madeBy: string; busy: boolean; status: string; order: string[] | null; entries: Entry[] };
-interface ChatLine { id: string; title: string; at: number; busy: boolean }
+  /** What changed in the open chat. */
+  | ({ is: "chat"; order: string[] | null } & Page)
+  /** All of a chat, to keep. */
+  | ({ is: "kept" } & Page)
+  | ({ is: "choices" } & Choices);
 
 type Why = "notACode" | "unreachable" | "badCode" | "declined" | "removed" | "version" | "locked";
 
 /** What the phone's own core says. The same as `News` in mobile/src-tauri/src/keeper.rs. */
 export type News =
   | { is: "mac"; name: string | null; tailscale: boolean }
-  | { is: "here"; here: boolean }
+  | { is: "here"; here: boolean; level?: number }
   | { is: "words"; words: string }
   | { is: "refused"; why: Why }
   | { is: "said"; what: Said };
@@ -25,6 +31,8 @@ interface Note {
   chat: string;
   text: string;
   at: number;
+  /** Who should answer, when the person said so. */
+  with?: { assistant: string | null; model: string | null };
   /** The Mac has it. It is on screen from here until the Mac shows it. */
   sent?: boolean;
   /** Why the Mac wouldn't take it. */
@@ -48,6 +56,11 @@ const AWAY = "away";
 /** Pip is still writing in that chat. `BUSY` in phone-link/src/proto.rs. */
 const BUSY = "busy";
 
+/** The Mac can send chats to keep. `LEVEL` in phone-link/src/proto.rs. */
+const KEEPS = 1;
+/** It says who can answer. */
+const CHOOSES = 2;
+
 /** How the phone's core is reached. A test has its own. */
 export interface Core {
   call<T>(command: string, args?: Record<string, unknown>): Promise<T>;
@@ -67,6 +80,8 @@ function kept(): Note[] {
     return [];
   }
 }
+
+const pageOf = ({ id, title, madeBy, assistant, busy, status, entries }: Page): Page => ({ id, title, madeBy, assistant, busy, status, entries });
 
 /** The link to the person's own Mac. Ready once it knows whether there is one. */
 export async function realLink({ onTour, core = tauri }: { onTour: () => void; core?: Core }): Promise<Link> {
@@ -91,6 +106,17 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
   /** The refusal that was shown last. The core calls again and hears it again. */
   let told: Why | null = null;
   let timer = 0;
+  /** The last chat that began with something from another app. */
+  let arrived: string | null = null;
+  let taking = false;
+  let level = 0;
+  const shelf = new Shelf((text) => core.call("shelf_write", { text }));
+  let { who, choices } = savedWho();
+  /** Picked for a chat, and not said to the Mac yet. */
+  const picked = new Map<string, Who>();
+  /** Chats that were asked for since the Mac came back, and how new they were. */
+  const fetched = new Map<string, number>();
+  let fetching = false;
 
   const heard = new Set<() => void>();
   let now: Snapshot;
@@ -102,18 +128,23 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
   }
 
   function chat(id: string, line?: ChatLine): Chat {
-    const read = page?.id === id ? page : null;
+    const live = page?.id === id;
+    const read = live ? page : shelf.get(id);
+    const entries = read?.entries ?? [];
     const mine = notes.filter((n) => n.chat === id);
-    const first = mine[0]?.text ?? "";
+    const first = mine[0]?.text.split("\n")[0] ?? "";
     return {
       id,
       title: line?.title || read?.title || (first.length > 38 ? `${first.slice(0, 36).trimEnd()}…` : first),
       when: when(line?.at ?? mine[0]?.at ?? Date.now()),
       madeBy: read?.madeBy ?? "",
-      status: read?.status ?? "",
+      status: live ? (read?.status ?? "") : "",
+      missing: !read && !here && mine.length === 0,
+      who: picked.get(id) ?? { assistant: read?.assistant ?? null, model: null },
+      fresh: picked.has(id),
       busy: here && (read?.busy ?? line?.busy ?? false),
       entries: [
-        ...(read?.entries ?? []),
+        ...(live && here ? entries : atRest(entries)),
         ...mine.map((n): Entry => ({ id: n.id, from: "person", text: n.text, waiting: waits(n), trouble: n.trouble })),
       ],
     };
@@ -129,6 +160,9 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
       meeting,
       mac: { name: mac ?? "your Mac", awake: here, looking: !here && looking, tailscale },
       trouble,
+      arrived,
+      choices,
+      who,
       // Nothing can be answered, and nothing is known to run, while the Mac is away.
       asks: here ? asks.filter((a) => !answered.has(a.id)) : [],
       jobs: here ? jobs : [],
@@ -138,6 +172,11 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
   }
 
   function look() {
+    if (level >= CHOOSES) void please({ ask: "choices" }).catch(() => {});
+    else if (choices) saveWho({ who: (who = PIP), choices: (choices = null) });
+  }
+
+  function search() {
     looking = true;
     clearTimeout(timer);
     timer = window.setTimeout(() => {
@@ -158,7 +197,7 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
         const note = here ? notes.find((n) => !n.sent && !n.trouble && !full.has(n.chat)) : undefined;
         if (!note) return;
         try {
-          await please({ ask: "say", chat: note.chat, id: note.id, text: note.text });
+          await please({ ask: "say", chat: note.chat, id: note.id, text: note.text, with: note.with });
           note.sent = true;
         } catch (e) {
           // It may have been heard. Its id keeps it from being said twice.
@@ -173,6 +212,19 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
     } finally {
       sending = false;
     }
+  }
+
+  /** Fetches the recent chats, so they can be read when the Mac is away. */
+  async function fetchChats() {
+    if (fetching || !here || level < KEEPS) return;
+    const chats = shelf.wanted().filter((l) => l.id !== open && fetched.get(l.id) !== l.at);
+    if (!chats.length) return;
+    fetching = true;
+    for (const c of chats) fetched.set(c.id, c.at);
+    // What didn't come is asked for again when the Mac is back.
+    await please({ ask: "keep", chats: chats.map((c) => c.id) }).catch(() => {});
+    fetching = false;
+    void fetchChats();
   }
 
   /** Lets go of what the Mac has. A chat that isn't on screen is read again when it is. */
@@ -192,7 +244,10 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
     for (const e of said.entries) old.set(e.id, e);
     const order = said.order ?? page?.order ?? [];
     page = { ...said, order, entries: order.flatMap((id) => old.get(id) ?? []) };
+    shelf.put(pageOf(page));
     settle();
+    // What was picked holds once the Mac has the note that said it.
+    if (!notes.some((n) => n.chat === said.id) && said.entries.some((e) => e.from === "person")) picked.delete(said.id);
   }
 
   const refused = (why: Why) => {
@@ -210,28 +265,47 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
     if (n.is === "mac") {
       mac = n.name;
       tailscale = n.tailscale;
-      if (mac) meeting = null;
+      if (mac) {
+        meeting = null;
+        void take();
+      }
       else {
         [asks, jobs, lines, page, open, notes] = [[], [], [], null, null, []];
+        shelf.clear();
+        [who, choices] = [PIP, null];
+        picked.clear();
+        saveWho({ who, choices });
         keep();
       }
     } else if (n.is === "here") {
-      if (here && !n.here) look();
+      if (here && !n.here) search();
       here = n.here;
+      level = n.level ?? 0;
       if (here) {
         answered.clear();
         full.clear();
+        fetched.clear();
         told = null;
         // The Mac doesn't remember which chat this phone had open.
         if (open) void please({ ask: "open", chat: open }).catch(() => {});
         void deliver();
+        look();
       }
     } else if (n.is === "words") meeting = { is: "words", words: n.words };
     else if (n.is === "refused") refused(n.why);
     else if (n.what.is === "home") {
       ({ asks, jobs, chats: lines } = n.what);
+      shelf.list(mac ?? "", lines);
       free(lines);
-    } else {
+      void fetchChats();
+    } else if (n.what.is === "kept") shelf.put(pageOf(n.what));
+    else if (n.what.is === "choices") {
+      const { assistants, models, usual } = n.what;
+      choices = { assistants, models, usual };
+      who = still(who, choices);
+      saveWho({ who, choices });
+    }
+    else {
       read(n.what);
       free([n.what]);
     }
@@ -240,15 +314,56 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
   const known = await core.call<Extract<News, { is: "mac" }> | null>("link_begin");
   mac = known?.name ?? null;
   tailscale = !!known?.tailscale;
-  look();
+  const old = await core.call<string | null>("shelf_read").catch(() => null);
+  // The Mac may have answered already, and knows better.
+  if (mac && !here) lines = shelf.fill(old, mac);
+  search();
   draw();
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "visible") return;
-    if (!here) look();
+    if (document.visibilityState !== "visible") return shelf.flush();
+    if (!here) search();
+    void take();
     void core.call("link_wake").catch(() => {});
     draw();
   });
+
+  function send(chatId: string | null, text: string) {
+    const id = chatId ?? crypto.randomUUID();
+    const shown = page?.id === id ? page : shelf.get(id);
+    if (shown) before = new Set(shown.entries.filter((e) => e.from === "person").map((e) => e.id));
+    // One that was refused has been read by now.
+    notes = notes.filter((n) => n.chat !== id || !n.trouble);
+    const by = chatId ? picked.get(id) : who;
+    const said = by && (chatId || by.assistant || by.model) ? { assistant: by.assistant?.id ?? null, model: by.model?.key ?? null } : undefined;
+    notes.push({ id: crypto.randomUUID(), chat: id, text, at: Date.now(), with: said });
+    // It is shown until the Mac tells who answers now.
+    if (!chatId && by) picked.set(id, by);
+    keep();
+    draw();
+    void deliver();
+    return id;
+  }
+
+  /** Sends what other apps shared to Pip, each as a new chat. Without a Mac it waits for one. */
+  async function take() {
+    if (!mac || taking) return;
+    taking = true;
+    try {
+      for (const s of (await core.call<Shared[] | undefined>("shared_read")) ?? []) {
+        // The note is kept on the phone before the original goes.
+        const text = inWords(s);
+        if (text) arrived = send(null, text);
+        draw();
+        await core.call("shared_drop", { id: s.id });
+      }
+    } catch {
+      // It is still there, for the next time the app opens.
+    } finally {
+      taking = false;
+    }
+  }
+  void take();
 
   return {
     get: () => now,
@@ -282,16 +397,12 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
       draw();
       if (here) void please({ ask: "open", chat: id }).catch(() => {});
     },
-    send(chatId, text) {
-      const id = chatId ?? crypto.randomUUID();
-      if (page?.id === id) before = new Set(page.entries.filter((e) => e.from === "person").map((e) => e.id));
-      // One that was refused has been read by now.
-      notes = notes.filter((n) => n.chat !== id || !n.trouble);
-      notes.push({ id: crypto.randomUUID(), chat: id, text, at: Date.now() });
-      keep();
+    send,
+    look,
+    pick(chatId, next) {
+      if (chatId) picked.set(chatId, next);
+      else saveWho({ who: (who = next), choices });
       draw();
-      void deliver();
-      return id;
     },
     confirm: () => core.call<boolean>("link_person").catch(() => false),
     answer(askId, answer, files) {

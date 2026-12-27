@@ -1,1 +1,0 @@
-- **Pip checks that it is you.** On the phone, saying yes now asks for Face ID, your fingerprint or the passcode once the feather is inked. If it is not you, the ink drains and nothing is allowed.
