@@ -90,17 +90,19 @@ function frontIdle(el: HTMLElement) {
   return zero(pos[0]) && zero(pos[1] ?? pos[0]);
 }
 
+/** Writes only what changed. WebKit inks the whole head again after every write, even one that says the same. */
+function move(el: SVGElement | null, transform: string) {
+  if (el && el.getAttribute("transform") !== transform) el.setAttribute("transform", transform);
+}
+
 function setEye(svg: SVGSVGElement, eye: PipEye, index: number, pupil: PupilOffset, lid: number, scale: number) {
   const pupilEl = svg.querySelector(`[data-pupil="${index}"]`) as SVGElement | null;
   const lidEl = svg.querySelector(`[data-lid="${index}"]`) as SVGElement | null;
   const light = svg.querySelector(`[data-light="${index}"]`) as SVGElement | null;
-  const move = `translate(${eye.cx} ${eye.cy}) scale(${scale.toFixed(3)}) translate(${-eye.cx} ${-eye.cy}) translate(${pupil.x.toFixed(2)} ${pupil.y.toFixed(2)})`;
-  if (pupilEl) pupilEl.setAttribute("transform", move);
-  if (light) light.setAttribute("transform", `translate(${pupil.x.toFixed(2)} ${pupil.y.toFixed(2)})`);
-  if (lidEl) {
-    const travel = Number(lidEl.getAttribute("data-travel") || 24);
-    lidEl.setAttribute("transform", `translate(0 ${(lid * travel).toFixed(2)})`);
-  }
+  move(pupilEl, `translate(${eye.cx} ${eye.cy}) scale(${scale.toFixed(3)}) translate(${-eye.cx} ${-eye.cy}) translate(${pupil.x.toFixed(2)} ${pupil.y.toFixed(2)})`);
+  move(light, `translate(${pupil.x.toFixed(2)} ${pupil.y.toFixed(2)})`);
+  const travel = Number(lidEl?.getAttribute("data-travel") || 24);
+  move(lidEl, `translate(0 ${(lid * travel).toFixed(2)})`);
 }
 
 function caretPoint(field: HTMLTextAreaElement) {

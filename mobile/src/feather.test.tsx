@@ -96,3 +96,13 @@ test("a yes waits until the phone knows it is them, and drains if it isn't", asy
   await hold();
   expect(yes).toHaveBeenCalledTimes(1);
 });
+
+test("while the phone asks who it is, the feather no longer says to keep holding", async () => {
+  render(<HoldFeather onYes={() => {}} width={300} confirm={() => new Promise(() => {})} />);
+  const button = screen.getByRole("button", { name: /allow once/i });
+  await act(async () => {
+    fireEvent.pointerDown(button);
+    pass(1500);
+  });
+  expect(button.textContent).toBe("Checking it’s you");
+});

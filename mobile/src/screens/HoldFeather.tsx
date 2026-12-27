@@ -17,6 +17,7 @@ export function HoldFeather({ onYes, width, yes = "allow once", confirm }: {
   confirm?: () => Promise<boolean>;
 }) {
   const [ink, setInk] = useState(0);
+  const [asking, setAsking] = useState(false);
   const [signed, setSigned] = useState(false);
   const holding = useRef(false);
   const level = useRef(0);
@@ -42,9 +43,11 @@ export function HoldFeather({ onYes, width, yes = "allow once", confirm }: {
     level.current = 1;
     setInk(1);
     if (confirm) {
+      setAsking(true);
       const them = await confirm();
       // Answered elsewhere, or closed, while it asked.
       if (gone.current) return;
+      setAsking(false);
       if (!them) {
         said.current = false;
         holding.current = false;
@@ -110,7 +113,7 @@ export function HoldFeather({ onYes, width, yes = "allow once", confirm }: {
       aria-label={`${yes[0].toUpperCase()}${yes.slice(1)}. Press and hold.`}
     >
       <Feather width={width} ink={ink} />
-      <span className="hold-words">{signed ? (yes === "allow once" ? "Allowed once" : "Signed") : ink > 0 ? "Keep holding" : `Hold the feather to ${yes}`}</span>
+      <span className="hold-words">{signed ? (yes === "allow once" ? "Allowed once" : "Signed") : asking ? "Checking it’s you" : ink > 0 ? "Keep holding" : `Hold the feather to ${yes}`}</span>
     </button>
   );
 }

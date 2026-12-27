@@ -41,6 +41,19 @@ describe("Pip rig rendering", () => {
     expect(container.querySelector(".pip-rigged")).toBeTruthy();
   });
 
+  it("leaves the eyes alone while nothing moves, so WebKit needn't ink the head again", () => {
+    let next: FrameRequestCallback | undefined;
+    vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => { next = f; return 1; });
+    vi.stubGlobal("cancelAnimationFrame", () => { next = undefined; });
+    render(<Pip size={84} preview="illustrated" id="calm" />);
+    const start = performance.now();
+    const frame = (i: number) => act(() => next!(start + i * 16));
+    for (let i = 0; i < 20; i++) frame(i);
+    const write = vi.spyOn(Element.prototype, "setAttribute");
+    for (let i = 20; i < 60; i++) frame(i);
+    expect(write.mock.calls.filter(([name]) => name === "transform")).toEqual([]);
+  });
+
   it("keeps the whole drawing until every plate has loaded", () => {
     const { container } = render(<Pip size={84} preview="illustrated" id="late" />);
     const bird = container.querySelector(".pip")!;
