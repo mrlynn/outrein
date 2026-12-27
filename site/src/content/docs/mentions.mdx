@@ -1,0 +1,23 @@
+## Mention something in a message
+
+Type `@` in the composer and keep typing to narrow the list. Use the arrow keys to move, Return or Tab to pick, and Esc to close. An `@` inside a word, such as an email address, does nothing.
+
+```text
+Fix the retry loop in @src/net/client.ts
+```
+
+## What you can mention
+
+- **An assistant**, to answer this message with its own instructions, tools and model. The next message returns to the usual assistant.
+- **Files**, including PDFs read as text, and **project files**, pinned or not.
+- **Folders**, to attach a map of names and main code definitions when there is room, not the contents of every file.
+- **Files already in the chat**, to point to a file attached earlier without adding it again.
+- **Recipes**, to follow their instructions in this chat without starting a guided run.
+
+## What happens when you send
+
+Each file, folder and recipe has a chip with an approximate token count. Click it to see what the model reads. Files are read again when you send, so the model gets their current contents. A typed path also works if the file is available. Mentions share 40% of the model context window; a folder map takes at most 10%. A long file is cut at a line boundary and the chip says "cut short".
+
+## Privacy and availability
+
+Outrein lists only files in the folders the chat may use. Git-ignored files, hidden files, keys, other secrets and binary files are not listed. Resources from MCP servers are not offered, and the terminal app does not have the mention menu.
