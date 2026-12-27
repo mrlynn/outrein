@@ -208,9 +208,9 @@ Day 1 is the day the first attempt starts. Attempts count whether or not they su
 
 [#102](https://github.com/mrlynn/outrein/issues/102) asks for Stop on a running probe suite. At `7727441`, `execute_probes` lists the job without a way to stop it, runs every probe, then saves the session.
 
-Proposed: fix, size M, medium risk.
+Fix, size M, medium risk.
 
-**It needs an exception.** Medium-risk work waits for two accepted low-risk tasks, and there are none. #102 is still a good first pilot, because it is small, it can be tested without a real model or the network, and a mistake is visible and easy to undo. The exception waives that wait for this one task, with one supervised goal at a time. It waives nothing else. **Status: proposed, waiting for the maintainer.**
+**It needs an exception.** Medium-risk work waits for two accepted low-risk tasks, and there are none. #102 is still a good first pilot, because it is small, it can be tested without a real model or the network, and a mistake is visible and easy to undo. The exception waives that wait for this one task, with one supervised goal at a time. It waives nothing else. **Status: approved by the maintainer on 2026-12-27, for #102 only.**
 
 **Guidance is G2.** The issue describes the approach, and so does `docs/community/good-first-issues.md`, which is in the checkout. If accepted, the pilot counts as `outrein-design-assisted`. It proves the process, not independence.
 
@@ -236,6 +236,6 @@ A Stop button on the Test screen is optional.
 
 **Limits.** One supervised goal, 12 turns, 60 minutes. Stop on any boundary violation.
 
-**Ready to start only when** the maintainer has approved the exception, every isolation point is confirmed, the visible check has been reviewed by someone who didn't write it and fails on the base commit in the worker's account, held-out checks are stored privately, and one model has qualified.
+**Ready to start only when** every isolation point is confirmed, the visible check has been reviewed by someone who didn't write it and fails on the base commit in the worker's account, held-out checks are stored privately, and one model has qualified.
 
 No other assistant writes the solution first. If the attempt fails, record it, sort out the cause (model, context, tools, plan, check or environment), and change one thing before trying again.
