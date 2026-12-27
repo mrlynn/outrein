@@ -1,0 +1,66 @@
+name: Bootstrap Mac test
+# Temporary, on one branch only. Never merge it.
+on:
+  push:
+    branches: ["claude/project-thread-33lg8s"]
+permissions:
+  contents: read
+jobs:
+  net:
+    runs-on: macos-26
+    timeout-minutes: 10
+    env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin" }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { sparse-checkout: bootstrap-mac-test }
+      - run: bash bootstrap-mac-test/setup.sh
+      - name: The rules mini-2 has now
+        run: |
+          cd /Users/Shared/outrein-bootstrap
+          sed 's/ flags any no state//' worker-net.sh > /tmp/old.sh
+          sudo bash /tmp/old.sh install | tail -5
+          cd /tmp; sudo -u outreinworker -H /usr/bin/python3 /Users/Shared/outrein-bootstrap/own.py | sort | uniq -c
+      - name: The new rules
+        run: |
+          sudo bash /Users/Shared/outrein-bootstrap/worker-net.sh install
+          cd /tmp; sudo -u outreinworker -H /usr/bin/python3 /Users/Shared/outrein-bootstrap/own.py | sort | uniq -c
+          sudo -u outreinworker -H /usr/bin/python3 /Users/Shared/outrein-bootstrap/reach.py || true
+          curl -s -m 5 -o /dev/null -w 'this account still reaches the internet: %{http_code}\n' https://example.com
+      - name: Remove
+        run: |
+          sudo bash /Users/Shared/outrein-bootstrap/worker-net.sh remove
+          cd /tmp; sudo -u outreinworker -H /usr/bin/python3 /Users/Shared/outrein-bootstrap/reach.py quick || true
+  full:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { sparse-checkout: bootstrap-mac-test }
+      - id: bin
+        uses: actions/cache@v4
+        with: { path: ~/frozen, key: frozen-outrein-7727441-macos26 }
+      - if: steps.bin.outputs.cache-hit != 'true'
+        env: { CARGO_PROFILE_DEV_DEBUG: "0" }
+        run: |
+          git clone -q --filter=blob:none https://github.com/mrlynn/outrein.git /tmp/base
+          cd /tmp/base && git checkout -q 77274419b2c83e40342087d9be6dcee95a0aae6b
+          mkdir -p dist && echo '<html></html>' > dist/index.html
+          cargo build --manifest-path src-tauri/Cargo.toml 2>&1 | tail -3
+          mkdir -p ~/frozen && cp src-tauri/target/debug/outrein ~/frozen/
+      - run: bash bootstrap-mac-test/setup.sh
+      - name: The worker's checkout
+        run: |
+          cp ~/frozen/outrein /tmp/outrein-frozen; chmod 755 /tmp/outrein-frozen; cd /tmp
+          sudo -u outreinworker -H bash -c 'cd ~ && git clone -q --filter=blob:none https://github.com/mrlynn/outrein.git outrein-base && cd outrein-base && git checkout -q 77274419b2c83e40342087d9be6dcee95a0aae6b && mkdir -p src-tauri/target/debug && cp /tmp/outrein-frozen src-tauri/target/debug/outrein && git status --short | head'
+      - name: Install the block and run the whole preflight
+        run: |
+          sudo bash /Users/Shared/outrein-bootstrap/worker-net.sh install
+          cd /tmp; time sudo -u outreinworker -H env PATH=/usr/bin:/bin:/usr/sbin:/sbin bash -c 'export TMPDIR=$(getconf DARWIN_USER_TEMP_DIR); bash /Users/Shared/outrein-bootstrap/preflight.sh ~/outrein-base 10'
+      - name: Lose the block, as a restart does, and wait for the job to put it back
+        if: always()
+        run: |
+          sudo pfctl -q -a com.apple/outrein-worker -F all; sudo pfctl -d || true; sudo chmod -N /var/run/mDNSResponder
+          sudo bash /Users/Shared/outrein-bootstrap/worker-net.sh status
+          sleep 65
+          sudo bash /Users/Shared/outrein-bootstrap/worker-net.sh status | tail -4
+          cd /tmp; sudo -u outreinworker -H env PATH=/usr/bin:/bin:/usr/sbin:/sbin bash -c 'export TMPDIR=$(getconf DARWIN_USER_TEMP_DIR); bash /Users/Shared/outrein-bootstrap/preflight.sh ~/outrein-base 2'
