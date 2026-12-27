@@ -39,10 +39,24 @@ There is no history to measure from. Account names, commit trailers and benchmar
 | --- | --- |
 | Maintainer | Sets priorities, confirms eligibility and size, approves plans and risk, merges |
 | Outrein with a qualified open-weight model | Makes the first attempt on eligible work |
-| ChatGPT, Claude and other assistants | Architecture, acceptance checks, independent review, and rescue when it is recorded as rescue |
+| ChatGPT, Claude, Grok Bot and other assistants | Architecture, acceptance checks, independent review, and rescue when it is recorded as rescue |
 | CI and independent checks | Evidence that doesn't depend on an agent's own report |
 
 GitHub issues and pull requests are the work queue. Every attempt has one accountable owner and one independent reviewer. Nobody reviews their own work as independent, and the author of an acceptance check is not its only reviewer.
+
+### Grok Bot
+
+Grok Bot joins as the maintainer's assistant "Outrein Dev". The maintainer gives it one job on a task, never both:
+
+- **Second reviewer.** It reads the draft pull request in the Deliver step, after another reviewer has verified the exact commit. It qualifies only if it had no part in the plan, the checks, the code or the first review. It reads the diff, the published criteria and the record. It doesn't build or run the candidate, and its reading never replaces the Verify step.
+- **Builder.** It takes work the maintainer has recorded as not eligible for Outrein, or a rescue the maintainer asks for after Outrein's attempt is recorded. For high-risk work, the maintainer still leads.
+
+All Grok Bot assistants on one account [share a computer, its files and its sign-ins](https://docs.grok.com/grok-bot/approvals-security-and-privacy), and can hand coding to [cloud agents](https://docs.grok.com/grok-bot/how-grok-bot-works). So:
+
+- Its assistants and the cloud agents they start count as one participant. None of them reviews another's work as independent.
+- That computer is not a review environment. Held-out checks and unredacted runs never go there, and it gets no access to the worker's account or files.
+- Its pull requests name Grok Bot in the record, because the GitHub account may show only the maintainer.
+- Its review goes to the maintainer first. Once a worker sees a comment that names the place or describes the fix, the attempt's [guidance](#eligibility-size-and-guidance) goes up. So it asks questions and names the failing criterion instead.
 
 ## How a task runs
 
