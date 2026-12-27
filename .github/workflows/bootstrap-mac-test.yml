@@ -8,7 +8,7 @@ permissions:
 jobs:
   queue:
     runs-on: macos-26
-    timeout-minutes: 50
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { sparse-checkout: bootstrap-mac-test }
@@ -62,12 +62,13 @@ jobs:
           sudo -u outreinworker cat "$d/record.json" && echo "PROBLEM: it can read" || echo "ok: nor read a finished one"
       - name: The block goes away during a try
         if: always()
+        timeout-minutes: 6
         run: |
           S=/Users/Shared/outrein-bootstrap; mv $S/results /tmp/old-results; mkdir $S/results; chmod 1733 $S/results
           sudo rm -rf /Users/outreinworker/qualify-results
           sed -i '' 's/^WATCH_SECONDS = 600/WATCH_SECONDS = 5/' $S/qualify/qualify_run.py
           echo SLOW > /tmp/mode; cd /tmp
-          sudo launchctl bootout system/com.outrein.bootstrap-net
           (sudo -u outreinworker -H env PATH=/usr/bin:/bin:/usr/sbin:/sbin bash -c 'export TMPDIR=$(getconf DARWIN_USER_TEMP_DIR); python3 /Users/Shared/outrein-bootstrap/qualify/qualify_all.py'; echo "exit $?") &
-          until grep -q "" /Users/Shared/outrein-bootstrap/results/*/events.jsonl 2>/dev/null; do sleep 1; done
+          for i in $(seq 90); do cat /Users/Shared/outrein-bootstrap/results/*/events.jsonl 2>/dev/null | grep -q . && break; sleep 1; done
+          sudo launchctl bootout system/com.outrein.bootstrap-net
           sudo pfctl -q -a com.apple/outrein-worker -F all; wait

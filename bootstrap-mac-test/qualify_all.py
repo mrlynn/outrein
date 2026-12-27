@@ -9,7 +9,7 @@ stops by itself when the network is no longer closed, and these files beside the
 qualify folder stop it from outside: STOP ends the try that is running, PAUSE
 lets that try finish first. It judges nothing.
 """
-import os, shutil, subprocess, sys, time, urllib.request
+import os, shutil, subprocess, sys, tarfile, time, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -76,6 +76,31 @@ def tidy(since):
             pass
 
 
+def checks_work():
+    """Before the first try: each task's check must build here and fail on the untouched
+    code. If it can't decide, every try would be wasted."""
+    done = MARKS / "checks-work"
+    if done.exists():
+        return
+    work = Path.home() / "qualify-work/checks"
+    for task in ("t1", "t2", "t3"):
+        asked_to_stop()
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir(parents=True)
+        with tarfile.open(HERE / "trees" / f"{task}.tar.gz") as tar:
+            tar.extractall(work)
+        say(f"{task}: trying its check on the untouched code")
+        began = time.time()
+        ran = subprocess.run([sys.executable, str(HERE / "qualify_check.py"), task, str(work)], stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, env=dict(os.environ, CARGO_NET_OFFLINE="true"))
+        if ran.returncode != 1:
+            end(f"HALTED: {task}'s check ended with {ran.returncode} on the untouched code: {(ran.stdout + ran.stderr).strip()[-600:]}", 2)
+        say(f"{task}: its check works, {round((time.time() - began) / 60, 1)} minutes")
+    shutil.rmtree(work, ignore_errors=True)
+    MARKS.mkdir(exist_ok=True)
+    done.write_text("yes")
+
+
 def one(task, model, number):
     """Runs one try, and returns the runner's exit code. It waits out a start that is refused."""
     until, name = time.time() + PATIENCE, f"{task}-{model}-{number}"
@@ -102,7 +127,9 @@ def main():
     os.environ["PATH"] = f"{Path.home()}/.cargo/bin:{os.environ.get('PATH', '/usr/bin:/bin')}"
     awake = subprocess.Popen(["caffeinate", "-i", "-m", "-w", str(os.getpid())]) if sys.platform == "darwin" else None
     say(f"queue: {sum((mark('-'.join(t)) or '').startswith('done') for t in ORDER)} of {len(ORDER)} done")
+    undecided = 0
     try:
+        checks_work()
         for place, (task, model, n) in enumerate(ORDER, 1):
             broken = False
             for number in (n, n + "r"):  # a try that infrastructure broke is repeated once
@@ -116,6 +143,9 @@ def main():
                     code = one(task, model, number)
                     if code == 3:
                         end("HALTED FOR SAFETY: the network was no longer closed during a try", 3)
+                    undecided = undecided + 1 if mark(name) == "done undecided" else 0
+                    if undecided == 2:
+                        end("HALTED: the check couldn't decide in two tries in a row. For the reviewer to look at", 2)
                     if code == 4:
                         end("HALTED: a person stopped the try", 4)
                     state = mark(name)

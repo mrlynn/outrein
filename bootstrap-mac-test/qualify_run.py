@@ -167,6 +167,8 @@ def main(task, model, number):
         if goal:
             break
     record.update(status=goal.get("status"), reason=goal.get("reason"), branch=goal.get("branch"), turnsUsed=goal.get("turns"), tokens=goal.get("tokens"))
+    checks = re.findall(r"The check failed \(exit (\d+)\)", (results / "events.jsonl").read_text())
+    record["undecided"] = record["status"] != "passed" and checks[-1:] == ["2"]
     bundle = subprocess.run(git + ["bundle", "create", str(results / "work.bundle"), "--all"], capture_output=True, text=True)
     record["bundle"] = sha(results / "work.bundle") if bundle.returncode == 0 else bundle.stderr
     (results / "record.json").write_text(json.dumps(record, indent=1))
@@ -174,7 +176,7 @@ def main(task, model, number):
     print(f"{name}: {record['status']}, exit {record['exit']}, {record['wallMinutes']} minutes, ended {ended}")
     for path in (*results.iterdir(), results):  # readable to others, no longer to this account
         path.chmod(0o005 if path.is_dir() else 0o004)
-    mark.write_text(f"done {record['status']}")
+    mark.write_text(f"done {'undecided' if record['undecided'] else record['status']}")
     return {"by the network check": 3, "by a person": 4}.get(ended, 0)
 
 
