@@ -14,6 +14,7 @@ worker=${WORKER:-outreinworker}
 program=${PROGRAM_SHA:-18870fadc967c66689793fb0b26e3808f4b20380ee9b8467c51140e039a4eb2b}
 [ "$(id -u)" != 0 ] || { echo "Run it without sudo"; exit 1; }
 (cd "$here" && shasum -a 256 -c SHA256SUMS >/dev/null) || { echo "NOT READY: the files here aren't the ones in the plan"; exit 1; }
+chmod -R u+w,a+rX "$here" && chmod a+rx "$shared" "$shared"/*.py "$shared"/*.sh || exit 1
 mkdir -p "$shared/results" && chmod 1733 "$shared/results" || exit 1
 sudo bash -s "$worker" "$program" "$shared" <<'ROOT' || { echo "NOT READY"; exit 1; }
 set -eu

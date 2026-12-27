@@ -154,8 +154,9 @@ def main(task, model, number):
             os.killpg(run.pid, signal.SIGTERM)
             time.sleep(2)
             os.killpg(run.pid, signal.SIGKILL)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):  # macOS says the second for one that has just ended
             pass
+        subprocess.run(["pkill", "-KILL", "-U", str(os.getuid()), "-f", str(work)], capture_output=True)
         run.wait()
     record.update(ended=ended, exit=run.returncode, wallMinutes=round((time.time() - begun) / 60, 1))
     goal = {}

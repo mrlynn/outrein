@@ -31,7 +31,7 @@ jobs:
           chmod 700 "$HOME"
           S=/Users/Shared/outrein-bootstrap; sudo mkdir -p $S; sudo chown "$(id -un)" $S; chmod 755 $S
           cp bootstrap-mac-test/{worker-net.sh,reach.py,model_door.py} $S/
-          bash bootstrap-mac-test/kit.sh $S; chmod -R a+rX $S
+          bash bootstrap-mac-test/kit.sh $S; chmod -R go= $S/*
           cp ~/frozen/outrein /tmp/outrein-frozen; chmod 755 /tmp/outrein-frozen; cd /tmp
           sudo -u outreinworker -H bash -c 'umask 022; mkdir -p ~/outrein-base/src-tauri/target/debug && cp /tmp/outrein-frozen ~/outrein-base/src-tauri/target/debug/outrein'
           echo fast > /tmp/mode; chmod 644 /tmp/mode
@@ -72,3 +72,7 @@ jobs:
           for i in $(seq 90); do cat /Users/Shared/outrein-bootstrap/results/*/events.jsonl 2>/dev/null | grep -q . && break; sleep 1; done
           sudo launchctl bootout system/com.outrein.bootstrap-net
           sudo pfctl -q -a com.apple/outrein-worker -F all; wait
+          pgrep -lU outreinworker || echo 'nothing of the worker is left running'
+          cat $S/results/queue.log | tail -2; grep ended $S/results/t1*/record.json
+          sudo launchctl bootstrap system /Library/LaunchDaemons/com.outrein.bootstrap-net.plist; echo fast > /tmp/mode; sleep 3
+          sudo -u outreinworker -H env PATH=/usr/bin:/bin:/usr/sbin:/sbin bash -c 'export TMPDIR=$(getconf DARWIN_USER_TEMP_DIR); python3 /Users/Shared/outrein-bootstrap/qualify/qualify_all.py' | head -9
