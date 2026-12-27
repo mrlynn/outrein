@@ -1006,9 +1006,22 @@ pub fn open(path: &Path) -> AppResult<Connection> {
 
 #[cfg(test)]
 pub fn open_in_memory() -> AppResult<Connection> {
-    let conn = Connection::open_in_memory()?;
+    // Hundreds of tests want an empty database. Running every migration is
+    // most of the work, so it is done once and copied.
+    static EMPTY: std::sync::OnceLock<std::sync::Mutex<Connection>> = std::sync::OnceLock::new();
+    let empty = EMPTY.get_or_init(|| {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        migrate(&conn).unwrap();
+        std::sync::Mutex::new(conn)
+    });
+    let mut conn = Connection::open_in_memory()?;
+    rusqlite::backup::Backup::new(&empty.lock().unwrap(), &mut conn)?.run_to_completion(
+        i32::MAX,
+        std::time::Duration::ZERO,
+        None,
+    )?;
     conn.execute_batch("PRAGMA foreign_keys = ON;")?;
-    migrate(&conn)?;
     Ok(conn)
 }
 
@@ -1205,10 +1218,20 @@ pub fn create_conversation(
     model: Option<String>,
     workspace: Option<String>,
 ) -> AppResult<Conversation> {
+    create_conversation_as(conn, uuid::Uuid::new_v4().to_string(), model, workspace)
+}
+
+/// For a chat that has an id before it is here, such as one begun on a phone.
+pub fn create_conversation_as(
+    conn: &Connection,
+    id: String,
+    model: Option<String>,
+    workspace: Option<String>,
+) -> AppResult<Conversation> {
     let ts = now();
     let c = Conversation {
         auto_model: false,
-        id: uuid::Uuid::new_v4().to_string(),
+        id,
         title: "New chat".into(),
         pinned_at: None,
         archived_at: None,
@@ -1316,6 +1339,14 @@ pub fn touch_conversation(conn: &Connection, id: &str, model: &str) -> AppResult
 }
 
 /// Whether Pip picks this chat's model.
+pub fn auto_model(conn: &Connection, id: &str) -> AppResult<bool> {
+    Ok(conn.query_row(
+        "SELECT auto_model FROM conversations WHERE id = ?1",
+        params![id],
+        |r| r.get(0),
+    )?)
+}
+
 pub fn set_auto_model(conn: &Connection, id: &str, on: bool) -> AppResult<()> {
     conn.execute(
         "UPDATE conversations SET auto_model = ?2 WHERE id = ?1",
@@ -1775,10 +1806,7 @@ mod tests {
     use super::*;
 
     fn mem() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
-        migrate(&conn).unwrap();
-        conn
+        open_in_memory().unwrap()
     }
 
     #[test]

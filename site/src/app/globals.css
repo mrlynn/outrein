@@ -26,6 +26,7 @@
   --oh-shadow-card: 0 0 0 1px rgba(15, 40, 35, 0.06), 0 1px 2px rgba(15, 40, 35, 0.05), 0 8px 24px rgba(15, 40, 35, 0.05);
   --oh-shadow-shot: 0 0 0 1px rgba(15, 40, 35, 0.1), 0 24px 60px -12px rgba(15, 40, 35, 0.28), 0 4px 12px rgba(15, 40, 35, 0.08);
   --oh-amber: #a35d00;
+  --oh-lamp: #d98a12;
   --oh-code-bg: #eaf2f1;
 }
 
@@ -49,6 +50,7 @@
     --oh-shadow-card: 0 0 0 1px rgba(200, 235, 225, 0.08), 0 8px 24px rgba(0, 0, 0, 0.3);
     --oh-shadow-shot: 0 0 0 1px rgba(200, 235, 225, 0.12), 0 30px 70px -14px rgba(0, 0, 0, 0.7);
     --oh-amber: #e3a650;
+    --oh-lamp: #f2b33d;
     --oh-code-bg: #0b1312;
   }
 }

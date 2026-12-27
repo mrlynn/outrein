@@ -36,7 +36,7 @@ and a deleted model drops out by itself. For each model it looks up:
 | Fits in memory | Its size against the memory budget. One that has run well here fits, and so does one Outrein's own runs show working on a Mac with no more memory, unless you set the budget | |
 | Pictures, longest message | The server | Treated as unable to see pictures |
 
-**Test it here** in the Model hub replaces the guess about quality with a
+**Test it here** in Models replaces the guess about quality with a
 measurement. See [kits.md](kits.md).
 
 Models that turn text into speech, pictures or numbers are left out.

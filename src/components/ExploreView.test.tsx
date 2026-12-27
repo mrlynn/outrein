@@ -146,7 +146,7 @@ function hubRow(name: string, over: Partial<HubRow> = {}): HubRow {
   };
 }
 
-describe("model hub", () => {
+describe("Models", () => {
   afterEach(() => vi.restoreAllMocks());
 
   const HUB: HubPage = {
@@ -168,6 +168,12 @@ describe("model hub", () => {
         {...props}
       />,
     );
+
+  it("titles the screen Models", () => {
+    renderHub();
+    expect(screen.getByRole("heading", { name: "Models" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Model hub" })).toBeNull();
+  });
 
   it("holds back models too big for this Mac until asked", async () => {
     const user = userEvent.setup();

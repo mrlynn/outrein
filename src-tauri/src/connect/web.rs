@@ -238,13 +238,21 @@ pub fn reads(tool: &McpTool) -> bool {
 }
 
 /// "notion-create-pages" to "Create pages".
-fn plain_name(tool: &McpTool) -> String {
+pub fn plain_name(tool: &McpTool) -> String {
     if let Some(title) = tool.hints.title.as_deref().filter(|t| !t.trim().is_empty()) {
         return title.trim().to_string();
     }
     let own = format!("{}-", tool.server_name.to_lowercase());
     let name = tool.tool_name.strip_prefix(&own).unwrap_or(&tool.tool_name);
     label(name)
+}
+
+/// "Move thread to Trash" to "move thread to Trash".
+pub fn lowered(name: &str) -> String {
+    let mut chars = name.chars();
+    chars.next().map_or(String::new(), |first| {
+        first.to_lowercase().chain(chars).collect()
+    })
 }
 
 fn label(key: &str) -> String {
@@ -261,7 +269,7 @@ pub fn fit(server_id: &str, mut tools: Vec<McpTool>) -> Vec<McpTool> {
     match of_server(server_id) {
         Some(app) if !app.slim.is_empty() => {
             if app.id == "gmail" {
-                tools.push(gmail::tool(server_id, app.name));
+                tools.extend(gmail::tools(server_id, app.name));
             }
             google::fit(app.slim, tools)
         }
@@ -295,8 +303,16 @@ pub async fn ask(
     tool: &McpTool,
     args: &mut Value,
 ) -> Result<Ask, String> {
-    if gmail::is_archive(tool) {
-        return gmail::prepare(args).await;
+    if gmail::is_own(tool) {
+        return gmail::prepare(tool, args).await;
+    }
+    if let Some(name) = google::missing(app.slim, &tool.tool_name, args) {
+        let one = if name == "threadId" {
+            ", one per call"
+        } else {
+            ""
+        };
+        return Err(format!("{} needs {name}{one}.", tool.tool_name));
     }
     // Google has the person confirm these one by one.
     let archives = args["labelIds"]

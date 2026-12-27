@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { Box, Button, IconButton, ListSubheader, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
@@ -67,6 +67,8 @@ import { GoalDialog } from "./components/GoalDialog";
 import { GoalPanel, goalTitle } from "./components/GoalPanel";
 import { Composer, ComposerChip, ComposerModelButton, ComposerSummary, VisionWarning, type SlashCommand } from "./components/Composer";
 import { NIGHT_FRESH_MS, greetingPip, lastSeen, pickGreeting } from "./ui/greeting";
+import { livePip } from "./ui/work";
+import { publishPipAssistant, publishPipSignals, usePipMood } from "./art/pip/usePipMood";
 import { dreamLine } from "./sleep/dreamLine";
 import { FooterColumn, ScreenFrame, SectionHost, useChromeState } from "./components/frame";
 import { modelSettingsChanged, useModelSettingsChanged } from "./ui/modelSettings";
@@ -86,9 +88,9 @@ import { runState } from "./runState";
 import { ProjectView } from "./components/ProjectView";
 import { NewProjectDialog, type NewProject } from "./components/NewProjectDialog";
 import { DeleteProjectDialog } from "./components/DeleteProjectDialog";
-import { DreamJournal, type JournalTab } from "./components/DreamJournal";
+import { type JournalTab } from "./components/DreamJournal";
 import { ConnectView } from "./components/ConnectView";
-import { MemoryView } from "./components/MemoryView";
+import { MemoryView, type MemoryTab } from "./components/MemoryView";
 import { ActivityView } from "./components/ActivityView";
 import { QuitConfirm } from "./components/QuitConfirm";
 import { ContextInspector } from "./components/ContextInspector";
@@ -115,6 +117,7 @@ import { DataReportDialog } from "./backup/DataReportDialog";
 import { snapshotInterface } from "./backup/interface";
 import { backupName, type DataFlow, type DataReport } from "./backup/types";
 import { sourceMark } from "./import/types";
+import { UsageAsk } from "./usage/UsageSharing";
 import { clearFirstChat, setupLaterHidden, wantsFirstChat } from "./firstrun/setupItems";
 import { DownloadBar } from "./firstrun/steps";
 import { engineDownload, stopEngineDownload, useDownloadEnd, useEngineDownload } from "./ui/engineDownload";
@@ -162,6 +165,7 @@ import { PluginPanelPane } from "./components/PluginPanelPane";
 import { ArtifactContext } from "./render/CodeBlock";
 import { baseName, chatFiles, projectFiles, type ArtifactRef } from "./ui/artifacts";
 import type { BackendConfig, LibraryItem, PanelEntry } from "./api";
+import { usePhoneRuns } from "./usePhoneRuns";
 import { useAgentRun } from "./useAgentRun";
 import { useUpdater } from "./updater/useUpdater";
 import { useStickToBottom } from "./useStickToBottom";
@@ -318,6 +322,7 @@ export default function App() {
   const [model, setModel] = useState<string>(normalizeModelKey(localStorage.getItem(LAST_MODEL_KEY) ?? ""));
   /** Pip picks the model for each message. `model` is then the last one picked. */
   const [auto, setAuto] = useState(() => startsOnAuto([]));
+  const [useTools, setUseTools] = useState(localStorage.getItem(USE_TOOLS_KEY) !== "false");
   /** The list as last read, for a new chat started before the screen catches up with it. */
   const installed = useRef<ModelEntry[]>([]);
   /** The unsent chat was given a model, so Auto doesn't take over when the list changes. */
@@ -404,9 +409,12 @@ export default function App() {
         model,
         models: models.map((m) => ({ key: m.key, name: m.name })),
         newModels: releases.length ? unseenCount(releases, seenAt()) : 0,
+        // A phone starts chats the way this window would.
+        auto,
+        noTools: !useTools,
       })
       .catch(() => {});
-  }, [model, models, releaseFeed.feed]);
+  }, [model, models, releaseFeed.feed, auto, useTools]);
   // Choosing a model in the menu bar's menu picks it here.
   useEffect(() => {
     const unlisten = listen<string>("tray-model", (e) => pickModel(e.payload));
@@ -511,7 +519,6 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(localStorage.getItem(SIDEBAR_KEY) !== "false");
   const appearanceNow = useAppearance();
   const [search, setSearch] = useState("");
-  const [useTools, setUseTools] = useState(localStorage.getItem(USE_TOOLS_KEY) !== "false");
   const [draftWorkspace, setDraftWorkspace] = useState<string | null>(null);
   const [modelAnchor, setModelAnchor] = useState<HTMLElement | null>(null);
   const [menuAnchor, setMenuAnchor] = useState<{
@@ -525,6 +532,8 @@ export default function App() {
   const run = useAgentRun(view === "chat" ? selectedId : null);
   const busy = run.busy;
   const updater = useUpdater(busy);
+  const [pipDone, setPipDone] = useState(false);
+  const pipWasBusy = useRef(false);
 
   // After a reply, the model may name the chat. The core decides whether it
   // still needs a title, so this costs nothing once the chat has one.
@@ -541,6 +550,19 @@ export default function App() {
       })
       .catch(() => {});
   }, [busy, selectedId]);
+
+  useEffect(() => {
+    const ended = pipWasBusy.current && !busy && !run.error;
+    pipWasBusy.current = busy;
+    if (busy) {
+      setPipDone(false);
+      return;
+    }
+    if (!ended) return;
+    setPipDone(true);
+    const id = window.setTimeout(() => setPipDone(false), 2400);
+    return () => window.clearTimeout(id);
+  }, [busy, run.error]);
 
   useEffect(() => {
     if (!jumpTo) return;
@@ -638,6 +660,8 @@ export default function App() {
     setChatsLoaded(true);
     api.listRecipeRuns().then(setRecipeRuns).catch(() => {});
   }, []);
+
+  usePhoneRuns(run.follow, () => void loadConversations());
 
   // A reply that finishes while the person is in another chat or another app
   // marks its chat in the sidebar and, unless turned off, sends a notification.
@@ -781,11 +805,12 @@ export default function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectPage, setProjectPage] = useState<string | null>(null);
   const [projectTab, setProjectTab] = useState<"overview" | "improve">("overview");
-  // Sleep: the Dream Journal page ("latest" opens the newest night), the
+  // Sleep: Dreams lives on Memory ("latest" opens the newest night), the
   // Go to Sleep dialog, and the saved settings it starts from.
   const [journal, setJournal] = useState<string | null>(null);
   const [journalTab, setJournalTab] = useState<JournalTab>("nights");
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [memoryTab, setMemoryTab] = useState<MemoryTab>("memory");
   const [connectOpen, setConnectOpen] = useState(false);
   const [memoryFocus, setMemoryFocus] = useState<string | null>(null);
   const [contextChips, setContextChips] = useState<ContextChip[]>([]);
@@ -1163,7 +1188,7 @@ export default function App() {
 
   const windowTitle =
     section === "explore"
-      ? "Model Hub"
+      ? "Models"
       : section === "compare"
         ? (current?.title ?? "Compare")
         : section === "test"
@@ -1376,8 +1401,10 @@ export default function App() {
     setView("chat");
     setSelectedId(null);
     setProjectPage(null);
-    setMemoryOpen(false);
+    setMemoryFocus(null);
     setConnectOpen(false);
+    setMemoryTab("dreams");
+    setMemoryOpen(true);
     setJournal(night);
   };
   const openMemory = (id?: string) => {
@@ -1388,6 +1415,7 @@ export default function App() {
     setJournal(null);
     setMemoryFocus(id ?? null);
     setConnectOpen(false);
+    setMemoryTab("memory");
     setMemoryOpen(true);
   };
   const openConnect = () => {
@@ -2392,7 +2420,7 @@ export default function App() {
 
   const commands: Command[] = useMemo(
     () => [
-      { id: "go-explore", section: "Go", title: "Model hub", hint: "⌘1", icon: <ExploreIcon />, keywords: "models library explore discover", run: () => go("explore") },
+      { id: "go-explore", section: "Go", title: "Models", hint: "⌘1", icon: <ExploreIcon />, keywords: "model hub models library explore discover", run: () => go("explore") },
       { id: "go-compare", section: "Go", title: "Compare", hint: "⌘2", icon: <CompareArrowsIcon />, run: () => go("compare") },
       { id: "go-test", section: "Go", title: "Test", hint: "⌘3", icon: <ScienceIcon />, keywords: "probes", run: () => go("test") },
       { id: "go-lab", section: "Go", title: "Harness lab", hint: "⌘3", icon: <ScienceIcon />, keywords: "a/b dial experiment probes", run: openLab },
@@ -2469,7 +2497,7 @@ export default function App() {
         section: "Go",
         title: "Dream Journal",
         icon: <BookIcon />,
-        keywords: "sleep dreams morning review night",
+        keywords: "sleep dreams dream journal morning review night",
         run: () => openJournal(),
       },
       {
@@ -2625,7 +2653,23 @@ export default function App() {
         keywords: "cli path terminal command line install uninstall outrein",
         run: () => openCliTool(),
       },
-      { id: "a-set", section: "Actions", title: "Settings…", hint: "⌘,", icon: <SettingsIcon />, run: () => setSettingsOpen(true) },
+      { id: "a-set", section: "Actions", title: "Settings…", hint: "⌘,", icon: <SettingsIcon />, keywords: "preferences", run: () => setSettingsOpen(true) },
+      {
+        id: "a-phone",
+        section: "Actions",
+        title: "Add a Phone…",
+        icon: <SettingsIcon />,
+        keywords: "iphone mobile pair companion qr code",
+        run: () => openSettings("phone"),
+      },
+      {
+        id: "a-servers-search",
+        section: "Actions",
+        title: "Servers & Search…",
+        icon: <SettingsIcon />,
+        keywords: "connections mcp web search searxng brave servers",
+        run: () => openSettings("mcp"),
+      },
       ...(
         [
           ["light", "Use Light Appearance", <AppearanceLightIcon />],
@@ -3001,6 +3045,25 @@ export default function App() {
     // A new chat screen picks again; the hour is read when it does.
   }, [homeFacts, draftProject, projects, empty]);
 
+  useLayoutEffect(() => {
+    const lastUser = run.messages.reduce((at, message, index) => (message.role === "user" ? index : at), -1);
+    const turn = lastUser >= 0 ? run.messages.slice(lastUser + 1) : [];
+    const streaming = !!(run.streamingText || run.streamingThink);
+    publishPipSignals({
+      typing: !!draft.trim(),
+      busy,
+      streaming,
+      tool: busy && !streaming && livePip(turn) !== "thinking",
+      error: !!run.error,
+      done: pipDone,
+      download: !!(download && !model),
+      sleep: sleep.status.state,
+      greeting: greetingPip(greeting.why),
+    });
+    publishPipAssistant(profileId);
+  }, [draft, busy, run.messages, run.streamingText, run.streamingThink, run.error, pipDone, download, model, sleep.status.state, greeting.why, profileId]);
+  const homePip = usePipMood();
+
   // What the home screen offers besides the composer.
   const dreamTeaser: DreamTeaser | null = latestNight
     ? { line: dreamLine(latestNight), onOpen: () => openJournal(latestNight.id) }
@@ -3136,8 +3199,6 @@ export default function App() {
             onOpenModels={() => openSettings("models")}
             onOpenRunning={() => setRunningOpen(true)}
             onSleep={() => void openSleepDialog()}
-            onOpenJournal={() => openJournal()}
-            journalActive={section === "chat" && !!journal}
             onOpenMemory={() => openMemory()}
             memoryActive={section === "chat" && memoryOpen}
             onOpenConnect={openConnect}
@@ -3228,7 +3289,7 @@ export default function App() {
                   currentId={pageProject?.id ?? (selectedId ? (conversations.find((c) => c.id === selectedId)?.projectId ?? null) : (draftProject?.id ?? null))}
                   onOpen={openProject}
                   onNew={newProject}
-                  onChoose={view === "chat" && !pageProject && !selectedId && !journal ? chooseDraftProject : undefined}
+                  onChoose={view === "chat" && !pageProject && !selectedId && !memoryOpen ? chooseDraftProject : undefined}
                 />
                 <Box sx={{ width: "1px", height: 22, bgcolor: "var(--oh-separator)", flexShrink: 0 }} />
                 <Tooltip title="New chat (⌘N)">
@@ -3647,22 +3708,32 @@ export default function App() {
         {seen.includes("chat") && (
           <SectionHost active={!learning && section === "chat"}>
             {welcome ? null : memoryOpen ? (
-              <MemoryView highlightId={memoryFocus} />
+              <MemoryView
+                highlightId={memoryFocus}
+                tab={memoryTab}
+                dreamsDot={sleep.pending > 0}
+                onTabChange={(next) => {
+                  setMemoryTab(next);
+                  if (next === "dreams") setJournal((cur) => cur ?? "latest");
+                  else {
+                    setJournal(null);
+                    setJournalTab("nights");
+                  }
+                }}
+                journal={{
+                  initialNight: !journal || journal === "latest" ? null : journal,
+                  initialTab: journalTab,
+                  onOpenProject: (id) => openProject(id),
+                  onOpenRatchet: openRatchet,
+                  onOpenChat: selectChat,
+                  onSleep: () => void openSleepDialog(),
+                  onChanged: sleep.refreshPending,
+                }}
+              />
             ) : connectOpen ? (
               <ConnectView
                 onTry={askInNewChat}
                 onOpenPlugins={() => openSettings("plugins")}
-              />
-            ) : journal ? (
-              <DreamJournal
-                key={`${journal}-${journalTab}`}
-                initialNight={journal === "latest" ? null : journal}
-                initialTab={journalTab}
-                onOpenProject={(id) => openProject(id)}
-                onOpenRatchet={openRatchet}
-                onOpenChat={selectChat}
-                onSleep={() => void openSleepDialog()}
-                onChanged={sleep.refreshPending}
               />
             ) : pageProject ? (
               <ProjectView
@@ -3800,7 +3871,7 @@ export default function App() {
               <HomeView desk={{
                 projects, chats: conversations, threads: homeFacts.threads, night: homeFacts.night,
                 project: openProject, chat: selectChat, journal: openJournal,
-              }} greeting={profile ? (profile.greeting ?? `What can ${profile.name} help with?`) : greeting.text} plate={greeting.plate} pip={download && !model ? "working" : draft.trim() ? "listening" : greetingPip(greeting.why)} composer={composerEl}
+              }} greeting={profile ? (profile.greeting ?? `What can ${profile.name} help with?`) : greeting.text} plate={greeting.plate} pip={homePip} composer={composerEl}
               standing={profile ? <AssistantBird who={profile} size={80} /> : undefined}
               flock={
                 <AssistantPerch
@@ -3826,6 +3897,7 @@ export default function App() {
                       }}
                     />
                   )}
+                  {onboarded && setupLaterHidden() && <UsageAsk />}
                   {onboarded && !setupLaterHidden() && (
                     <SetUpLater
                       done={{ cli: cliStatus?.state === "installed" }}
@@ -4305,7 +4377,7 @@ export default function App() {
             .catch((e: unknown) => setError(`Couldn't change the project's folder: ${e}`));
         }}
       />
-      <RunningNow open={runningOpen} onClose={() => setRunningOpen(false)} onOpen={openJob} onOpenModels={() => openSettings("models")} status={status} />
+      <RunningNow open={runningOpen} onClose={() => setRunningOpen(false)} onOpen={openJob} onOpenModels={() => openSettings("models")} onOpenActivity={() => go("activity")} status={status} />
       <QuitConfirm
         jobs={quitJobs}
         onStay={() => setQuitJobs(null)}

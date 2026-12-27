@@ -173,7 +173,7 @@ pub fn memory() -> Option<u64> {
     machine().memory_bytes
 }
 
-/// A run in `src/discover/kitScores.json`, which the Model hub shows too.
+/// A run in `src/discover/kitScores.json`, which Models shows too.
 #[derive(Debug, Deserialize)]
 struct Shipped {
     names: Vec<String>,

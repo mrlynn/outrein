@@ -1,0 +1,1 @@
+- **Archiving works in a very large inbox.** Outrein reads only the emails you asked about, not the whole inbox first. Gmail lists are much shorter for the model, Google's question says what it is about, and long chats are summarized before the model's window is full, by the model's own count.

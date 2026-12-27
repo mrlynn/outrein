@@ -1,0 +1,84 @@
+# Outrein on your phone
+
+Pip on your phone, connected to Outrein on your Mac over your own network. The plan is in [docs/plan-mobile-app.md](../docs/plan-mobile-app.md).
+
+## Look at it in a browser
+
+```sh
+npm install
+npm run mobile:dev     # http://localhost:1430, best in a phone-sized window
+```
+
+Add these to the address to jump to a state:
+
+| Address | Shows |
+| --- | --- |
+| `?pair=0` | Perch, as if already paired |
+| `?pair=0&ask=1` | A question from Pip |
+| `?pair=0&chat=flaky` | A chat |
+| `?pair=0&mac=asleep` | The Mac asleep |
+| `?pair=0&quiet=1` | Nothing going on |
+| `&scheme=dark`, `&hour=21` | Dark, and the light at 9 pm |
+
+In a browser it always shows a demo, since only the app can reach a Mac.
+
+## Run it on an iPhone or in the simulator
+
+You need Xcode, CocoaPods (`brew install cocoapods`), and Rust's iPhone targets: `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
+
+```sh
+npm run mobile -- ios init    # once: makes the Xcode project
+npm run mobile -- ios dev     # asks which simulator or phone
+```
+
+Keep `ios dev` running while Xcode builds. If port 1430 is still taken after a failed try, `pkill -f mobile/vite.config.ts` frees it.
+
+If `rustup` isn't found in your shell, it is in `~/.cargo/bin`. `npm run mobile` looks there by itself, and tells Xcode to.
+
+After Xcode updates itself, simulators hang until you run `sudo xcodebuild -runFirstLaunch`.
+
+If Tauri says a simulator SDK is not installed, your newest simulator is older than Xcode. `ios dev` then opens Xcode instead: leave it running, pick a simulator there and press Run.
+
+## Connect it to your Mac
+
+1. In Outrein on the Mac, open Settings, then Phone, and choose **Add a phone**.
+2. On the phone, choose **Scan the code**. A simulator has no camera, so it asks for the link: choose **Copy as a link** on the Mac and paste it.
+3. Compare the three words and choose **They match** on the Mac.
+
+The two find each other by their keys, on the same network unless the Mac allows more (below). The phone keeps its key in the Keychain and tries the addresses the Mac last had. macOS and iOS each ask once whether Outrein may use the local network.
+
+## Away from home
+
+**With Tailscale.** Turn it on on the Mac and on the phone, signed in to the same account. Settings, then Phone, shows what is still to do. Open Outrein on the phone once while the two share a Wi-Fi, or while both are on Tailscale: that is when it learns the Mac's Tailscale address. Pairing works over Tailscale too.
+
+**With a relay.** In the same place, turn on **Reach this Mac without Tailscale**. Again, open Outrein on the phone once while it can reach the Mac, so it learns which relays to use. The Mac stays in touch with a relay, and the two use it to find each other. When a direct connection can be made they switch to it. Otherwise the relay passes on what they say, encrypted. It can't read that, but it sees which two devices talk, when, how much, and their internet addresses. Turned off, neither side contacts a relay.
+
+The usual relays are [iroh's free ones](https://docs.iroh.computer/concepts/relays), meant for development and testing. **Change relay** names your own. `usual_relays` in `phone-link/src/relay.rs` is the one place that decides for everyone.
+
+## Try it without your own chats
+
+To try it without your own chats, run a Mac made for tests, with a scripted model behind it. It writes the link to a file, says yes by itself, and closes after five minutes:
+
+Set `OUTREIN_PHONE_RELAY` as well to have it use a relay, such as `http://127.0.0.1:3340` for `iroh-relay --dev`.
+
+```sh
+OUTREIN_PHONE_LINK=/tmp/phone-link.txt cargo test --manifest-path src-tauri/Cargo.toml a_mac_for_a_real_phone -- --ignored --nocapture
+```
+
+What a phone can ask for is all in `phone-link/src/proto.rs`. There is no message for "always allow", a setting or a folder, so a changed app can't ask for one either.
+
+## Where things are
+
+| Path | What |
+| --- | --- |
+| `src/art/` | Feathers, the land seen through a tall window, Pip flying |
+| `src/screens/` | Pair, Perch, a chat, and a question |
+| `src/link/link.ts` | All the phone may ask of the Mac |
+| `src/link/real.ts` | The Mac, as the app reaches it |
+| `src/link/demo.ts` | The stand-in for the Mac, for browsers and "Look around first" |
+| `src-tauri/src/keeper.rs` | Calls the Mac, and calls again when it went away |
+| `../phone-link/` | The messages and the encrypted link, shared with the Mac app |
+| `src/useKeyboard.ts` | Keeps the page in place when the iPhone keyboard opens |
+| `src-tauri/` | The shell. It is a package of its own, because the Mac app's can't be built for a phone |
+
+Pip, the land, the theme and the colors come straight from the Mac app in `../src`, so a change there shows up here too. `npm run check -- mobile` checks types and the build. CI doesn't build the shell yet.

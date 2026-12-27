@@ -1,0 +1,198 @@
+import type { Chat, Entry, Link, Snapshot } from "./link";
+
+const LOCAL = "Qwen3.5 9B on Mac mini";
+
+const start = (paired: boolean, awake: boolean, quiet: boolean): Snapshot => ({
+  paired,
+  meeting: null,
+  trouble: null,
+  mac: { name: "Mac mini", awake },
+  asks: quiet || !awake
+    ? []
+    : [
+        {
+          id: "ask-1",
+          chatId: "flaky",
+          title: "Run the upload tests?",
+          why: "I changed how uploads retry, and I want to be sure nothing else broke.",
+          detail: "cargo test --manifest-path src-tauri/Cargo.toml upload -- --test-threads=1",
+          place: "~/code/outrein",
+          yes: "allow once",
+          no: "Deny",
+          macOnly: false,
+        },
+        {
+          id: "ask-2",
+          chatId: "garden",
+          title: "Change 2 files?",
+          why: "Nothing is written until you say yes.",
+          detail: "garden/march.md\ngarden/seeds.txt",
+          place: "~/Documents/Garden",
+          yes: "apply",
+          no: "Turn down",
+          macOnly: false,
+          pick: true,
+          files: [
+            {
+              path: "garden/march.md", what: "changed", added: 3, removed: 1,
+              diff: "@@ -4,5 +4,7 @@\n ## First week\n \n-Sow everything in the south bed.\n+Sow broad beans and peas in the south bed, two inches deep.\n+Cover them with fleece if frost is forecast.\n \n ## Second week\n+Start the tomatoes on the kitchen windowsill.\n",
+            },
+            { path: "garden/seeds.txt", what: "new", added: 3, removed: 0, diff: "@@ -0,0 +1,3 @@\n+Broad beans, Aquadulce\n+Peas, Feltham First\n+Tomatoes, Gardener's Delight\n" },
+          ],
+        },
+      ],
+  jobs: quiet || !awake
+    ? []
+    : [
+        { id: "photos", title: "Sorting the photo archive", status: "412 of 640", done: 412 / 640 },
+        { id: "goal", title: "Garden plan for March", status: "Reading 3 seed lists", chatId: "garden" },
+      ],
+  chats: [
+    {
+      id: "flaky",
+      title: "Fix the flaky upload test",
+      when: "Now",
+      madeBy: LOCAL,
+      status: "",
+      busy: !quiet && awake,
+      entries: [
+        { id: "f1", from: "person", text: "The upload test fails about one time in five. Can you find out why?" },
+        {
+          id: "f2",
+          from: "work",
+          steps: [
+            { id: "s1", text: "Read upload.rs", state: "done" },
+            { id: "s2", text: "Read the last 20 test runs", state: "done" },
+            { id: "s3", text: "Changed retry_after in upload.rs", state: "done" },
+            { id: "s4", text: "Run the upload tests", state: quiet || !awake ? "done" : "waiting" },
+          ],
+        },
+        ...(quiet || !awake ? [reply("f3")] : []),
+      ],
+    },
+    chat("garden", "Garden plan for March", "20 min", "Which seeds should go in first?", "Broad beans and peas can go out in early March. Keep the tomatoes on a windowsill until the frosts are over."),
+    chat("letter", "Reply to the landlord", "Yesterday", "Make this friendlier, but keep the date.", "Here is a warmer version. The date is still the 14th."),
+    chat("lifetimes", "Explain Rust lifetimes", "Tuesday", "Explain lifetimes like I'm new.", "A lifetime is how long a borrowed thing can be trusted to exist."),
+  ],
+});
+
+function reply(id: string): Entry {
+  return {
+    id,
+    from: "pip",
+    text: "**All 14 upload tests pass**, ten runs in a row.\n\n- The test and the server both waited exactly two seconds, so whichever woke first won.\n- I gave the retry a small random delay.\n\nThe change is one line in `upload.rs`, ready for you to look at on the Mac.",
+  };
+}
+
+function chat(id: string, title: string, when: string, ask: string, answer: string): Chat {
+  return {
+    id,
+    title,
+    when,
+    madeBy: LOCAL,
+    status: "",
+    busy: false,
+    entries: [
+      { id: `${id}-1`, from: "person", text: ask },
+      { id: `${id}-2`, from: "pip", text: answer },
+    ],
+  };
+}
+
+const paper = new WeakSet<Link>();
+/** Whether this is the tour, and not somebody's Mac. */
+export const touring = (link: Link) => paper.has(link);
+
+/** A Mac made of paper: enough to walk every screen without one. */
+export function demoLink({ params = new URLSearchParams(location.search), paired = params.get("pair") === "0", onLeave }: {
+  params?: URLSearchParams;
+  paired?: boolean;
+  onLeave?: () => void;
+} = {}): Link {
+  let now = start(paired, params.get("mac") !== "asleep", params.get("quiet") === "1");
+  const heard = new Set<() => void>();
+  const set = (next: Partial<Snapshot>) => {
+    now = { ...now, ...next };
+    heard.forEach((f) => f());
+  };
+  const edit = (id: string, change: (c: Chat) => Partial<Chat>) =>
+    set({ chats: now.chats.map((c) => (c.id === id ? { ...c, ...change(c) } : c)) });
+  const later = (ms: number, f: () => void) => window.setTimeout(f, ms);
+  let n = 0;
+  let meet: number[] = [];
+
+  function write(chatId: string, whole: Entry & { from: "pip" }) {
+    const words = whole.text.split(/(?<=\s)/);
+    let shown = 0;
+    edit(chatId, (c) => ({ entries: [...c.entries, { ...whole, text: "", writing: true }] }));
+    const timer = window.setInterval(() => {
+      shown += 1;
+      const over = shown >= words.length || !now.chats.find((c) => c.id === chatId)?.busy;
+      edit(chatId, (c) => ({
+        busy: !over,
+        entries: c.entries.map((e) => (e.id === whole.id ? { ...whole, text: words.slice(0, shown).join(""), writing: !over } : e)),
+      }));
+      if (over) clearInterval(timer);
+    }, 55);
+  }
+
+  const link: Link = {
+    get: () => now,
+    subscribe(changed) {
+      heard.add(changed);
+      return () => heard.delete(changed);
+    },
+    pair() {
+      set({ meeting: { is: "calling" } });
+      meet = [
+        later(900, () => set({ meeting: { is: "words", words: "marsh, wren, copper" } })),
+        later(4200, () => set({ meeting: null, paired: true })),
+      ];
+    },
+    cancelPair() {
+      meet.forEach(clearTimeout);
+      set({ meeting: null });
+    },
+    tour: () => set({ paired: true }),
+    leave: () => (onLeave ? onLeave() : set({ paired: false })),
+    open: () => {},
+    seen: () => set({ trouble: null }),
+    send(chatId, text) {
+      const id = chatId ?? `new-${++n}`;
+      const said: Entry = { id: `said-${++n}`, from: "person", text, waiting: now.mac.awake ? undefined : "mac" };
+      if (chatId) edit(id, (c) => ({ when: "Now", busy: now.mac.awake, entries: [...c.entries, said] }));
+      else set({ chats: [{ id, title: text.length > 38 ? `${text.slice(0, 36).trimEnd()}…` : text, when: "Now", madeBy: LOCAL, status: "", busy: now.mac.awake, entries: [said] }, ...now.chats] });
+      if (now.mac.awake)
+        later(1500, () => write(id, { id: `pip-${++n}`, from: "pip", text: "You are only looking around, so there is no Mac behind this. Once you connect yours, my answers are written there and appear here as they come." }));
+      return id;
+    },
+    confirm: async () => true,
+    answer(askId, answer, files) {
+      const ask = now.asks.find((a) => a.id === askId);
+      if (!ask) return;
+      set({ asks: now.asks.filter((a) => a.id !== askId) });
+      if (ask.pick) {
+        const text = answer === "deny" ? "All right, I’ll leave both files as they are." : files?.length === ask.files?.length ? "Both files are written." : "I wrote the one you picked and left the other.";
+        later(700, () => write(ask.chatId, { id: `${askId}-done`, from: "pip", text }));
+        return;
+      }
+      const mark = (state: "running" | "done" | "denied") =>
+        edit(ask.chatId, (c) => ({
+          entries: c.entries.map((e) => (e.from === "work" ? { ...e, steps: e.steps.map((s) => (s.id === "s4" ? { ...s, state } : s)) } : e)),
+        }));
+      if (answer === "deny") {
+        mark("denied");
+        later(700, () => write(ask.chatId, { id: "f3", from: "pip", text: "All right, I won't run them. The change is in upload.rs if you want to look first." }));
+        return;
+      }
+      mark("running");
+      later(2600, () => {
+        mark("done");
+        write(ask.chatId, reply("f3") as Entry & { from: "pip" });
+      });
+    },
+    stop: (chatId) => edit(chatId, () => ({ busy: false })),
+  };
+  paper.add(link);
+  return link;
+}

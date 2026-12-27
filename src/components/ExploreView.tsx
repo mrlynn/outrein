@@ -322,7 +322,7 @@ export function ExploreView({
 
   return (
     <ScreenFrame
-      title="Model hub"
+      title="Models"
       active={active}
       layout="workspace"
       width={1680}
@@ -334,7 +334,7 @@ export function ExploreView({
         <Box sx={{ px: 5, pb: 1.5, flexShrink: 0 }}>
           <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
             <TabBar
-              label="Model hub"
+              label="Models"
               panelId="model-hub"
               value={tab}
               onChange={setTab}

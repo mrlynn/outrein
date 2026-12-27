@@ -1,0 +1,2 @@
+- **Read and apply Pip's file changes on the phone.** Each file opens to what would be added and removed. Leave one out if you like, then hold the feather to apply the rest.
+- **A long change is never cut short on the phone.** If all of it doesn't fit, it waits for you on the Mac.

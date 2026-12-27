@@ -40,7 +40,7 @@ interface Props {
   /** The tab to start on, and a plugin's details to open (preview harness). */
   startTab?: HubTab;
   startDetail?: string;
-  /** Opens another Settings tab (Connections, Agent & Tools). */
+  /** Opens another Settings tab (Servers & Search, Agent & Tools). */
   onOpenTab?: (tab: "mcp" | "tools") => void;
 }
 

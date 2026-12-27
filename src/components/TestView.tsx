@@ -292,7 +292,7 @@ export function TestView({
                 Models
               </Typography>
               {models.length === 0 && (
-                <EmptyState title="No installed models yet" body="Pull one from the Model hub, then run the probes." />
+                <EmptyState title="No installed models yet" body="Pull one from Models, then run the probes." />
               )}
               <Box sx={{ display: "flex", flexDirection: "column", mb: 2.5 }}>
                 {models.map((model, index) => {

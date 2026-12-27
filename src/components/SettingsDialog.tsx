@@ -20,6 +20,7 @@ import {
   TableCell,
   TableHead,
   TableRow,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import DnsIcon from "@mui/icons-material/DnsOutlined";
@@ -35,9 +36,11 @@ import { BackendsSection } from "./BackendsSection";
 import { LlamaEngineSection } from "./LlamaEngineSection";
 import { CommandRulesSection } from "./CommandRulesSection";
 import { GitSection } from "./GitSection";
+import { PhoneSection } from "./PhoneSection";
 import { ComputerUseSection } from "./ComputerUseSection";
 import { HooksSection } from "./HooksSection";
 import { MemorySection } from "./MemorySection";
+import PhoneTabIcon from "@mui/icons-material/PhoneIphoneRounded";
 import MemoryTabIcon from "@mui/icons-material/PsychologyOutlined";
 import { SubagentsSection } from "./SubagentsSection";
 import { SkillsSection } from "./SkillsSection";
@@ -84,10 +87,11 @@ const tabs = [
   { id: "memory", label: "Memory", Icon: MemoryTabIcon },
   { id: "models", label: "Models", Icon: DnsIcon },
   { id: "tools", label: "Agent & Tools", Icon: BuildIcon },
-  { id: "mcp", label: "Connections", Icon: CableIcon },
+  { id: "mcp", label: "Servers", name: "Servers & Search", Icon: CableIcon },
   { id: "plugins", label: "Plugins", Icon: ExtensionIcon },
   { id: "images", label: "Images", Icon: ImageIcon },
   { id: "sleep", label: "Sleep", Icon: SleepTabIcon },
+  { id: "phone", label: "Phone", Icon: PhoneTabIcon },
   { id: "advanced", label: "Advanced", Icon: HookIcon },
 ] as const;
 
@@ -257,36 +261,48 @@ export function SettingsDialog({ open, onClose, workspace, initialTab, onCliInst
           borderBottom: "0.5px solid var(--oh-separator)",
         }}
       >
-        {tabs.map(({ id, label, Icon }) => (
-          <Box
-            key={id}
-            component="button"
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            tabIndex={tab === id ? 0 : -1}
-            onClick={() => setTab(id)}
-            sx={{
-              all: "unset",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              gap: 0.25,
-              minWidth: 76,
-              px: 0.75,
-              py: 0.85,
-              borderRadius: "10px",
-              fontSize: 13,
-              color: tab === id ? "var(--oh-accent)" : "var(--oh-label-2)",
-              bgcolor: tab === id ? "var(--oh-fill)" : "transparent",
-              "&:hover": { bgcolor: "var(--oh-fill)" },
-              "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
-            }}
-          >
-            <Icon sx={{ fontSize: 20 }} />
-            {label}
-          </Box>
-        ))}
+        {tabs.map((item) => {
+          const accessible = "name" in item ? item.name : item.label;
+          const button = (
+            <Box
+              key={item.id}
+              component="button"
+              type="button"
+              role="tab"
+              aria-label={accessible}
+              aria-selected={tab === item.id}
+              tabIndex={tab === item.id ? 0 : -1}
+              onClick={() => setTab(item.id)}
+              sx={{
+                all: "unset",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 0.25,
+                minWidth: 76,
+                px: 0.75,
+                py: 0.85,
+                borderRadius: "10px",
+                fontSize: 13,
+                whiteSpace: "nowrap",
+                color: tab === item.id ? "var(--oh-accent)" : "var(--oh-label-2)",
+                bgcolor: tab === item.id ? "var(--oh-fill)" : "transparent",
+                "&:hover": { bgcolor: "var(--oh-fill)" },
+                "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" },
+              }}
+            >
+              <item.Icon sx={{ fontSize: 20 }} />
+              {item.label}
+            </Box>
+          );
+          return accessible === item.label ? (
+            button
+          ) : (
+            <Tooltip key={item.id} title={accessible}>
+              {button}
+            </Tooltip>
+          );
+        })}
       </Box>
       <DialogContent sx={{ minHeight: 360, pt: "16px !important" }}>
         {tab === "general" && <GeneralSection onCliInstalled={onCliInstalled} onShowWelcome={onShowWelcome} onImport={onImport} onData={onData} />}
@@ -508,6 +524,12 @@ export function SettingsDialog({ open, onClose, workspace, initialTab, onCliInst
         )}
         {tab === "mcp" && (
           <>
+            <Typography component="h2" sx={{ fontSize: 17, fontWeight: 700, mb: 0.75 }}>
+              Servers & Search
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+              MCP servers and web search. Calendar, Reminders and other apps are on Connect apps.
+            </Typography>
             <McpServersSection onToolsChanged={reloadTools} />
             <SectionHeading id="settings-web">Web search</SectionHeading>
             <WebSearchSection onSaved={reloadTools} />
@@ -516,6 +538,7 @@ export function SettingsDialog({ open, onClose, workspace, initialTab, onCliInst
         {tab === "plugins" && <PluginsSection onToolsChanged={reloadTools} onOpenTab={(t) => setTab(t)} />}
         {tab === "images" && <ImageGenSection />}
         {tab === "sleep" && <SleepSection />}
+        {tab === "phone" && <PhoneSection />}
         {tab === "advanced" && (
           <>
             <SectionHeading id="settings-hooks" first>
