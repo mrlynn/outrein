@@ -43,6 +43,8 @@ pub enum Request {
     },
     /// Yes, this once, or no.
     Answer { id: String, yes: bool },
+    /// Yes to these files of a review, by path, and no to its others.
+    Apply { id: String, files: Vec<String> },
     /// Stop a running job.
     Stop { job: String },
     /// Is the Mac still there?
@@ -116,6 +118,31 @@ pub struct Ask {
     pub no: String,
     /// It can only be answered on the Mac.
     pub mac_only: bool,
+    /// What would change in which files, all of it. Empty when it's no edit.
+    #[serde(default)]
+    pub files: Vec<FileChange>,
+    /// The files can be said yes to one by one, with [`Request::Apply`].
+    #[serde(default)]
+    pub pick: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileChange {
+    pub path: String,
+    pub what: Change,
+    pub added: u32,
+    pub removed: u32,
+    /// Its hunks, as a unified diff writes them.
+    pub diff: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Change {
+    New,
+    Changed,
+    Deleted,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

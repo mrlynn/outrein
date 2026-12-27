@@ -100,7 +100,11 @@ fn is_them(_: &tauri::AppHandle) -> bool {
 
 #[tauri::command]
 async fn link_please(link: Link<'_>, shown: State<'_, Shown>, what: Request) -> Result<(), String> {
-    if matches!(what, Request::Answer { yes: true, .. }) && !shown.take() {
+    let yes = matches!(
+        what,
+        Request::Answer { yes: true, .. } | Request::Apply { .. }
+    );
+    if yes && !shown.take() {
         return Err("Hold the feather again, so Pip knows it is you.".into());
     }
     link.please(what).await

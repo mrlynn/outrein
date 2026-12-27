@@ -3,12 +3,14 @@
 use std::collections::{HashMap, HashSet};
 
 use outrein_phone_link::{
-    Ask, ChatLine, ChatUpdate, ENTRIES, Entry, Home, Job, Request, Step, StepState,
+    Ask, Change, ChatLine, ChatUpdate, ENTRIES, Entry, FileChange, Home, Job, Request, Step,
+    StepState,
 };
 use serde_json::Value;
 
 use super::hub;
 use crate::agent::{AskKind, Decision};
+use crate::changeset::{self, ChangesetDecision, ChangesetView};
 use crate::db::{self, Message, StoredToolCall};
 use crate::error::AppResult;
 use crate::plan::PlanDecision;
@@ -176,9 +178,17 @@ pub fn asks(state: &AppState) -> AppResult<Vec<Ask>> {
             AskKind::Branch => ("make the branch", "Stay on this branch"),
             _ => ("allow once", "Deny"),
         };
+        let diff = call.as_ref().and_then(|c| c.diff.as_deref());
         let too_much = detail
             .as_ref()
-            .is_none_or(|d| d.chars().count() > LONGEST_ASK);
+            .is_none_or(|d| d.chars().count() > LONGEST_ASK)
+            || diff.is_some_and(|d| !crate::diff::is_whole(d));
+        let files = match (&call, diff) {
+            (Some(c), Some(d)) if !too_much && more.detail.is_none() => {
+                path_of(&c.arguments).and_then(|p| one_file(p, d))
+            }
+            _ => None,
+        };
         out.push(Ask {
             id: tool_id(&call_id, more.turn),
             title: match (kind, command) {
@@ -199,6 +209,8 @@ pub fn asks(state: &AppState) -> AppResult<Vec<Ask>> {
             yes: yes.into(),
             no: no.into(),
             mac_only: too_much,
+            files: files.into_iter().collect(),
+            pick: false,
             chat_id: chat,
         });
     }
@@ -213,20 +225,38 @@ pub fn asks(state: &AppState) -> AppResult<Vec<Ask>> {
             place: place(&chat)?,
             yes: "approve the plan".into(),
             no: "Reject the plan".into(),
+            files: Vec::new(),
+            pick: false,
             chat_id: chat,
         });
     }
     for (id, chat) in reviews {
+        let files = match changeset::load(&conn, &id) {
+            Ok(review) => changes(&review),
+            Err(_) => None,
+        };
+        let mac_only = files.is_none();
+        let files = files.unwrap_or_default();
         out.push(Ask {
             id: format!("review:{id}"),
-            title: "Changes to look at".into(),
-            why: "Pip changed some files and waits for you to read them.".into(),
-            detail: "Files are easier to compare on a big screen, so these wait on your Mac."
-                .into(),
+            title: match files.as_slice() {
+                [] => "Changes to look at".into(),
+                [one] => format!("Change {}?", name_of(&one.path)),
+                all => format!("Change {} files?", all.len()),
+            },
+            why: "Nothing is written until you say yes.".into(),
+            detail: if mac_only {
+                "These are easier to compare on a big screen, so they wait on your Mac.".into()
+            } else {
+                let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+                paths.join("\n")
+            },
             place: place(&chat)?,
-            yes: String::new(),
-            no: String::new(),
-            mac_only: true,
+            yes: "apply".into(),
+            no: "Turn down".into(),
+            mac_only,
+            pick: !mac_only,
+            files,
             chat_id: chat,
         });
     }
@@ -283,6 +313,81 @@ fn all_of(call: &StoredToolCall) -> String {
     lines.join("\n")
 }
 
+fn name_of(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+/// All of a review, or none when a phone can't show all of it.
+fn changes(review: &ChangesetView) -> Option<Vec<FileChange>> {
+    let mut size = 0;
+    let mut files = Vec::new();
+    for f in &review.files {
+        if f.binary {
+            return None;
+        }
+        let diff = if f.hunks.is_empty() {
+            f.unified.clone()
+        } else {
+            let hunks = f.hunks.iter().map(|h| format!("{}\n{}", h.header, h.body));
+            hunks.collect()
+        };
+        size += diff.chars().count();
+        files.push(FileChange {
+            path: f.path.clone(),
+            what: match (f.deleted, f.existed) {
+                (true, _) => Change::Deleted,
+                (_, false) => Change::New,
+                _ => Change::Changed,
+            },
+            added: f.additions,
+            removed: f.deletions,
+            diff,
+        });
+    }
+    (size <= LONGEST_ASK && !files.is_empty()).then_some(files)
+}
+
+/// The one file a call would write, from the diff kept with it.
+fn one_file(path: &str, diff: &str) -> Option<FileChange> {
+    let hunks = &diff[diff.find("@@ ")?..];
+    let count = |c: char| hunks.lines().filter(|l| l.starts_with(c)).count() as u32;
+    Some(FileChange {
+        path: path.into(),
+        what: if diff.starts_with("--- /dev/null") {
+            Change::New
+        } else {
+            Change::Changed
+        },
+        added: count('+'),
+        removed: count('-'),
+        diff: hunks.into(),
+    })
+}
+
+/// Yes to these files of a waiting review, and no to its others. None of them
+/// is a no to all. False when it isn't waiting, or has no such file.
+pub fn apply(state: &AppState, id: &str, files: &[String], phone: &str) -> bool {
+    let Some(id) = id.strip_prefix("review:") else {
+        return false;
+    };
+    let waiting = state.reviews.lock().unwrap();
+    let Some(chat) = waiting.get(id).map(|r| r.conversation_id.clone()) else {
+        return false;
+    };
+    drop(waiting);
+    let Ok(review) = changeset::load(&state.db.lock().unwrap(), id) else {
+        return false;
+    };
+    let known = |path: &String| review.files.iter().any(|f| f.path == *path);
+    if !files.is_empty() && (changes(&review).is_none() || !files.iter().all(known)) {
+        return false;
+    }
+    let mut decision = ChangesetDecision::apply_all(&review);
+    decision.files.retain(|f| files.contains(&f.path));
+    note(state, &chat, !files.is_empty(), phone);
+    runtime::respond_waiting_changeset(state, id, decision)
+}
+
 /// A phone's answer. Only a yes to this one ask, or a no: "always" can't be
 /// said here. False when it isn't waiting any more. Gives back the call it
 /// answered, so the window can drop its buttons.
@@ -297,6 +402,10 @@ pub fn answer(state: &AppState, id: &str, yes: bool, phone: &str) -> Option<Stri
         };
         note(state, &chat, yes, phone);
         return runtime::respond_plan(state, id.into(), decision).then(String::new);
+    }
+    if id.starts_with("review:") {
+        // A yes names its files, so it comes as `apply`.
+        return (!yes && apply(state, id, &[], phone)).then(String::new);
     }
     let (turn, call) = id.strip_prefix("tool:")?.split_once(':')?;
     if yes && asks(state).ok()?.iter().any(|a| a.id == id && a.mac_only) {
@@ -643,7 +752,26 @@ pub fn sensible(what: &Request) -> bool {
         Request::Open { chat } => chat.as_deref().is_none_or(id),
         Request::Say { chat, id: said, .. } => id(chat) && id(said),
         Request::Answer { id: ask, .. } => id(ask),
+        Request::Apply { id: ask, files } => id(ask) && !files.is_empty(),
         Request::Stop { job } => id(job),
         Request::Ping => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_that_is_cut_short_stays_on_the_mac() {
+        let whole = crate::diff::unified("notes/a.md", "one\ntwo\n", "one\n-- 2\n", true);
+        let file = one_file("notes/a.md", &whole).unwrap();
+        assert_eq!(
+            (file.what, file.added, file.removed),
+            (Change::Changed, 1, 1)
+        );
+        assert!(file.diff.starts_with("@@ "));
+        let long = crate::diff::unified("a", "", &"a line of text\n".repeat(3000), false);
+        assert!(crate::diff::is_whole(&whole) && !crate::diff::is_whole(&long));
     }
 }

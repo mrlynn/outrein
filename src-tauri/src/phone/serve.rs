@@ -671,6 +671,14 @@ fn please(host: &AnyHost, phone: &str, re: u32, what: Request, done: mpsc::Sende
                     let over = "Pip isn't waiting for that any more.";
                     call.is_none().then(|| over.into())
                 }
+                Request::Apply { id, files } => {
+                    let done = on_host(&host, move |h| view::apply(h.state(), &id, &files, &phone));
+                    let done = done.await == Some(true);
+                    menubar::changed();
+                    hub::changed();
+                    let over = "Pip isn't waiting for that any more.";
+                    (!done).then(|| over.into())
+                }
                 Request::Stop { job } => {
                     let stopped = on_host(&host, move |h| h.stop(&job)).await;
                     hub::changed();
@@ -810,7 +818,7 @@ fn prepare(state: &AppState, chat: &str) -> AppResult<Ready> {
 mod tests {
     use super::*;
     use crate::agent::tests::{fake_ollama, state_for, workspace_with};
-    use outrein_phone_link::{Entry, StepState, connect};
+    use outrein_phone_link::{Change, Entry, StepState, connect};
 
     struct Bench {
         state: AppState,
@@ -940,11 +948,20 @@ mod tests {
             let say = json!({ "role": "assistant", "content": text });
             format!("{}\n", json!({ "message": say, "done": true }))
         };
+        let edit = |path: &str, content: &str| json!({ "function": { "name": "write_file", "arguments": { "path": path, "content": content } } });
+        let edits = {
+            let calls = [edit("a.txt", "b"), edit("new.txt", "n")];
+            let say = json!({ "role": "assistant", "content": "", "tool_calls": calls });
+            format!("{}\n", json!({ "message": say, "done": true }))
+        };
         let (url, _) = fake_ollama(vec![
             step("echo yes > said.txt"),
             end("It is written."),
             step("echo no > never.txt"),
             end("Then I won't."),
+            edits,
+            end("Both are ready."),
+            end("Only the first, then."),
         ])
         .await;
         let state = state_for(&url);
@@ -953,7 +970,9 @@ mod tests {
             let conn = state.db.lock().unwrap();
             // "Always allow" on the Mac doesn't reach the phone: it still asks below.
             db::set_setting(&conn, &crate::agent::permission_key("run_shell"), "allow").unwrap();
-            db::create_conversation(&conn, Some("m".into()), Some(ws.clone())).unwrap()
+            let chat = db::create_conversation(&conn, Some("m".into()), Some(ws.clone())).unwrap();
+            db::set_review_edits(&conn, &chat.id, Some(true)).unwrap();
+            chat
         };
         let bench = Arc::new(Bench {
             state,
@@ -1082,6 +1101,50 @@ mod tests {
         let answered = events.iter().filter(|(n, _)| n == "approval-answered");
         assert_eq!(answered.count(), 2);
 
+        // Files are read on the phone, and said yes to one by one.
+        assert_eq!(p.please(write("4")).await, None);
+        for file in ["a.txt", "new.txt"] {
+            p.until("an edit", |p| {
+                let ask = p.home.asks.first();
+                ask.is_some_and(|a| !a.pick && a.files.first().is_some_and(|f| f.path == file))
+            })
+            .await;
+            let yes = Request::Answer {
+                id: p.home.asks[0].id.clone(),
+                yes: true,
+            };
+            assert_eq!(p.please(yes).await, None);
+        }
+        assert!(!at("new.txt").exists());
+        p.until("a review", |p| p.home.asks.first().is_some_and(|a| a.pick))
+            .await;
+        let ask = p.home.asks[0].clone();
+        assert!(!ask.mac_only);
+        assert_eq!(ask.title, "Change 2 files?");
+        let file = &ask.files[0];
+        assert_eq!((file.path.as_str(), file.what), ("a.txt", Change::Changed));
+        assert_eq!((file.added, file.removed), (1, 1));
+        assert!(file.diff.contains("\n-a\n+b\n"), "{}", file.diff);
+        assert_eq!(ask.files[1].what, Change::New);
+        let apply = |files: &[&str]| Request::Apply {
+            id: ask.id.clone(),
+            files: files.iter().map(ToString::to_string).collect(),
+        };
+        // A yes that doesn't say to what, or names something else.
+        let blind = Request::Answer {
+            id: ask.id.clone(),
+            yes: true,
+        };
+        assert!(p.please(blind).await.is_some());
+        assert!(p.please(apply(&[])).await.is_some());
+        assert!(p.please(apply(&["a.txt", "c.txt"])).await.is_some());
+        assert!(!at("new.txt").exists());
+        assert_eq!(p.please(apply(&["a.txt"])).await, None);
+        assert!(p.please(apply(&["new.txt"])).await.is_some());
+        p.until("the third reply", over).await;
+        assert_eq!(std::fs::read_to_string(at("a.txt")).unwrap(), "b");
+        assert!(!at("new.txt").exists());
+
         // Removing it ends the link, and it is a stranger again.
         let id = key.public().to_string();
         remove(&host, &id).unwrap();
@@ -1107,7 +1170,14 @@ mod tests {
         let call =
             json!({ "function": { "name": "run_shell", "arguments": { "command": command } } });
         let ask = json!({ "role": "assistant", "content": "I'll note the order down for you.", "tool_calls": [call] });
-        let mut says = vec![ask];
+        let edit = |path: &str, content: &str| json!({ "function": { "name": "write_file", "arguments": { "path": path, "content": content } } });
+        let march = "# March\n\n1. Broad beans, outside\n2. Peas, along the south fence where it stays dry\n3. Tomatoes, on the windowsill\n";
+        let edits = json!({ "role": "assistant", "content": "I'll put the plan in order.", "tool_calls": [
+            edit("seeds.txt", "beans, peas\ntomatoes, not before May"),
+            edit("plan/march.md", march),
+        ] });
+        let reply = json!({ "role": "assistant", "content": "Broad beans and peas can go out in early March." });
+        let mut says = vec![ask, reply, edits];
         says.extend((0..20).map(|_| {
             json!({ "role": "assistant", "content": "Broad beans and peas can go out in early March.\n\nKeep the tomatoes on a windowsill until the frosts are over." })
         }));
@@ -1120,6 +1190,8 @@ mod tests {
             let conn = state.db.lock().unwrap();
             let chat = db::create_conversation(&conn, Some("m".into()), Some(ws.clone())).unwrap();
             db::rename_conversation(&conn, &chat.id, "Garden plan for March").unwrap();
+            db::set_review_edits(&conn, &chat.id, Some(true)).unwrap();
+            db::set_setting(&conn, &crate::agent::permission_key("write_file"), "allow").unwrap();
         }
         let host: AnyHost = Arc::new(Bench {
             state,

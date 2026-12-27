@@ -126,3 +126,16 @@ test("when", () => {
   const ago = (hours: number) => when(now - hours * 3_600_000, now);
   expect([ago(0), ago(0.5), ago(24), ago(72)]).toEqual(["Now", "30 min", "Yesterday", "Wednesday"]);
 });
+
+test("a yes to some files names them, and any other answer is a yes or a no", async () => {
+  const l = await link();
+  l.answer("review:1", "allow", ["a.md"]);
+  l.answer("review:2", "deny");
+  l.answer("tool:1:x", "allow");
+  await turn();
+  expect(asked.filter((a) => a.ask === "apply" || a.ask === "answer")).toEqual([
+    { ask: "apply", id: "review:1", files: ["a.md"] },
+    { ask: "answer", id: "review:2", yes: false },
+    { ask: "answer", id: "tool:1:x", yes: true },
+  ]);
+});

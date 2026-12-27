@@ -19,6 +19,19 @@ export interface Ask {
   no: string;
   /** Too big or too fiddly for a phone. It waits on the Mac. */
   macOnly: boolean;
+  /** What would change in which files. Absent or empty when it is no edit. */
+  files?: FileChange[];
+  /** The files can be said yes to one by one. */
+  pick?: boolean;
+}
+
+export interface FileChange {
+  path: string;
+  what: "new" | "changed" | "deleted";
+  added: number;
+  removed: number;
+  /** All of its hunks, as a unified diff writes them. */
+  diff: string;
 }
 
 export interface Job {
@@ -89,7 +102,8 @@ export interface Link {
   send(chatId: string | null, text: string): string;
   /** Face ID, a fingerprint or the passcode, before a yes. False when it wasn’t them. */
   confirm(): Promise<boolean>;
-  answer(askId: string, answer: "allow" | "deny"): void;
+  /** `files` says to which, for an ask that lets them be picked. The rest are turned down. */
+  answer(askId: string, answer: "allow" | "deny", files?: string[]): void;
   stop(chatId: string): void;
   /** The person has seen the trouble. */
   seen(): void;
