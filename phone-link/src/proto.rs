@@ -6,6 +6,15 @@ use serde::{Deserialize, Serialize};
 /// The two apps talk only when this is the same on both.
 pub const VERSION: u32 = 1;
 
+/// What a Mac can do beyond the first [`VERSION`]. A phone only asks for what
+/// the Mac's level holds, since an older Mac hangs up on words it doesn't know.
+///
+/// 1: [`Request::Keep`]
+pub const LEVEL: u32 = 1;
+
+/// Chats a phone may keep at once.
+pub const KEPT: usize = 12;
+
 /// Why something couldn't be said when Pip is still writing in that chat. The
 /// phone keeps it and says it next.
 pub const BUSY: &str = "busy";
@@ -34,6 +43,9 @@ pub enum ToMac {
 pub enum Request {
     /// Follow this chat, or none.
     Open { chat: Option<String> },
+    /// Send these chats once, to read when the Mac is out of reach. Answered
+    /// with a [`ToPhone::Kept`] for each that is still there.
+    Keep { chats: Vec<String> },
     /// Say something. `chat` may be a new id. `id` is the phone's own for the
     /// message, so one that is sent twice is only said once.
     Say {
@@ -69,6 +81,9 @@ pub enum ToPhone {
         /// hasn't turned that on.
         #[serde(default)]
         relays: Vec<String>,
+        /// The Mac's [`LEVEL`].
+        #[serde(default)]
+        level: u32,
     },
     /// The Mac hangs up after this.
     Refused {
@@ -76,6 +91,8 @@ pub enum ToPhone {
     },
     Home(Home),
     Chat(ChatUpdate),
+    /// All of a chat, to keep on the phone.
+    Kept(ChatUpdate),
     Done {
         re: u32,
         error: Option<String>,

@@ -85,6 +85,9 @@ export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => vo
         <div className="entries" role="log">
           {chat.entries.map((e) => <EntryView key={e.id} entry={e} />)}
         </div>
+        {chat.missing && !mac.looking && (
+          <p className="note missing">This chat isn’t on your phone, which keeps only the latest ones. It opens when your Mac is back.</p>
+        )}
         {ask && (
           <ButtonBase className="ask-card in-chat" onClick={() => onAsk(ask)}>
             <span className="ask-card-words">

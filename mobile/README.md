@@ -75,6 +75,7 @@ What a phone can ask for is all in `phone-link/src/proto.rs`. There is no messag
 | `src/screens/` | Pair, Perch, a chat, and a question |
 | `src/link/link.ts` | All the phone may ask of the Mac |
 | `src/link/real.ts` | The Mac, as the app reaches it |
+| `src/link/shelf.ts` | The latest chats, kept to read while the Mac is away |
 | `src/link/demo.ts` | The stand-in for the Mac, for browsers and "Look around first" |
 | `src-tauri/src/keeper.rs` | Calls the Mac, and calls again when it went away |
 | `../phone-link/` | The messages and the encrypted link, shared with the Mac app |

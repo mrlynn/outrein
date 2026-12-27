@@ -146,6 +146,7 @@ html[data-typing] .composer { margin-bottom: 10px; }
 .answer th, .answer td { padding: 7px 14px 7px 0; border-bottom: 1px solid var(--oh-separator); text-align: left; font-variant-numeric: tabular-nums; vertical-align: top; }
 .answer th { font-weight: 600; color: var(--oh-label-2); }
 .note { font-size: 15px; color: var(--oh-label-2); }
+.note.missing { margin: 18px var(--gutter) 0; }
 .said [role="alert"] { display: block; margin-top: 4px; color: var(--oh-label-2); }
 .work { display: grid; grid-template-columns: minmax(0, 1fr); }
 .work > button { justify-content: flex-start; gap: 10px; min-height: 44px; font: inherit; font-size: 15px; color: var(--oh-label-2); }
@@ -154,8 +155,8 @@ html[data-typing] .composer { margin-bottom: 10px; }
 .work li svg { color: var(--oh-engrave); flex: none; }
 .work li > span { flex: 1; min-width: 0; line-height: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .work li em { font-style: normal; font-size: 14px; line-height: 30px; color: var(--oh-lamp); }
-.work li:is([data-state="waiting"], [data-state="denied"], [data-state="failed"]) .barbs { opacity: 0.28; }
-.work li:is([data-state="denied"], [data-state="failed"]) em { color: var(--oh-label-2); }
+.work li:is([data-state="waiting"], [data-state="denied"], [data-state="failed"], [data-state="unfinished"]) .barbs { opacity: 0.28; }
+.work li:is([data-state="denied"], [data-state="failed"], [data-state="unfinished"]) em { color: var(--oh-label-2); }
 .work li[data-state="running"] .barbs { animation: inkin 1.4s ease-in-out infinite; }
 @keyframes inkin { 50% { opacity: 0.2; } }
 .ask-card.in-chat { width: calc(100% - 2 * var(--gutter)); margin: 18px var(--gutter) 0; }

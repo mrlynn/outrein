@@ -60,6 +60,14 @@ pub async fn phone_away(app: AppHandle, on: bool, relay: String) -> AppResult<St
     serve::status(&host).await
 }
 
+/// Whether this Mac stays awake for phones while it is plugged in.
+#[tauri::command]
+pub async fn phone_awake(app: AppHandle, on: bool) -> AppResult<Status> {
+    let host = host(app);
+    serve::stay_awake(&host, on)?;
+    serve::status(&host).await
+}
+
 #[tauri::command]
 pub async fn phone_tailscale() -> AppResult<Tailscale> {
     Ok(tailscale::look().await)

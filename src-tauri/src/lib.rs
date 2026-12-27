@@ -4,6 +4,7 @@ mod agent;
 pub mod art;
 mod attach;
 mod auto;
+mod awake;
 mod backend;
 mod backup;
 mod bakeoff;
@@ -8111,6 +8112,7 @@ pub fn run() {
             phone::commands::phone_confirm,
             phone::commands::phone_remove,
             phone::commands::phone_away,
+            phone::commands::phone_awake,
             phone::commands::phone_tailscale,
             phone::commands::phone_tailscale_show,
             activity_now,

@@ -46,7 +46,8 @@ export interface Job {
 export interface Step {
   id: string;
   text: string;
-  state: "done" | "running" | "waiting" | "denied" | "failed";
+  /** `unfinished` is a step that was going on when the Mac went away. */
+  state: "done" | "running" | "waiting" | "denied" | "failed" | "unfinished";
 }
 
 export type Entry =
@@ -66,6 +67,8 @@ export interface Chat {
   status: string;
   entries: Entry[];
   busy: boolean;
+  /** Not on this phone yet, so there is nothing to read while the Mac is away. */
+  missing?: boolean;
 }
 
 /** Meeting a Mac: calling it, comparing the words, or why it didn't work. */

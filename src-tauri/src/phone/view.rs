@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use outrein_phone_link::{
-    Ask, Change, ChatLine, ChatUpdate, ENTRIES, Entry, FileChange, Home, Job, Request, Step,
+    Ask, Change, ChatLine, ChatUpdate, ENTRIES, Entry, FileChange, Home, Job, KEPT, Request, Step,
     StepState,
 };
 use serde_json::Value;
@@ -750,6 +750,7 @@ pub fn sensible(what: &Request) -> bool {
     let id = |s: &str| !s.is_empty() && s.len() <= 200 && !s.starts_with("kit-");
     match what {
         Request::Open { chat } => chat.as_deref().is_none_or(id),
+        Request::Keep { chats } => chats.len() <= KEPT && chats.iter().all(|c| id(c)),
         Request::Say { chat, id: said, .. } => id(chat) && id(said),
         Request::Answer { id: ask, .. } => id(ask),
         Request::Apply { id: ask, files } => id(ask) && !files.is_empty(),

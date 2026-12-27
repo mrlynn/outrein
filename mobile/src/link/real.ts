@@ -1,20 +1,23 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Ask, Chat, Entry, Job, Link, Meeting, Snapshot } from "./link";
+import { atRest, Shelf, type ChatLine, type Page } from "./shelf";
 import { when } from "./when";
 
 /** What the Mac says. The same as `ToPhone` in phone-link/src/proto.rs. */
 type Said =
   | { is: "home"; asks: Ask[]; jobs: Job[]; chats: ChatLine[] }
-  | { is: "chat"; id: string; title: string; madeBy: string; busy: boolean; status: string; order: string[] | null; entries: Entry[] };
-interface ChatLine { id: string; title: string; at: number; busy: boolean }
+  /** What changed in the open chat. */
+  | ({ is: "chat"; order: string[] | null } & Page)
+  /** All of a chat, to keep. */
+  | ({ is: "kept" } & Page);
 
 type Why = "notACode" | "unreachable" | "badCode" | "declined" | "removed" | "version" | "locked";
 
 /** What the phone's own core says. The same as `News` in mobile/src-tauri/src/keeper.rs. */
 export type News =
   | { is: "mac"; name: string | null; tailscale: boolean }
-  | { is: "here"; here: boolean }
+  | { is: "here"; here: boolean; level?: number }
   | { is: "words"; words: string }
   | { is: "refused"; why: Why }
   | { is: "said"; what: Said };
@@ -48,6 +51,9 @@ const AWAY = "away";
 /** Pip is still writing in that chat. `BUSY` in phone-link/src/proto.rs. */
 const BUSY = "busy";
 
+/** The Mac can send chats to keep. `LEVEL` in phone-link/src/proto.rs. */
+const KEEPS = 1;
+
 /** How the phone's core is reached. A test has its own. */
 export interface Core {
   call<T>(command: string, args?: Record<string, unknown>): Promise<T>;
@@ -67,6 +73,8 @@ function kept(): Note[] {
     return [];
   }
 }
+
+const pageOf = ({ id, title, madeBy, busy, status, entries }: Page): Page => ({ id, title, madeBy, busy, status, entries });
 
 /** The link to the person's own Mac. Ready once it knows whether there is one. */
 export async function realLink({ onTour, core = tauri }: { onTour: () => void; core?: Core }): Promise<Link> {
@@ -91,6 +99,11 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
   /** The refusal that was shown last. The core calls again and hears it again. */
   let told: Why | null = null;
   let timer = 0;
+  let level = 0;
+  const shelf = new Shelf((text) => core.call("shelf_write", { text }));
+  /** Chats that were asked for since the Mac came back, and how new they were. */
+  const fetched = new Map<string, number>();
+  let fetching = false;
 
   const heard = new Set<() => void>();
   let now: Snapshot;
@@ -102,7 +115,9 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
   }
 
   function chat(id: string, line?: ChatLine): Chat {
-    const read = page?.id === id ? page : null;
+    const live = page?.id === id;
+    const read = live ? page : shelf.get(id);
+    const entries = read?.entries ?? [];
     const mine = notes.filter((n) => n.chat === id);
     const first = mine[0]?.text ?? "";
     return {
@@ -110,10 +125,11 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
       title: line?.title || read?.title || (first.length > 38 ? `${first.slice(0, 36).trimEnd()}…` : first),
       when: when(line?.at ?? mine[0]?.at ?? Date.now()),
       madeBy: read?.madeBy ?? "",
-      status: read?.status ?? "",
+      status: live ? (read?.status ?? "") : "",
+      missing: !read && !here && mine.length === 0,
       busy: here && (read?.busy ?? line?.busy ?? false),
       entries: [
-        ...(read?.entries ?? []),
+        ...(live && here ? entries : atRest(entries)),
         ...mine.map((n): Entry => ({ id: n.id, from: "person", text: n.text, waiting: waits(n), trouble: n.trouble })),
       ],
     };
@@ -175,6 +191,19 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
     }
   }
 
+  /** Fetches the recent chats, so they can be read when the Mac is away. */
+  async function fetchChats() {
+    if (fetching || !here || level < KEEPS) return;
+    const chats = shelf.wanted().filter((l) => l.id !== open && fetched.get(l.id) !== l.at);
+    if (!chats.length) return;
+    fetching = true;
+    for (const c of chats) fetched.set(c.id, c.at);
+    // What didn't come is asked for again when the Mac is back.
+    await please({ ask: "keep", chats: chats.map((c) => c.id) }).catch(() => {});
+    fetching = false;
+    void fetchChats();
+  }
+
   /** Lets go of what the Mac has. A chat that isn't on screen is read again when it is. */
   function settle() {
     notes = notes.filter((n) => {
@@ -192,6 +221,7 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
     for (const e of said.entries) old.set(e.id, e);
     const order = said.order ?? page?.order ?? [];
     page = { ...said, order, entries: order.flatMap((id) => old.get(id) ?? []) };
+    shelf.put(pageOf(page));
     settle();
   }
 
@@ -213,14 +243,17 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
       if (mac) meeting = null;
       else {
         [asks, jobs, lines, page, open, notes] = [[], [], [], null, null, []];
+        shelf.clear();
         keep();
       }
     } else if (n.is === "here") {
       if (here && !n.here) look();
       here = n.here;
+      level = n.level ?? 0;
       if (here) {
         answered.clear();
         full.clear();
+        fetched.clear();
         told = null;
         // The Mac doesn't remember which chat this phone had open.
         if (open) void please({ ask: "open", chat: open }).catch(() => {});
@@ -230,8 +263,11 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
     else if (n.is === "refused") refused(n.why);
     else if (n.what.is === "home") {
       ({ asks, jobs, chats: lines } = n.what);
+      shelf.list(mac ?? "", lines);
       free(lines);
-    } else {
+      void fetchChats();
+    } else if (n.what.is === "kept") shelf.put(pageOf(n.what));
+    else {
       read(n.what);
       free([n.what]);
     }
@@ -240,11 +276,14 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
   const known = await core.call<Extract<News, { is: "mac" }> | null>("link_begin");
   mac = known?.name ?? null;
   tailscale = !!known?.tailscale;
+  const old = await core.call<string | null>("shelf_read").catch(() => null);
+  // The Mac may have answered already, and knows better.
+  if (mac && !here) lines = shelf.fill(old, mac);
   look();
   draw();
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "visible") return;
+    if (document.visibilityState !== "visible") return shelf.flush();
     if (!here) look();
     void core.call("link_wake").catch(() => {});
     draw();
@@ -284,7 +323,8 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
     },
     send(chatId, text) {
       const id = chatId ?? crypto.randomUUID();
-      if (page?.id === id) before = new Set(page.entries.filter((e) => e.from === "person").map((e) => e.id));
+      const shown = page?.id === id ? page : shelf.get(id);
+      if (shown) before = new Set(shown.entries.filter((e) => e.from === "person").map((e) => e.id));
       // One that was refused has been read by now.
       notes = notes.filter((n) => n.chat !== id || !n.trouble);
       notes.push({ id: crypto.randomUUID(), chat: id, text, at: Date.now() });

@@ -1019,6 +1019,8 @@ export interface PhoneStatus {
   trouble: string | null;
   /** Phones may come from other networks too, through `relay`, or the usual ones when it is empty. */
   away: boolean;
+  /** This Mac doesn't fall asleep by itself while it is plugged in. */
+  awake: boolean;
   relay: string;
   /** A phone on another network could come in right now. */
   reachable: boolean;
@@ -4403,6 +4405,7 @@ export const api = {
   phoneUninvite: () => invoke<PhoneStatus>("phone_uninvite"),
   phoneConfirm: (yes: boolean) => invoke<PhoneStatus>("phone_confirm", { yes }),
   phoneAway: (on: boolean, relay: string) => invoke<PhoneStatus>("phone_away", { on, relay }),
+  phoneAwake: (on: boolean) => invoke<PhoneStatus>("phone_awake", { on }),
   phoneTailscale: () => invoke<Tailscale>("phone_tailscale"),
   /** Brings Tailscale's window to the front. False when it has none. */
   phoneTailscaleShow: () => invoke<boolean>("phone_tailscale_show"),

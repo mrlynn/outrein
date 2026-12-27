@@ -86,8 +86,8 @@ export function PhoneSection({ fixture, tailscale }: Props) {
                 {phones.length ? "Pip visits your phone" : "Take Pip with you"}
               </Typography>
               <Typography sx={{ mt: 1, fontSize: 15, lineHeight: 1.5, color: "text.secondary" }}>
-                See what Pip is doing, write to a chat, and allow something once. Your chats stay on this Mac
-                {status.away ? "." : ", and a phone reaches it only on a network they share."}
+                See what Pip is doing, write to a chat, and allow something once. Your phone
+                keeps a copy of your latest chats. {!status.away && "It reaches this Mac only on a network they share."}
               </Typography>
               <Button variant="contained" disabled={working} onClick={() => void act(api.phoneInvite)} sx={{ mt: 2 }}>
                 {phones.length ? "Add another phone" : "Add a phone"}
@@ -168,6 +168,14 @@ export function PhoneSection({ fixture, tailscale }: Props) {
               Off keeps them out until you turn it on again. Outrein has to be open and the Mac awake.
             </Setting>
           </Box>
+          {status.on && (
+            <Box sx={{ mt: 2 }}>
+              <Setting id="phones-awake" checked={status.awake} onChange={(on) => void act(() => api.phoneAwake(on))} title="Keep this Mac awake while it’s plugged in">
+                So a phone can always reach it. The screen still goes dark, and a closed laptop still sleeps. Without this, the
+                Mac stays awake only while a phone is here, ten minutes after, and while Pip is answering it.
+              </Setting>
+            </Box>
+          )}
           {status.on && <Away status={status} tailscale={tailscale} working={working} onChange={(on, relay) => void act(() => api.phoneAway(on, relay))} />}
         </section>
       )}

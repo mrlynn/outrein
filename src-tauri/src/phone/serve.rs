@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use outrein_phone_link::{
-    BUSY, ChatUpdate, Connection, Endpoint, Home, Invite, Receiver, Refusal, Request, SecretKey,
-    Sender, ToMac, ToPhone, VERSION, accept, endpoint, lost, relay, relayed, usual_relays,
-    watch_relays, words,
+    BUSY, ChatUpdate, Connection, Endpoint, Home, Invite, LEVEL, Receiver, Refusal, Request,
+    SecretKey, Sender, ToMac, ToPhone, VERSION, accept, endpoint, lost, relay, relayed,
+    usual_relays, watch_relays, words,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -19,6 +19,7 @@ use tokio::sync::{Semaphore, mpsc, oneshot};
 
 use super::{hub, view};
 use crate::agent::{ChatEvent, RunArgs};
+use crate::awake::{Awake, When};
 use crate::error::{AppError, AppResult};
 use crate::{AppState, auto, db, menubar, place, secrets};
 
@@ -67,6 +68,8 @@ struct Config {
     away: bool,
     /// The person's own relay, or empty for the usual ones.
     relay: String,
+    /// Don't fall asleep while plugged in, so phones can always reach it.
+    awake: bool,
 }
 
 impl Config {
@@ -122,6 +125,40 @@ struct Open {
     relays: Vec<String>,
 }
 
+/// A phone that leaves may be back in a moment: phones hang up when their
+/// screen goes dark.
+const BACK_SOON: Duration = Duration::from_secs(10 * 60);
+
+/// What keeps the Mac awake for phones.
+#[derive(Default)]
+struct Held {
+    /// The person asked for it.
+    always: Option<Awake>,
+    /// A phone is here, or was a moment ago.
+    visit: Option<Awake>,
+    last: Option<Instant>,
+}
+
+static HELD: LazyLock<Mutex<Held>> = LazyLock::new(Default::default);
+
+/// Keeps the Mac awake if a phone needs it now, and lets it sleep if not.
+fn settle(host: &AnyHost) {
+    let c = config(host.state());
+    let on = c.on && !c.phones.is_empty();
+    let here = !HERE.lock().unwrap().is_empty();
+    let mut held = HELD.lock().unwrap();
+    if here {
+        held.last = Some(Instant::now());
+    }
+    let soon = held.last.is_some_and(|t| t.elapsed() < BACK_SOON);
+    let hold = |slot: &mut Option<Awake>, want: bool, when: When| match want {
+        true => drop(slot.get_or_insert_with(|| Awake::hold(when))),
+        false => *slot = None,
+    };
+    hold(&mut held.always, on && c.awake, When::PluggedIn);
+    hold(&mut held.visit, on && soon, When::Always);
+}
+
 static OPEN: LazyLock<tokio::sync::Mutex<Option<Open>>> = LazyLock::new(Default::default);
 static INVITED: Mutex<Option<Invited>> = Mutex::new(None);
 /// Links with phones that were let in, by phone.
@@ -140,6 +177,7 @@ pub async fn start(host: AnyHost) {
     if on && let Err(e) = open(&host).await {
         eprintln!("phones: {e}");
     }
+    settle(&host);
 }
 
 /// This Mac's own key. The Keychain may ask the person first, and that can
@@ -230,6 +268,15 @@ pub async fn close(host: &AnyHost) -> AppResult<()> {
         open.endpoint.close().await;
     }
     *TROUBLE.lock().unwrap() = None;
+    settle(host);
+    host.emit("phones-changed", Value::Null);
+    Ok(())
+}
+
+/// Whether the Mac stays awake for phones while it is plugged in.
+pub fn stay_awake(host: &AnyHost, on: bool) -> AppResult<()> {
+    change(host.state(), |c| c.awake = on)?;
+    settle(host);
     host.emit("phones-changed", Value::Null);
     Ok(())
 }
@@ -305,6 +352,7 @@ async fn welcome(door: &Endpoint, mac: &str) -> ToPhone {
         mac: mac.to_string(),
         at: places_of(door, &local),
         relays,
+        level: LEVEL,
     }
 }
 
@@ -341,6 +389,7 @@ pub fn remove(host: &AnyHost, id: &str) -> AppResult<()> {
     for link in links {
         link.close(0u32.into(), b"removed");
     }
+    settle(host);
     host.emit("phones-changed", Value::Null);
     Ok(())
 }
@@ -385,12 +434,13 @@ pub struct Status {
     relay: String,
     /// A phone on another network could come in right now.
     reachable: bool,
+    awake: bool,
 }
 
 pub async fn status(host: &AnyHost) -> AppResult<Status> {
     let open = OPEN.lock().await;
     let c = config(host.state());
-    let (away, relay) = (c.away, c.relay);
+    let (away, relay, awake) = (c.away, c.relay, c.awake);
     let here = HERE.lock().unwrap();
     let phones = c
         .phones
@@ -433,6 +483,7 @@ pub async fn status(host: &AnyHost) -> AppResult<Status> {
         trouble: TROUBLE.lock().unwrap().clone(),
         away,
         relay,
+        awake,
         reachable: open.as_ref().is_some_and(|o| relayed(&o.endpoint)),
     })
 }
@@ -581,6 +632,7 @@ async fn visit(host: &AnyHost, door: &Endpoint, mac: &str, conn: &Connection) {
         .entry(id.clone())
         .or_default()
         .push(conn.clone());
+    settle(host);
     seen(host, &id);
     // Removed between the greeting and now.
     if config(host.state()).phones.iter().any(|p| p.id == id) {
@@ -595,7 +647,13 @@ async fn visit(host: &AnyHost, door: &Endpoint, mac: &str, conn: &Connection) {
             }
         }
     }
+    HELD.lock().unwrap().last = Some(Instant::now());
     seen(host, &id);
+    let host = host.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(BACK_SOON).await;
+        settle(&host);
+    });
 }
 
 fn seen(host: &AnyHost, id: &str) {
@@ -702,6 +760,21 @@ async fn follow(
                         sent.chat = None;
                         sent.saved = None;
                     }
+                    let keep = match &what {
+                        Request::Keep { chats } if view::sensible(&what) => chats.clone(),
+                        _ => Vec::new(),
+                    };
+                    for chat in keep {
+                        let id = chat.clone();
+                        let saved = on_host(host, move |h| view::saved(h.state(), &id)).await;
+                        let Some(Ok(Some(saved))) = saved else {
+                            continue;
+                        };
+                        let all = saved.with(&chat, &hub::live(&chat), &mac);
+                        if tx.send(&ToPhone::Kept(all)).await.is_err() {
+                            return;
+                        }
+                    }
                     please(host, &name, re, what, done.clone());
                 }
                 None => return,
@@ -757,7 +830,7 @@ fn please(host: &AnyHost, phone: &str, re: u32, what: Request, done: mpsc::Sende
             Some("That can't be done from a phone.".into())
         } else {
             match what {
-                Request::Open { .. } | Request::Ping => None,
+                Request::Open { .. } | Request::Ping | Request::Keep { .. } => None,
                 Request::Answer { id, yes } => {
                     let call = on_host(&host, move |h| view::answer(h.state(), &id, yes, &phone));
                     let call = call.await.flatten();
@@ -825,6 +898,8 @@ async fn say(host: AnyHost, chat: String, text: String) -> AppResult<()> {
     let Ready { model, auto, new } = ready.ok_or_else(|| other("Something went wrong."))??;
     let (saved, wait) = oneshot::channel();
     tokio::spawn(async move {
+        // The phone may be gone long before the reply is done.
+        let _awake = Awake::hold(When::Always);
         let begun = AtomicBool::new(false);
         let saved = Mutex::new(Some(saved));
         let sink = |event: ChatEvent| {
@@ -916,7 +991,7 @@ fn prepare(state: &AppState, chat: &str) -> AppResult<Ready> {
 mod tests {
     use super::*;
     use crate::agent::tests::{fake_ollama, state_for, workspace_with};
-    use outrein_phone_link::{Change, Entry, StepState, connect};
+    use outrein_phone_link::{Change, Entry, KEPT, StepState, connect};
 
     struct Bench {
         state: AppState,
@@ -953,6 +1028,7 @@ mod tests {
         words: Option<String>,
         welcome: bool,
         relays: Vec<String>,
+        kept: Vec<ChatUpdate>,
         refused: Option<Refusal>,
         re: u32,
         /// The key's own end, which must live as long as the link.
@@ -976,6 +1052,7 @@ mod tests {
                 words: None,
                 welcome: false,
                 relays: Vec::new(),
+                kept: Vec::new(),
                 refused: None,
                 re: 0,
                 _own: own,
@@ -994,6 +1071,7 @@ mod tests {
                         }
                         ToPhone::Refused { why } => self.refused = Some(why),
                         ToPhone::Home(home) => self.home = home,
+                        ToPhone::Kept(chat) => self.kept.push(chat),
                         ToPhone::Done { re, error } => {
                             self.done.insert(re, error);
                         }
@@ -1248,6 +1326,25 @@ mod tests {
         assert_eq!(std::fs::read_to_string(at("a.txt")).unwrap(), "b");
         assert!(!at("new.txt").exists());
 
+        // A phone may keep a chat to read later, whole, but not all there are.
+        let keep = |chats: Vec<String>| Request::Keep { chats };
+        assert_eq!(
+            p.please(keep(vec![chat.id.clone(), "gone".into()])).await,
+            None
+        );
+        assert_eq!(p.kept.len(), 1);
+        assert_eq!(p.kept[0].id, chat.id);
+        assert!(p.kept[0].order.as_ref().unwrap().len() == p.kept[0].entries.len());
+        assert!(
+            p.please(keep(vec!["x".into(); KEPT + 1])).await.is_some(),
+            "too many"
+        );
+        assert!(!status(&host).await.unwrap().awake);
+        stay_awake(&host, true).unwrap();
+        assert!(status(&host).await.unwrap().awake);
+        assert!(HELD.lock().unwrap().always.is_some());
+        assert!(HELD.lock().unwrap().visit.is_some());
+
         // Letting it in from elsewhere starts the door again, and the phone
         // comes back and learns the way. No relay is really there.
         assert!(p.relays.is_empty());
@@ -1279,6 +1376,7 @@ mod tests {
         assert_eq!(p.refused, Some(Refusal::Stranger));
         close(&host).await.unwrap();
         assert!(!status(&host).await.unwrap().on);
+        assert!(HELD.lock().unwrap().always.is_none());
         std::fs::remove_dir_all(ws).unwrap();
     }
 

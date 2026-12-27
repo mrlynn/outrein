@@ -26,6 +26,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::AppState;
+use crate::awake::{Awake, When};
 use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::sleep::{self, Inputs, Options, Report};
@@ -287,35 +288,6 @@ pub fn on_battery() -> bool {
     false
 }
 
-/// Keeps the Mac from idle-sleeping (the display may still sleep) until dropped.
-struct KeepAwake(Option<std::process::Child>);
-
-impl KeepAwake {
-    fn start() -> Self {
-        #[cfg(target_os = "macos")]
-        {
-            let pid = std::process::id().to_string();
-            return KeepAwake(
-                std::process::Command::new("caffeinate")
-                    .args(["-i", "-w", &pid])
-                    .spawn()
-                    .ok(),
-            );
-        }
-        #[allow(unreachable_code)]
-        KeepAwake(None)
-    }
-}
-
-impl Drop for KeepAwake {
-    fn drop(&mut self) {
-        if let Some(c) = &mut self.0 {
-            let _ = c.kill();
-            let _ = c.wait();
-        }
-    }
-}
-
 // ---------------------------------------------------------------- a night
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -575,7 +547,7 @@ async fn run_inner(
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
 
-    let _awake = KeepAwake::start();
+    let _awake = Awake::hold(When::Always);
     let (inputs, sky) = {
         let conn = state.db.lock().unwrap();
         let folders: HashMap<String, Option<String>> = crate::projects::list(&conn)?
