@@ -1,4 +1,4 @@
-import type { Chat, Choices, Entry, Link, Snapshot } from "./link";
+import type { Chat, Choices, Draft, Entry, Link, Snapshot } from "./link";
 import { PIP } from "./who";
 
 const LOCAL = "Qwen3.5 9B on Mac mini";
@@ -136,6 +136,7 @@ export function demoLink({ params = new URLSearchParams(location.search), paired
   const later = (ms: number, f: () => void) => window.setTimeout(f, ms);
   let n = 0;
   let meet: number[] = [];
+  const pictures = new Map<string, string>();
 
   function write(chatId: string, whole: Entry & { from: "pip" }) {
     const words = whole.text.split(/(?<=\s)/);
@@ -173,11 +174,15 @@ export function demoLink({ params = new URLSearchParams(location.search), paired
     leave: () => (onLeave ? onLeave() : set({ paired: false })),
     open: () => {},
     seen: () => set({ trouble: null }),
-    send(chatId, text) {
+    retry: () => {},
+    picture: async (id) => pictures.get(id) ?? null,
+    send(chatId, text, files: Draft[] = []) {
+      for (const f of files) if (f.url) pictures.set(f.id, f.url);
+      const title = text || files[0]?.name || "New chat";
       const id = chatId ?? `new-${++n}`;
-      const said: Entry = { id: `said-${++n}`, from: "person", text, waiting: now.mac.awake ? undefined : "mac" };
+      const said: Entry = { id: `said-${++n}`, from: "person", text, files, waiting: now.mac.awake ? undefined : "mac" };
       if (chatId) edit(id, (c) => ({ when: "Now", busy: now.mac.awake, entries: [...c.entries, said] }));
-      else set({ chats: [{ id, title: text.length > 38 ? `${text.slice(0, 36).trimEnd()}…` : text, when: "Now", madeBy: LOCAL, who: now.who, status: "", busy: now.mac.awake, entries: [said] }, ...now.chats] });
+      else set({ chats: [{ id, title: title.length > 38 ? `${title.slice(0, 36).trimEnd()}…` : title, when: "Now", madeBy: LOCAL, who: now.who, status: "", busy: now.mac.awake, entries: [said] }, ...now.chats] });
       if (now.mac.awake)
         later(1500, () => write(id, { id: `pip-${++n}`, from: "pip", text: "You are only looking around, so there is no Mac behind this. Once you connect yours, my answers are written there and appear here as they come." }));
       return id;

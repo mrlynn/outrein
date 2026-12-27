@@ -1,0 +1,2 @@
+- **Show Pip a photo from your iPhone.** The new + in the phone's chat box takes photos, PDFs and text files, and so does Outrein in the share sheet of Photos, Files and other apps. Photos are made smaller first, without the place they were taken. They wait on the phone until your Mac has them. A new chat with a photo picks a model that can see.
+- **Try again on the phone.** A message your Mac wouldn't take can be sent again with one tap, also after you pick another model.

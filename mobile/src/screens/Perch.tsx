@@ -94,8 +94,8 @@ export function Perch({ onAsk, onChat }: { onAsk: (ask: Ask) => void; onChat: (i
       <Composer
         placeholder={!away ? `Ask ${name}` : `Leave ${name} a note`}
         onTyping={setTyping}
-        onSend={(text) => {
-          const id = link.send(null, text);
+        onSend={(text, files) => {
+          const id = link.send(null, text, files);
           if (!away) onChat(id);
         }}
       />

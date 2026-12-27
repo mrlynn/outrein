@@ -50,8 +50,30 @@ export interface Step {
   state: "done" | "running" | "waiting" | "denied" | "failed" | "unfinished";
 }
 
+/** A photo or file that went with a message. */
+export interface Sent {
+  /** Set while it is still on this phone. */
+  id?: string;
+  /** Empty for a picture the Mac tells of. */
+  name: string;
+  picture: boolean;
+  /** A small JPEG in base64. */
+  small?: string | null;
+}
+
+/** One that goes with the next message. */
+export interface Draft {
+  id: string;
+  name: string;
+  picture: boolean;
+  blob: Blob;
+  /** To show a picture by. */
+  url?: string;
+}
+
 export type Entry =
-  | { id: string; from: "person"; text: string; waiting?: "mac" | "pip"; trouble?: string }
+  /** `update` waits for a newer Outrein on the Mac, and `sending` is on its way. */
+  | { id: string; from: "person"; text: string; files?: Sent[]; waiting?: "mac" | "pip" | "update" | "sending"; trouble?: string }
   | { id: string; from: "pip"; text: string; writing?: boolean }
   | { id: string; from: "work"; steps: Step[] }
   /** A line from Outrein, such as why a reply stopped. */
@@ -145,7 +167,11 @@ export interface Link {
   /** Which chat is on screen. Only that one is read. */
   open(chatId: string | null): void;
   /** Sends to a chat, or starts one, and gives back its id. */
-  send(chatId: string | null, text: string): string;
+  send(chatId: string | null, text: string, files?: Draft[]): string;
+  /** Sends one again that the Mac wouldn’t take. */
+  retry(entryId: string): void;
+  /** Where to show a picture from that is still on this phone. Nothing when it is gone. */
+  picture(fileId: string): Promise<string | null>;
   /** Asks the Mac who can answer. */
   look(): void;
   /** Who answers in a chat from the next message on, or in new ones. */

@@ -8,6 +8,7 @@ import type { Ask, Entry, Step } from "../link/link";
 import { useLink, useMac } from "../link/LinkContext";
 import { Bird } from "./Bird";
 import { Composer } from "./Composer";
+import { Files } from "./Files";
 import { WhoSheet } from "./WhoSheet";
 import { Words } from "./Words";
 
@@ -35,7 +36,7 @@ export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => vo
     was.current = busy;
   }, [busy]);
 
-  const size = chat?.entries.map((e) => (e.from === "work" ? e.steps.length + 1 : e.text.length)).join();
+  const size = chat?.entries.map((e) => (e.from === "work" ? e.steps.length + 1 : e.text.length + (e.from === "person" && e.files ? 1 : 0))).join();
   useEffect(() => {
     const el = scroll.current;
     if (el && stuck.current) el.scrollTop = el.scrollHeight;
@@ -117,10 +118,10 @@ export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => vo
         busy={busy}
         onStop={() => link.stop(id)}
         onTyping={setTyping}
-        onSend={(text) => {
+        onSend={(text, files) => {
           stuck.current = true;
           setSent((n) => n + 1);
-          link.send(id, text);
+          link.send(id, text, files);
         }}
       />
       {sent > 0 && <span key={sent} className="sent-feather" aria-hidden><Feather width={110} seed={sent + 6} /></span>}
@@ -128,13 +129,18 @@ export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => vo
   );
 }
 
+const WAITS = { mac: "Waiting for your Mac", pip: "Pip reads this next", update: "Waiting for a newer Outrein on your Mac", sending: "Sending" };
+
 function EntryView({ entry }: { entry: Entry }) {
+  const link = useLink();
   if (entry.from === "person")
     return (
       <div className="said">
-        <p className="selectable">{entry.text}</p>
-        {entry.waiting && <span>{entry.waiting === "mac" ? "Waiting for your Mac" : "Pip reads this next"}</span>}
-        {entry.trouble && <span role="alert">Not sent. {entry.trouble}</span>}
+        {!!entry.files?.length && <Files files={entry.files} />}
+        {entry.text && <p className="selectable">{entry.text}</p>}
+        {entry.waiting && <small>{WAITS[entry.waiting]}</small>}
+        {entry.trouble && <small role="alert">Not sent. {entry.trouble}</small>}
+        {entry.trouble && <ButtonBase className="retry" onClick={() => link.retry(entry.id)}>Try again</ButtonBase>}
       </div>
     );
   if (entry.from === "work") return <Work steps={entry.steps} />;

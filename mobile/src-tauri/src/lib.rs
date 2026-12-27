@@ -1,6 +1,7 @@
 //! The phone's shell. The screens are in `mobile/src`; this keeps the link to
 //! the Mac (`keeper`) and hands them what it hears.
 
+mod bag;
 mod keep;
 mod keeper;
 mod shared;
@@ -92,12 +93,54 @@ async fn shelf_write(app: tauri::AppHandle, text: Option<String>) -> Result<(), 
     write().map_err(|e: std::io::Error| e.to_string())
 }
 
+/// Where photos and files wait. Not the cache folder, since the phone may clear
+/// that before the Mac has them.
+fn bag_folder(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    Ok(dir.join("bag"))
+}
+
+/// Keeps a photo or file. Its bytes are the body, and its id is a header.
+#[tauri::command]
+async fn bag_put(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let id = request.headers().get("id").and_then(|v| v.to_str().ok());
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("That couldn’t be kept on this phone.".into());
+    };
+    bag::put(&bag_folder(&app)?, id.unwrap_or_default(), bytes)
+}
+
+/// To show a picture that is still waiting. Empty when it is gone.
+#[tauri::command]
+async fn bag_get(app: tauri::AppHandle, id: String) -> Result<tauri::ipc::Response, String> {
+    let bytes = bag::get(&bag_folder(&app)?, &id).unwrap_or_default();
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Forgets all but these.
+#[tauri::command]
+async fn bag_keep(app: tauri::AppHandle, ids: Vec<String>) -> Result<(), String> {
+    bag::keep(&bag_folder(&app)?, &ids);
+    Ok(())
+}
+
+#[tauri::command]
+async fn bag_send(
+    app: tauri::AppHandle,
+    link: Link<'_>,
+    id: String,
+    name: String,
+) -> Result<(), String> {
+    bag::send(&link, &bag_folder(&app)?, &id, &name).await
+}
+
 /// What other apps shared to Pip, oldest first.
 #[tauri::command]
-async fn shared_read() -> Vec<shared::Shared> {
-    shared::folder()
-        .map(|f| shared::read(&f))
-        .unwrap_or_default()
+async fn shared_read(app: tauri::AppHandle) -> Result<Vec<shared::Shared>, String> {
+    let bag = bag_folder(&app)?;
+    Ok(shared::folder()
+        .map(|f| shared::read(&f, &bag))
+        .unwrap_or_default())
 }
 
 /// The screens have it now.
@@ -187,6 +230,10 @@ pub fn run() {
         link_wake,
         shelf_read,
         shelf_write,
+        bag_put,
+        bag_get,
+        bag_keep,
+        bag_send,
         shared_read,
         shared_drop,
         link_person,
