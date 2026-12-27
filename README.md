@@ -275,6 +275,8 @@ npm install
 npm run tauri dev
 ```
 
+The browser preview gallery (`npm run dev`, then `http://localhost:1420/?preview=1`) scrolls, so screens taller than the window stay reachable.
+
 Build a `.app` and `.dmg` (unsigned for now):
 
 ```sh
