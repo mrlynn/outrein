@@ -30,6 +30,8 @@ pub enum News {
     },
     Here {
         here: bool,
+        /// What the Mac can do. `LEVEL` in phone-link.
+        level: u32,
     },
     /// How pairing goes: the words to compare, or why it ended.
     Words {
@@ -178,7 +180,10 @@ impl Keeper {
                 _ = turn.changed() => wait = Duration::ZERO,
             }
             if self.out.lock().unwrap().take().is_some() {
-                self.say(News::Here { here: false });
+                self.say(News::Here {
+                    here: false,
+                    level: 0,
+                });
             }
         }
     }
@@ -215,7 +220,10 @@ impl Keeper {
             // It was there just now, so try again at once.
             Ok(End::Lost) if met => Duration::ZERO,
             _ => {
-                self.say(News::Here { here: false });
+                self.say(News::Here {
+                    here: false,
+                    level: 0,
+                });
                 next
             }
         }
@@ -315,7 +323,7 @@ impl Keeper {
                         Refusal::Declined => Why::Declined,
                         Refusal::Version => Why::Version,
                     }),
-                    Some(ToPhone::Welcome { mac, at, relays }) => {
+                    Some(ToPhone::Welcome { mac, at, relays, level }) => {
                         *met = true;
                         let mut at = at;
                         for old in &to.at {
@@ -327,7 +335,7 @@ impl Keeper {
                         let _ = keep::set_mac(&self.dir, Some(&kept));
                         *self.out.lock().unwrap() = Some(out.clone());
                         self.say(News::Mac { name: Some(mac), tailscale: kept.on_tailscale() });
-                        self.say(News::Here { here: true });
+                        self.say(News::Here { here: true, level });
                     }
                     Some(what) if *met => self.say(News::Said { what }),
                     Some(_) => {}
@@ -411,9 +419,16 @@ mod tests {
             mac: "Studio".into(),
             at: vec![format!("127.0.0.1:{port}")],
             relays: Vec::new(),
+            level: 1,
         };
         tx.send(&welcome).await.unwrap();
-        until(&heard, |n| *n == News::Here { here: true }).await;
+        until(&heard, |n| {
+            *n == News::Here {
+                here: true,
+                level: 1,
+            }
+        })
+        .await;
         assert_eq!(keeper.mac().unwrap().name, "Studio");
         assert!(
             !heard
@@ -438,7 +453,13 @@ mod tests {
         // It calls again by itself when the link goes, as the phone it was.
         let id = conn.remote_id();
         conn.close(0u32.into(), b"");
-        until(&heard, |n| *n == News::Here { here: false }).await;
+        until(&heard, |n| {
+            *n == News::Here {
+                here: false,
+                level: 0,
+            }
+        })
+        .await;
         let conn = mac.accept().await.unwrap().await.unwrap();
         assert_eq!(conn.remote_id(), id);
         let (mut tx, mut rx) = accept(&conn).await.unwrap();

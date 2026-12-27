@@ -1,0 +1,1 @@
+- **Your phone can read recent chats while the Mac is away.** The phone keeps a copy of the latest twelve, and forgets them when you forget the Mac. The Mac stays awake while a phone is connected or Pip is answering it, and **Keep this Mac awake while it’s plugged in** in Settings, Phone keeps it reachable the rest of the time.

@@ -68,7 +68,7 @@ const code = [
 ];
 
 const mine = { id: "1", name: "Pocket phone", pairedAt: "2026-12-20T09:00:00Z", lastSeen: "2026-12-26T09:00:00Z", here: true };
-const none: PhoneStatus = { on: false, mac: "Studio", phones: [], invitation: null, trouble: null, away: false, relay: "", reachable: false };
+const none: PhoneStatus = { on: false, mac: "Studio", phones: [], invitation: null, trouble: null, away: false, relay: "", reachable: false, awake: false };
 const until = 4_102_444_800_000;
 
 /** What Settings → Phone looks like, for the preview and tests. */

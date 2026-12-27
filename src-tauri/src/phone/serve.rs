@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use outrein_phone_link::{
-    BUSY, ChatUpdate, Connection, Endpoint, Home, Invite, Receiver, Refusal, Request, SecretKey,
-    Sender, ToMac, ToPhone, VERSION, accept, endpoint, lost, relay, relayed, usual_relays,
-    watch_relays, words,
+    BUSY, ChatUpdate, Connection, Endpoint, Home, Invite, LEVEL, Receiver, Refusal, Request,
+    SecretKey, Sender, ToMac, ToPhone, VERSION, With, accept, endpoint, lost, relay, relayed,
+    usual_relays, watch_relays, words,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -19,8 +19,9 @@ use tokio::sync::{Semaphore, mpsc, oneshot};
 
 use super::{hub, view};
 use crate::agent::{ChatEvent, RunArgs};
+use crate::awake::{Awake, When};
 use crate::error::{AppError, AppResult};
-use crate::{AppState, auto, db, menubar, place, secrets};
+use crate::{AppState, auto, db, menubar, place, profiles, secrets};
 
 const SETTING: &str = "phones";
 const KEY: &str = "phone.key";
@@ -67,6 +68,8 @@ struct Config {
     away: bool,
     /// The person's own relay, or empty for the usual ones.
     relay: String,
+    /// Don't fall asleep while plugged in, so phones can always reach it.
+    awake: bool,
 }
 
 impl Config {
@@ -122,6 +125,40 @@ struct Open {
     relays: Vec<String>,
 }
 
+/// A phone that leaves may be back in a moment: phones hang up when their
+/// screen goes dark.
+const BACK_SOON: Duration = Duration::from_secs(10 * 60);
+
+/// What keeps the Mac awake for phones.
+#[derive(Default)]
+struct Held {
+    /// The person asked for it.
+    always: Option<Awake>,
+    /// A phone is here, or was a moment ago.
+    visit: Option<Awake>,
+    last: Option<Instant>,
+}
+
+static HELD: LazyLock<Mutex<Held>> = LazyLock::new(Default::default);
+
+/// Keeps the Mac awake if a phone needs it now, and lets it sleep if not.
+fn settle(host: &AnyHost) {
+    let c = config(host.state());
+    let on = c.on && !c.phones.is_empty();
+    let here = !HERE.lock().unwrap().is_empty();
+    let mut held = HELD.lock().unwrap();
+    if here {
+        held.last = Some(Instant::now());
+    }
+    let soon = held.last.is_some_and(|t| t.elapsed() < BACK_SOON);
+    let hold = |slot: &mut Option<Awake>, want: bool, when: When| match want {
+        true => drop(slot.get_or_insert_with(|| Awake::hold(when))),
+        false => *slot = None,
+    };
+    hold(&mut held.always, on && c.awake, When::PluggedIn);
+    hold(&mut held.visit, on && soon, When::Always);
+}
+
 static OPEN: LazyLock<tokio::sync::Mutex<Option<Open>>> = LazyLock::new(Default::default);
 static INVITED: Mutex<Option<Invited>> = Mutex::new(None);
 /// Links with phones that were let in, by phone.
@@ -140,6 +177,7 @@ pub async fn start(host: AnyHost) {
     if on && let Err(e) = open(&host).await {
         eprintln!("phones: {e}");
     }
+    settle(&host);
 }
 
 /// This Mac's own key. The Keychain may ask the person first, and that can
@@ -230,6 +268,15 @@ pub async fn close(host: &AnyHost) -> AppResult<()> {
         open.endpoint.close().await;
     }
     *TROUBLE.lock().unwrap() = None;
+    settle(host);
+    host.emit("phones-changed", Value::Null);
+    Ok(())
+}
+
+/// Whether the Mac stays awake for phones while it is plugged in.
+pub fn stay_awake(host: &AnyHost, on: bool) -> AppResult<()> {
+    change(host.state(), |c| c.awake = on)?;
+    settle(host);
     host.emit("phones-changed", Value::Null);
     Ok(())
 }
@@ -305,6 +352,7 @@ async fn welcome(door: &Endpoint, mac: &str) -> ToPhone {
         mac: mac.to_string(),
         at: places_of(door, &local),
         relays,
+        level: LEVEL,
     }
 }
 
@@ -341,6 +389,7 @@ pub fn remove(host: &AnyHost, id: &str) -> AppResult<()> {
     for link in links {
         link.close(0u32.into(), b"removed");
     }
+    settle(host);
     host.emit("phones-changed", Value::Null);
     Ok(())
 }
@@ -385,12 +434,13 @@ pub struct Status {
     relay: String,
     /// A phone on another network could come in right now.
     reachable: bool,
+    awake: bool,
 }
 
 pub async fn status(host: &AnyHost) -> AppResult<Status> {
     let open = OPEN.lock().await;
     let c = config(host.state());
-    let (away, relay) = (c.away, c.relay);
+    let (away, relay, awake) = (c.away, c.relay, c.awake);
     let here = HERE.lock().unwrap();
     let phones = c
         .phones
@@ -433,6 +483,7 @@ pub async fn status(host: &AnyHost) -> AppResult<Status> {
         trouble: TROUBLE.lock().unwrap().clone(),
         away,
         relay,
+        awake,
         reachable: open.as_ref().is_some_and(|o| relayed(&o.endpoint)),
     })
 }
@@ -581,6 +632,7 @@ async fn visit(host: &AnyHost, door: &Endpoint, mac: &str, conn: &Connection) {
         .entry(id.clone())
         .or_default()
         .push(conn.clone());
+    settle(host);
     seen(host, &id);
     // Removed between the greeting and now.
     if config(host.state()).phones.iter().any(|p| p.id == id) {
@@ -595,7 +647,13 @@ async fn visit(host: &AnyHost, door: &Endpoint, mac: &str, conn: &Connection) {
             }
         }
     }
+    HELD.lock().unwrap().last = Some(Instant::now());
     seen(host, &id);
+    let host = host.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(BACK_SOON).await;
+        settle(&host);
+    });
 }
 
 fn seen(host: &AnyHost, id: &str) {
@@ -702,6 +760,21 @@ async fn follow(
                         sent.chat = None;
                         sent.saved = None;
                     }
+                    let keep = match &what {
+                        Request::Keep { chats } if view::sensible(&what) => chats.clone(),
+                        _ => Vec::new(),
+                    };
+                    for chat in keep {
+                        let id = chat.clone();
+                        let saved = on_host(host, move |h| view::saved(h.state(), &id)).await;
+                        let Some(Ok(Some(saved))) = saved else {
+                            continue;
+                        };
+                        let all = saved.with(&chat, &hub::live(&chat), &mac);
+                        if tx.send(&ToPhone::Kept(all)).await.is_err() {
+                            return;
+                        }
+                    }
                     please(host, &name, re, what, done.clone());
                 }
                 None => return,
@@ -757,7 +830,7 @@ fn please(host: &AnyHost, phone: &str, re: u32, what: Request, done: mpsc::Sende
             Some("That can't be done from a phone.".into())
         } else {
             match what {
-                Request::Open { .. } | Request::Ping => None,
+                Request::Open { .. } | Request::Ping | Request::Keep { .. } => None,
                 Request::Answer { id, yes } => {
                     let call = on_host(&host, move |h| view::answer(h.state(), &id, yes, &phone));
                     let call = call.await.flatten();
@@ -783,7 +856,27 @@ fn please(host: &AnyHost, phone: &str, re: u32, what: Request, done: mpsc::Sende
                     let over = "That has already stopped.";
                     (stopped != Some(true)).then(|| over.into())
                 }
-                Request::Say { chat, id, text } => {
+                Request::Choices => {
+                    let list = crate::models_within(host.state(), Duration::from_secs(5)).await;
+                    let all = match list {
+                        Ok(list) => on_host(&host, move |h| view::choices(h.state(), &list)).await,
+                        Err(e) => Some(Err(e)),
+                    };
+                    match all {
+                        Some(Ok(all)) => {
+                            let _ = done.send(ToPhone::Choices(all)).await;
+                            None
+                        }
+                        Some(Err(e)) => Some(e.to_string()),
+                        None => Some("Something went wrong.".into()),
+                    }
+                }
+                Request::Say {
+                    chat,
+                    id,
+                    text,
+                    with,
+                } => {
                     let said = format!("{phone}/{id}");
                     let again = {
                         let mut all = SAID.lock().unwrap();
@@ -799,7 +892,7 @@ fn please(host: &AnyHost, phone: &str, re: u32, what: Request, done: mpsc::Sende
                     if again {
                         None
                     } else {
-                        let error = say(host, chat, text).await.err();
+                        let error = say(host, chat, text, with).await.err();
                         if error.is_some() {
                             // It wasn't said, so it may be tried again.
                             SAID.lock().unwrap().retain(|s| *s != said);
@@ -815,16 +908,23 @@ fn please(host: &AnyHost, phone: &str, re: u32, what: Request, done: mpsc::Sende
 
 /// Says something in a chat, new or not. Comes back once it is saved, and the
 /// reply goes on by itself, also when the phone is gone.
-async fn say(host: AnyHost, chat: String, text: String) -> AppResult<()> {
+async fn say(host: AnyHost, chat: String, text: String, with: Option<With>) -> AppResult<()> {
     let other = |s: &str| AppError::Other(s.into());
     if text.trim().is_empty() {
         return Err(other("There is nothing to send."));
     }
     let id = chat.clone();
-    let ready = on_host(&host, move |h| prepare(h.state(), &id)).await;
-    let Ready { model, auto, new } = ready.ok_or_else(|| other("Something went wrong."))??;
+    let ready = on_host(&host, move |h| prepare(h.state(), &id, with)).await;
+    let Ready {
+        model,
+        auto,
+        tools,
+        new,
+    } = ready.ok_or_else(|| other("Something went wrong."))??;
     let (saved, wait) = oneshot::channel();
     tokio::spawn(async move {
+        // The phone may be gone long before the reply is done.
+        let _awake = Awake::hold(When::Always);
         let begun = AtomicBool::new(false);
         let saved = Mutex::new(Some(saved));
         let sink = |event: ChatEvent| {
@@ -847,7 +947,7 @@ async fn say(host: AnyHost, chat: String, text: String) -> AppResult<()> {
             conversation_id: chat.clone(),
             model,
             content: text,
-            use_tools: !menubar::context().lock().unwrap().no_tools,
+            use_tools: tools,
             images: Vec::new(),
             attachments: Vec::new(),
         };
@@ -880,10 +980,11 @@ async fn say(host: AnyHost, chat: String, text: String) -> AppResult<()> {
 struct Ready {
     model: String,
     auto: bool,
+    tools: bool,
     new: bool,
 }
 
-fn prepare(state: &AppState, chat: &str) -> AppResult<Ready> {
+fn prepare(state: &AppState, chat: &str, with: Option<With>) -> AppResult<Ready> {
     if state.running.lock().unwrap().contains_key(chat) || hub::live(chat).running {
         return Err(AppError::Other(BUSY.into()));
     }
@@ -893,30 +994,73 @@ fn prepare(state: &AppState, chat: &str) -> AppResult<Ready> {
             .map(|(_, model)| db::auto_model(&conn, chat).map(|auto| (model, auto)))
             .transpose()?
     };
-    if let Some((model, auto)) = known {
-        let (model, auto) = match model.is_empty() {
-            false => (model, auto),
-            true => view::model_for_new_chat(state)?,
-        };
-        let new = false;
-        return Ok(Ready { model, auto, new });
-    }
-    if uuid::Uuid::parse_str(chat).is_err() {
+    let new = known.is_none();
+    if new && uuid::Uuid::parse_str(chat).is_err() {
         return Err(AppError::Other("That chat isn't on your Mac.".into()));
     }
-    let (model, auto) = view::model_for_new_chat(state)?;
+    let picked = with
+        .as_ref()
+        .map(|w| pick(state, chat, w))
+        .transpose()?
+        .flatten();
+    let (model, auto) = match (picked, known) {
+        (Some(model), _) => (model, false),
+        (None, Some((model, auto))) if !model.is_empty() => (model, auto),
+        _ => view::model_for_new_chat(state)?,
+    };
     let conn = state.db.lock().unwrap();
-    db::create_conversation_as(&conn, chat.into(), Some(model.clone()), None)?;
-    db::set_auto_model(&conn, chat, auto)?;
-    let new = true;
-    Ok(Ready { model, auto, new })
+    if new {
+        db::create_conversation_as(&conn, chat.into(), Some(model.clone()), None)?;
+    }
+    if new || with.is_some() {
+        db::set_auto_model(&conn, chat, auto)?;
+    }
+    if let Some(w) = with {
+        profiles::set_for_conversation(&conn, chat, w.assistant.as_deref())?;
+    }
+    let tools = match profiles::for_conversation(&conn, chat)? {
+        Some(p) => p.use_tools,
+        None => !menubar::context().lock().unwrap().no_tools,
+    };
+    Ok(Ready {
+        model,
+        auto,
+        tools,
+        new,
+    })
+}
+
+/// The model that comes with what the person picked, if that says one. Never
+/// one that costs money, whatever the phone asks for.
+fn pick(state: &AppState, chat: &str, with: &With) -> AppResult<Option<String>> {
+    let no = |s: &str| Err(AppError::Other(s.into()));
+    let conn = state.db.lock().unwrap();
+    let mut brings = None;
+    if let Some(id) = &with.assistant {
+        let Some(p) = profiles::get(&conn, id)? else {
+            return no("That assistant isn't on your Mac any more.");
+        };
+        if view::costs(&conn, &p)? {
+            return no("That assistant uses a cloud model. Ask it on your Mac.");
+        }
+        let before = profiles::for_conversation(&conn, chat)?;
+        if before.is_none_or(|b| b.id != p.id) {
+            brings = p.model.filter(|m| !m.trim().is_empty());
+        }
+    }
+    if let Some(m) = &with.model
+        && !view::may_pick(&conn, m)?
+    {
+        return no("That model can't be used from a phone.");
+    }
+    Ok(with.model.clone().or(brings))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::tests::{fake_ollama, state_for, workspace_with};
-    use outrein_phone_link::{Change, Entry, StepState, connect};
+    use crate::agent::tests::{fake_ollama, fake_ollama_with, state_for, workspace_with};
+    use outrein_phone_link::{Change, Choices, Entry, KEPT, StepState, connect};
 
     struct Bench {
         state: AppState,
@@ -953,6 +1097,8 @@ mod tests {
         words: Option<String>,
         welcome: bool,
         relays: Vec<String>,
+        kept: Vec<ChatUpdate>,
+        choices: Choices,
         refused: Option<Refusal>,
         re: u32,
         /// The key's own end, which must live as long as the link.
@@ -976,6 +1122,8 @@ mod tests {
                 words: None,
                 welcome: false,
                 relays: Vec::new(),
+                kept: Vec::new(),
+                choices: Choices::default(),
                 refused: None,
                 re: 0,
                 _own: own,
@@ -994,6 +1142,8 @@ mod tests {
                         }
                         ToPhone::Refused { why } => self.refused = Some(why),
                         ToPhone::Home(home) => self.home = home,
+                        ToPhone::Kept(chat) => self.kept.push(chat),
+                        ToPhone::Choices(all) => self.choices = all,
                         ToPhone::Done { re, error } => {
                             self.done.insert(re, error);
                         }
@@ -1142,6 +1292,7 @@ mod tests {
             chat: chat.id.clone(),
             id: id.into(),
             text: "Write it down".into(),
+            with: None,
         };
         assert_eq!(p.please(write("1")).await, None);
         p.until("an ask", |p| p.home.asks.len() == 1).await;
@@ -1248,6 +1399,25 @@ mod tests {
         assert_eq!(std::fs::read_to_string(at("a.txt")).unwrap(), "b");
         assert!(!at("new.txt").exists());
 
+        // A phone may keep a chat to read later, whole, but not all there are.
+        let keep = |chats: Vec<String>| Request::Keep { chats };
+        assert_eq!(
+            p.please(keep(vec![chat.id.clone(), "gone".into()])).await,
+            None
+        );
+        assert_eq!(p.kept.len(), 1);
+        assert_eq!(p.kept[0].id, chat.id);
+        assert!(p.kept[0].order.as_ref().unwrap().len() == p.kept[0].entries.len());
+        assert!(
+            p.please(keep(vec!["x".into(); KEPT + 1])).await.is_some(),
+            "too many"
+        );
+        assert!(!status(&host).await.unwrap().awake);
+        stay_awake(&host, true).unwrap();
+        assert!(status(&host).await.unwrap().awake);
+        assert!(HELD.lock().unwrap().always.is_some());
+        assert!(HELD.lock().unwrap().visit.is_some());
+
         // Letting it in from elsewhere starts the door again, and the phone
         // comes back and learns the way. No relay is really there.
         assert!(p.relays.is_empty());
@@ -1279,6 +1449,7 @@ mod tests {
         assert_eq!(p.refused, Some(Refusal::Stranger));
         close(&host).await.unwrap();
         assert!(!status(&host).await.unwrap().on);
+        assert!(HELD.lock().unwrap().always.is_none());
         std::fs::remove_dir_all(ws).unwrap();
     }
 
@@ -1306,7 +1477,9 @@ mod tests {
         }));
         let says = says.into_iter();
         let says = says.map(|m| format!("{}\n", json!({ "message": m, "done": true })));
-        let (url, _) = fake_ollama(says.collect()).await;
+        let model = |name: &str| json!({ "name": name, "size": 6_600_000_000_u64 });
+        let models = json!([model("qwen3.5:9b"), model("gemma4:12b")]);
+        let (url, _) = fake_ollama_with(says.collect(), Some(models)).await;
         let state = state_for(&url);
         let ws = workspace_with("seeds.txt", "beans, peas, tomatoes");
         {
@@ -1315,6 +1488,7 @@ mod tests {
             db::rename_conversation(&conn, &chat.id, "Garden plan for March").unwrap();
             db::set_review_edits(&conn, &chat.id, Some(true)).unwrap();
             db::set_setting(&conn, &crate::agent::permission_key("write_file"), "allow").unwrap();
+            profiles::install_starters(&conn).unwrap();
         }
         let host: AnyHost = Arc::new(Bench {
             state,
@@ -1356,6 +1530,74 @@ mod tests {
         ];
         let all = all.iter().map(|ip| ip.parse().unwrap());
         assert_eq!(ways(all), ["10.0.0.4", "192.168.1.20", "100.101.7.8"]);
+    }
+
+    #[tokio::test]
+    async fn a_phone_picks_who_answers_but_never_a_cloud_model() {
+        let state = state_for("http://127.0.0.1:9");
+        let (wren, dear, chat) = {
+            let conn = state.db.lock().unwrap();
+            let mut all = crate::backend::load(&conn).unwrap();
+            let mut cloud = all[0].clone();
+            cloud.id = "far".into();
+            cloud.kind = crate::backend::Kind::OpenAi;
+            cloud.base_url = "https://models.example.com/v1".into();
+            cloud.enabled = true;
+            all.push(cloud);
+            crate::backend::save(&conn, &all).unwrap();
+            let new = |name: &str, model: Option<&str>, heavy: Option<&str>| {
+                let p = json!({ "id": "", "name": name, "systemPrompt": "Write.", "model": model, "heavyModel": heavy, "useTools": false, "allowedTools": null });
+                profiles::save(&conn, serde_json::from_value(p).unwrap()).unwrap()
+            };
+            let wren = new("Wren", Some("ollama::small"), None);
+            let dear = new("Dear", None, Some("far::huge"));
+            let chat = db::create_conversation(&conn, Some("ollama::m".into()), None).unwrap();
+            (wren.id, dear.id, chat.id)
+        };
+        let list = crate::backend::ModelList {
+            models: Vec::new(),
+            unreachable: Vec::new(),
+            warnings: Vec::new(),
+        };
+        let all = view::choices(&state, &list).unwrap();
+        let names: Vec<_> = all.assistants.iter().map(|a| a.name.as_str()).collect();
+        assert!(names.contains(&"Wren") && !names.contains(&"Dear"));
+
+        let with = |assistant: Option<&String>, model: Option<&str>| {
+            Some(With {
+                assistant: assistant.cloned(),
+                model: model.map(Into::into),
+            })
+        };
+        let who = |chat: &str| {
+            let conn = state.db.lock().unwrap();
+            profiles::for_conversation(&conn, chat)
+                .unwrap()
+                .map(|p| p.name)
+        };
+        // Nobody picked: it stays as it is.
+        assert_eq!(prepare(&state, &chat, None).unwrap().model, "ollama::m");
+        let ready = prepare(&state, &chat, with(Some(&wren), None)).unwrap();
+        assert_eq!(
+            (ready.model.as_str(), ready.tools),
+            ("ollama::small", false)
+        );
+        assert_eq!(who(&chat).as_deref(), Some("Wren"));
+        let ready = prepare(&state, &chat, with(None, Some("ollama::other"))).unwrap();
+        assert_eq!(ready.model, "ollama::other");
+        assert_eq!(who(&chat), None);
+
+        let new = uuid::Uuid::new_v4().to_string();
+        for no in [
+            with(Some(&dear), None),
+            with(None, Some("far::huge")),
+            with(None, Some("nowhere::x")),
+            with(Some(&"gone".to_string()), None),
+        ] {
+            assert!(prepare(&state, &new, no).is_err());
+        }
+        assert!(prepare(&state, &new, with(Some(&wren), None)).unwrap().new);
+        assert_eq!(who(&new).as_deref(), Some("Wren"));
     }
 
     #[test]

@@ -4,6 +4,7 @@ import { when } from "./when";
 
 let says: (n: News) => void;
 let asked: { ask: string; [k: string]: unknown }[];
+let shelf: string | null;
 let answer: (what: { ask: string }) => Promise<void>;
 const chatLine = (id: string, busy = false) => ({ id, title: "Seeds", at: Date.now(), busy });
 const home = (over = {}): News => ({ is: "said", what: { is: "home", asks: [], jobs: [], chats: [chatLine("c1")], ...over } });
@@ -19,6 +20,7 @@ const turn = () => vi.waitFor(() => Promise.resolve()).then(() => new Promise((r
 
 beforeEach(() => {
   asked = [];
+  shelf = null;
   answer = async () => {};
   const kept = new Map<string, string>();
   vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v) });
@@ -29,6 +31,8 @@ const link = async (mac: string | null = "Studio", here = true) => {
   const core: Core = {
     async call<T>(command: string, args?: Record<string, unknown>) {
       if (command === "link_begin") return (mac && { is: "mac", name: mac, tailscale: true }) as T;
+      if (command === "shelf_read") return shelf as T;
+      if (command === "shelf_write") shelf = args!.text as string | null;
       if (command === "link_please") {
         const what = args!.what as { ask: string };
         asked.push(what);
@@ -120,6 +124,106 @@ test("a phone removed on the Mac keeps nothing of it, and says why", async () =>
   says({ is: "mac", name: null, tailscale: false });
   says({ is: "refused", why: "removed" });
   expect(l.get()).toMatchObject({ paired: false, chats: [], trouble: expect.stringContaining("removed on your Mac") });
+});
+
+/** The phone's screen goes dark, which writes down what is kept. */
+const pocket = async () => {
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  document.dispatchEvent(new Event("visibilitychange"));
+  vi.restoreAllMocks();
+  await turn();
+};
+const keepIt = (id: string, text: string): News => ({
+  is: "said",
+  what: {
+    is: "kept", id, title: "Seeds", madeBy: "Qwen on Studio", busy: true, status: "Working",
+    entries: [
+      { id: "e0", from: "work", steps: [{ id: "s", text: "Read seeds.txt", state: "running" }] },
+      { id: "e1", from: "pip", text, writing: true },
+    ],
+  },
+});
+
+test("recent chats can be read when the Mac is away, also after a new launch", async () => {
+  const l = await link();
+  says({ is: "here", here: true, level: 1 });
+  says(home({ chats: [chatLine("c1"), chatLine("c2"), chatLine("c3", true)] }));
+  expect(asked.at(-1)).toEqual({ ask: "keep", chats: ["c1", "c2"] });
+  says(keepIt("c1", "Broad beans"));
+  await turn();
+  says({ is: "here", here: false });
+  const rest = [{ steps: [{ state: "unfinished" }] }, { text: "Broad beans", writing: false }];
+  expect(l.get().chats[0]).toMatchObject({ busy: false, status: "", missing: false, entries: rest });
+  expect(l.get().chats[1]).toMatchObject({ missing: true, entries: [] });
+  await pocket();
+
+  const again = await link("Studio", false);
+  expect(again.get().chats).toHaveLength(3);
+  expect(again.get().chats[0]).toMatchObject({ title: "Seeds", entries: rest });
+  // Another Mac's chats are never shown.
+  expect((await link("Laptop", false)).get().chats).toEqual([]);
+
+  // What the Mac no longer has goes from the phone too, and so does everything with the Mac.
+  says({ is: "here", here: true, level: 1 });
+  says(home({ chats: [chatLine("c2")] }));
+  await pocket();
+  expect(shelf).not.toContain("Broad beans");
+  says({ is: "mac", name: null, tailscale: false });
+  await pocket();
+  expect(shelf).toBeNull();
+});
+
+test("an older Mac isn't asked for chats to keep, and what was open is kept anyway", async () => {
+  const l = await link();
+  says(home());
+  l.open("c1");
+  says(page(["Hello"]));
+  l.open(null);
+  await turn();
+  expect(asked.some((a) => a.ask === "keep")).toBe(false);
+  says({ is: "here", here: false });
+  expect(l.get().chats[0].entries).toMatchObject([{ text: "Hello" }]);
+});
+
+test("who answers is said with a new chat, and with the next message of an old one", async () => {
+  const l = await link();
+  says(home());
+  expect(l.get().choices).toBeNull();
+  expect(asked.some((a) => a.ask === "choices")).toBe(false);
+  says({ is: "here", here: true, level: 2 });
+  const wren = { id: "w", name: "Wren", about: "Writes", look: "reader" };
+  const gemma = { key: "ollama::gemma", name: "Gemma", on: "Ollama" };
+  const all = (assistants = [wren]): News => ({ is: "said", what: { is: "choices", assistants, models: [gemma], usual: "Qwen" } });
+  expect(asked.at(-1)).toEqual({ ask: "choices" });
+  says(all());
+
+  // Nothing is said when nothing was picked.
+  l.send(null, "Hello");
+  await turn();
+  expect(asked.at(-1)).toMatchObject({ ask: "say", with: undefined });
+  l.pick(null, { assistant: wren, model: null });
+  const id = l.send(null, "Hello Wren");
+  await turn();
+  expect(asked.at(-1)).toMatchObject({ chat: id, with: { assistant: "w", model: null } });
+
+  l.open("c1");
+  says(page(["Hello"]));
+  l.pick("c1", { assistant: null, model: gemma });
+  expect(l.get().chats.find((c) => c.id === "c1")).toMatchObject({ fresh: true, who: { model: { name: "Gemma" } } });
+  l.send("c1", "And now?");
+  await turn();
+  expect(asked.at(-1)).toMatchObject({ chat: "c1", with: { assistant: null, model: "ollama::gemma" } });
+  says(page(["Hello", "And now?"]));
+  expect(l.get().chats.find((c) => c.id === "c1")).toMatchObject({ fresh: false });
+  l.send("c1", "More");
+  await turn();
+  expect(asked.at(-1)).toMatchObject({ text: "More", with: undefined });
+
+  // The next launch remembers, until the Mac no longer has her.
+  const again = await link("Studio", false);
+  expect(again.get().who.assistant?.name).toBe("Wren");
+  says(all([]));
+  expect(again.get().who).toEqual({ assistant: null, model: null });
 });
 
 test("when", () => {
