@@ -369,6 +369,8 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
   search();
   draw();
 
+  // Wi-Fi came or went. The link may still look fine, and lead nowhere.
+  window.addEventListener("online", () => void core.call("link_wake").catch(() => {}));
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return shelf.flush();
     if (!here) search();

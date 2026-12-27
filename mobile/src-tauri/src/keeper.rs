@@ -21,6 +21,8 @@ const LONGEST_WAIT: Duration = Duration::from_secs(12);
 /// How often it checks that the app wasn't asleep, and how long counts as that.
 const LOOK: Duration = Duration::from_secs(1);
 const SLEPT: Duration = Duration::from_secs(4);
+/// How long the Mac may be silent after it was asked whether it is there.
+const ANSWER: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "is", rename_all = "camelCase")]
@@ -144,9 +146,10 @@ impl Keeper {
         Ok(())
     }
 
-    /// The app is on screen again, so a wait between calls is over.
+    /// The app is on screen again, or the phone changed networks. A wait
+    /// between calls is over, and a link must show that it still works.
     pub fn wake(&self) {
-        self.wake.notify_waiters();
+        self.wake.notify_one();
     }
 
     /// Asks the Mac for something. Nothing is kept for later: a yes that waits
@@ -311,10 +314,26 @@ impl Keeper {
         let (out, mut asked) = mpsc::channel::<Asked>(16);
         let mut open: HashMap<u32, oneshot::Sender<Result<(), String>>> = HashMap::new();
         let mut re = 0u32;
+        // Set while a sign of life is due.
+        let mut due: Option<tokio::time::Instant> = None;
         loop {
+            let silent = async {
+                match due {
+                    Some(at) => tokio::time::sleep_until(at).await,
+                    None => std::future::pending().await,
+                }
+            };
             tokio::select! {
                 () = &mut reads => {}
-                said = hears.recv() => match said {
+                () = silent => return End::Lost,
+                () = self.wake.notified(), if *met => {
+                    re += 1;
+                    due = Some(tokio::time::Instant::now() + ANSWER);
+                    if tx.send(&ToMac::Please { re, what: Request::Ping }).await.is_err() {
+                        return End::Lost;
+                    }
+                }
+                said = hears.recv() => match said.inspect(|_| due = None) {
                     None => return End::Lost,
                     Some(ToPhone::Done { re, error }) => {
                         if let Some(done) = open.remove(&re) {
@@ -482,6 +501,26 @@ mod tests {
         let error = Some("no".to_string());
         tx.send(&ToPhone::Done { re, error }).await.unwrap();
         assert_eq!(ask.await.unwrap(), Err("no".into()));
+
+        // Asked whether it is there, it says so, and nothing changes.
+        keeper.wake();
+        let ToMac::Please { re, what } = rx.next().await.unwrap() else {
+            panic!()
+        };
+        assert_eq!(what, Request::Ping);
+        tx.send(&ToPhone::Done { re, error: None }).await.unwrap();
+        let quiet = tokio::time::timeout(ANSWER + Duration::from_secs(1), lost(&conn));
+        assert!(quiet.await.is_err());
+        // Without an answer the phone lets go long before the link itself would.
+        keeper.wake();
+        let gone = tokio::time::timeout(ANSWER + Duration::from_secs(2), lost(&conn));
+        assert!(gone.await.is_ok());
+        heard.lock().unwrap().clear();
+        let conn = mac.accept().await.unwrap().await.unwrap();
+        let (mut tx, mut rx) = accept(&conn).await.unwrap();
+        let _: ToMac = rx.next().await.unwrap();
+        tx.send(&welcome).await.unwrap();
+        until(&heard, |n| matches!(n, News::Here { here: true, .. })).await;
 
         // It calls again by itself when the link goes, as the phone it was.
         let id = conn.remote_id();
