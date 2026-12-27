@@ -78,6 +78,7 @@ What a phone can ask for is all in `phone-link/src/proto.rs`. A phone can pick w
 | `src/screens/WhoSheet.tsx` | Who answers: Pip or an assistant, and the model |
 | `src/link/shelf.ts` | The latest chats, kept to read while the Mac is away |
 | `src/link/demo.ts` | The stand-in for the Mac, for browsers and "Look around first" |
+| `src-tauri/ios/Share/` | The share sheet other apps show. A program of its own, in Swift: it leaves what was shared in a folder, and `src-tauri/src/shared.rs` picks it up |
 | `src-tauri/src/keeper.rs` | Calls the Mac, and calls again when it went away |
 | `../phone-link/` | The messages and the encrypted link, shared with the Mac app |
 | `src/useKeyboard.ts` | Keeps the page in place when the iPhone keyboard opens |

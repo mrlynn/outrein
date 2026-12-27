@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Ask, Chat, Choices, Entry, Job, Link, Meeting, Snapshot, Who } from "./link";
+import { inWords, type Shared } from "./shared";
 import { atRest, Shelf, type ChatLine, type Page } from "./shelf";
 import { when } from "./when";
 import { PIP, savedWho, saveWho, still } from "./who";
@@ -105,6 +106,9 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
   /** The refusal that was shown last. The core calls again and hears it again. */
   let told: Why | null = null;
   let timer = 0;
+  /** The last chat that began with something from another app. */
+  let arrived: string | null = null;
+  let taking = false;
   let level = 0;
   const shelf = new Shelf((text) => core.call("shelf_write", { text }));
   let { who, choices } = savedWho();
@@ -128,7 +132,7 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
     const read = live ? page : shelf.get(id);
     const entries = read?.entries ?? [];
     const mine = notes.filter((n) => n.chat === id);
-    const first = mine[0]?.text ?? "";
+    const first = mine[0]?.text.split("\n")[0] ?? "";
     return {
       id,
       title: line?.title || read?.title || (first.length > 38 ? `${first.slice(0, 36).trimEnd()}…` : first),
@@ -156,6 +160,7 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
       meeting,
       mac: { name: mac ?? "your Mac", awake: here, looking: !here && looking, tailscale },
       trouble,
+      arrived,
       choices,
       who,
       // Nothing can be answered, and nothing is known to run, while the Mac is away.
@@ -260,7 +265,10 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
     if (n.is === "mac") {
       mac = n.name;
       tailscale = n.tailscale;
-      if (mac) meeting = null;
+      if (mac) {
+        meeting = null;
+        void take();
+      }
       else {
         [asks, jobs, lines, page, open, notes] = [[], [], [], null, null, []];
         shelf.clear();
@@ -315,9 +323,47 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return shelf.flush();
     if (!here) search();
+    void take();
     void core.call("link_wake").catch(() => {});
     draw();
   });
+
+  function send(chatId: string | null, text: string) {
+    const id = chatId ?? crypto.randomUUID();
+    const shown = page?.id === id ? page : shelf.get(id);
+    if (shown) before = new Set(shown.entries.filter((e) => e.from === "person").map((e) => e.id));
+    // One that was refused has been read by now.
+    notes = notes.filter((n) => n.chat !== id || !n.trouble);
+    const by = chatId ? picked.get(id) : who;
+    const said = by && (chatId || by.assistant || by.model) ? { assistant: by.assistant?.id ?? null, model: by.model?.key ?? null } : undefined;
+    notes.push({ id: crypto.randomUUID(), chat: id, text, at: Date.now(), with: said });
+    // It is shown until the Mac tells who answers now.
+    if (!chatId && by) picked.set(id, by);
+    keep();
+    draw();
+    void deliver();
+    return id;
+  }
+
+  /** Sends what other apps shared to Pip, each as a new chat. Without a Mac it waits for one. */
+  async function take() {
+    if (!mac || taking) return;
+    taking = true;
+    try {
+      for (const s of (await core.call<Shared[] | undefined>("shared_read")) ?? []) {
+        // The note is kept on the phone before the original goes.
+        const text = inWords(s);
+        if (text) arrived = send(null, text);
+        draw();
+        await core.call("shared_drop", { id: s.id });
+      }
+    } catch {
+      // It is still there, for the next time the app opens.
+    } finally {
+      taking = false;
+    }
+  }
+  void take();
 
   return {
     get: () => now,
@@ -351,22 +397,7 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
       draw();
       if (here) void please({ ask: "open", chat: id }).catch(() => {});
     },
-    send(chatId, text) {
-      const id = chatId ?? crypto.randomUUID();
-      const shown = page?.id === id ? page : shelf.get(id);
-      if (shown) before = new Set(shown.entries.filter((e) => e.from === "person").map((e) => e.id));
-      // One that was refused has been read by now.
-      notes = notes.filter((n) => n.chat !== id || !n.trouble);
-      const by = chatId ? picked.get(id) : who;
-      const said = by && (chatId || by.assistant || by.model) ? { assistant: by.assistant?.id ?? null, model: by.model?.key ?? null } : undefined;
-      notes.push({ id: crypto.randomUUID(), chat: id, text, at: Date.now(), with: said });
-      // It is shown until the Mac tells who answers now.
-      if (!chatId && by) picked.set(id, by);
-      keep();
-      draw();
-      void deliver();
-      return id;
-    },
+    send,
     look,
     pick(chatId, next) {
       if (chatId) picked.set(chatId, next);

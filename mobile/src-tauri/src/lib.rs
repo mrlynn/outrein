@@ -3,6 +3,7 @@
 
 mod keep;
 mod keeper;
+mod shared;
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -91,6 +92,23 @@ async fn shelf_write(app: tauri::AppHandle, text: Option<String>) -> Result<(), 
     write().map_err(|e: std::io::Error| e.to_string())
 }
 
+/// What other apps shared to Pip, oldest first.
+#[tauri::command]
+async fn shared_read() -> Vec<shared::Shared> {
+    shared::folder()
+        .map(|f| shared::read(&f))
+        .unwrap_or_default()
+}
+
+/// The screens have it now.
+#[tauri::command]
+async fn shared_drop(id: String) -> Result<(), String> {
+    match shared::folder() {
+        Some(folder) => shared::drop(&folder, &id).map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
+}
+
 /// Face ID, a fingerprint or the phone's passcode. False when it wasn't them,
 /// or they changed their mind.
 #[tauri::command]
@@ -169,6 +187,8 @@ pub fn run() {
         link_wake,
         shelf_read,
         shelf_write,
+        shared_read,
+        shared_drop,
         link_person,
         link_please
     ])

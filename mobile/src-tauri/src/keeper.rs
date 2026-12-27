@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use outrein_phone_link::{
     Connection, Invite, Receiver, Refusal, Request, Sender, ToMac, ToPhone, VERSION, connect,
@@ -18,6 +18,9 @@ use crate::keep::{self, Mac};
 /// The person may first have to let the phone use the network.
 const PAIRING_FOR: Duration = Duration::from_secs(45);
 const LONGEST_WAIT: Duration = Duration::from_secs(12);
+/// How often it checks that the app wasn't asleep, and how long counts as that.
+const LOOK: Duration = Duration::from_secs(1);
+const SLEPT: Duration = Duration::from_secs(4);
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "is", rename_all = "camelCase")]
@@ -278,7 +281,8 @@ impl Keeper {
             Ok(self.talk(to, &conn, tx, rx, pairing, met).await)
         };
         let end = end.await;
-        own.close().await;
+        // A link that slept can't say goodbye, and the next call shouldn't wait.
+        let _ = tokio::time::timeout(Duration::from_millis(500), own.close()).await;
         end
     }
 
@@ -303,6 +307,7 @@ impl Keeper {
             std::future::pending::<()>().await;
         };
         let mut reads = std::pin::pin!(reads);
+        let mut slept = std::pin::pin!(asleep(LOOK, SLEPT));
         let (out, mut asked) = mpsc::channel::<Asked>(16);
         let mut open: HashMap<u32, oneshot::Sender<Result<(), String>>> = HashMap::new();
         let mut re = 0u32;
@@ -348,8 +353,25 @@ impl Keeper {
                     }
                 }
                 () = lost(conn) => return End::Lost,
+                // Its sockets are likely gone, which takes the link many seconds
+                // to notice. Someone is looking at the screen, so call again now.
+                () = &mut slept, if *met => return End::Lost,
             }
         }
+    }
+}
+
+/// Comes back once the app was put to sleep for longer than `gap` and woke up.
+/// By the clock on the wall, as the other one stops while the phone sleeps.
+async fn asleep(look: Duration, gap: Duration) {
+    let mut last = SystemTime::now();
+    loop {
+        tokio::time::sleep(look).await;
+        let now = SystemTime::now();
+        if now.duration_since(last).is_ok_and(|d| d > gap) {
+            return;
+        }
+        last = now;
     }
 }
 
@@ -387,6 +409,17 @@ mod tests {
         };
         let look = tokio::time::timeout(Duration::from_secs(20), look).await;
         assert!(look.is_ok(), "{:?}", heard.lock().unwrap());
+    }
+
+    #[tokio::test]
+    async fn it_notices_that_it_was_asleep() {
+        let ms = Duration::from_millis;
+        let slept = asleep(ms(10), ms(300));
+        let mut slept = std::pin::pin!(slept);
+        assert!(tokio::time::timeout(ms(100), &mut slept).await.is_err());
+        // Nothing runs meanwhile, as when the phone puts the app to sleep.
+        std::thread::sleep(ms(500));
+        assert!(tokio::time::timeout(ms(100), slept).await.is_ok());
     }
 
     #[tokio::test(flavor = "multi_thread")]

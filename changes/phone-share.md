@@ -1,0 +1,1 @@
+- **Share to Pip from any iPhone app.** Tap Share on a page or some text, choose Outrein, and say what Pip should do with it. It goes to your Mac when you next open Outrein.

@@ -35,6 +35,7 @@ tauri-plugin-opener = "2"
 
 [target.'cfg(target_os = "ios")'.dependencies]
 security-framework = "3"
+objc2-foundation = { version = "0.3", features = ["NSFileManager", "NSString", "NSURL"] }
 
 [profile.release]
 codegen-units = 1

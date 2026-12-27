@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { realLink, type Core, type News } from "./real";
+import { inWords, type Shared } from "./shared";
 import { when } from "./when";
 
 let says: (n: News) => void;
 let asked: { ask: string; [k: string]: unknown }[];
 let shelf: string | null;
+let shared: Shared[];
 let answer: (what: { ask: string }) => Promise<void>;
 const chatLine = (id: string, busy = false) => ({ id, title: "Seeds", at: Date.now(), busy });
 const home = (over = {}): News => ({ is: "said", what: { is: "home", asks: [], jobs: [], chats: [chatLine("c1")], ...over } });
@@ -21,6 +23,7 @@ const turn = () => vi.waitFor(() => Promise.resolve()).then(() => new Promise((r
 beforeEach(() => {
   asked = [];
   shelf = null;
+  shared = [];
   answer = async () => {};
   const kept = new Map<string, string>();
   vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v) });
@@ -33,6 +36,8 @@ const link = async (mac: string | null = "Studio", here = true) => {
       if (command === "link_begin") return (mac && { is: "mac", name: mac, tailscale: true }) as T;
       if (command === "shelf_read") return shelf as T;
       if (command === "shelf_write") shelf = args!.text as string | null;
+      if (command === "shared_read") return [...shared] as T;
+      if (command === "shared_drop") shared = shared.filter((x) => x.id !== args!.id);
       if (command === "link_please") {
         const what = args!.what as { ask: string };
         asked.push(what);
@@ -243,4 +248,39 @@ test("a yes to some files names them, and any other answer is a yes or a no", as
     { ask: "answer", id: "review:2", yes: false },
     { ask: "answer", id: "tool:1:x", yes: true },
   ]);
+});
+
+const page1 = { id: "S1", note: "Sum it up", title: "Seed swap", link: "https://seeds.example/swap", text: "" };
+
+test("something shared from another app starts a chat, once", async () => {
+  shared = [page1];
+  const l = await link("Studio", false);
+  await turn();
+  // The app goes to it at once.
+  l.open(l.get().arrived!);
+  says({ is: "here", here: true });
+  await turn();
+  await turn();
+  const id = l.get().arrived!;
+  expect(l.get().chats[0]).toMatchObject({ id, entries: [{ from: "person" }] });
+  expect(asked.filter((a) => a.ask === "say")).toEqual([expect.objectContaining({ chat: id, text: "Sum it up\n\nSeed swap\nhttps://seeds.example/swap" })]);
+  expect(shared).toEqual([]);
+});
+
+test("what was shared waits until there is a Mac", async () => {
+  shared = [page1];
+  const l = await link(null, false);
+  await turn();
+  expect(shared).toHaveLength(1);
+  says({ is: "mac", name: "Studio", tailscale: false });
+  await turn();
+  await turn();
+  expect(shared).toEqual([]);
+  expect(l.get().chats[0].entries).toMatchObject([{ from: "person", waiting: "mac" }]);
+});
+
+test("shared words are quoted, and nothing is said twice", () => {
+  expect(inWords({ ...page1, note: "", title: "Hello", link: "", text: "Hello" })).toBe("> Hello");
+  expect(inWords({ ...page1, text: "One\n\nTwo" })).toBe("Sum it up\n\nSeed swap\nhttps://seeds.example/swap\n\n> One\n>\n> Two");
+  expect(inWords({ ...page1, title: "", text: page1.link })).toBe("Sum it up\n\nhttps://seeds.example/swap");
 });

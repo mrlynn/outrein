@@ -29,6 +29,40 @@ targetTemplates:
     settings:
       groups: [app]
 targets:
+  # Outrein: Pip in other apps' share sheets.
+  Share:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ../../ios/Share
+    info:
+      path: Share/Info.plist
+      properties:
+        CFBundleDisplayName: {{app.stylized-name}}
+        CFBundleShortVersionString: {{apple.bundle-version-short}}
+        CFBundleVersion: "{{apple.bundle-version}}"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+    entitlements:
+      path: Share/Share.entitlements
+      properties:
+        com.apple.security.application-groups: [group.{{app.identifier}}]
+    settings:
+      base:
+        PRODUCT_NAME: OutreinShare
+        PRODUCT_BUNDLE_IDENTIFIER: {{app.identifier}}.share
+        {{#if apple.development-team}}
+        DEVELOPMENT_TEAM: {{apple.development-team}}
+        {{/if}}
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        ARCHS: [{{join ios-valid-archs}}]
+        VALID_ARCHS: {{~#each ios-valid-archs}} {{this}} {{/each}}
   {{app.name}}_iOS:
     type: application
     platform: iOS
@@ -69,6 +103,9 @@ targets:
         {{this.key}}: {{this.value}}{{/each}}
     entitlements:
       path: {{app.name}}_iOS/{{app.name}}_iOS.entitlements
+      # Outrein: the folder the share sheet leaves things in.
+      properties:
+        com.apple.security.application-groups: [group.{{app.identifier}}]
     scheme:
       environmentVariables:
         RUST_BACKTRACE: full
@@ -93,6 +130,8 @@ targets:
         EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
       groups: [app]
     dependencies:
+      # Outrein: Pip in other apps' share sheets.
+      - target: Share
       - framework: {{ lib-output-file-name }}
         embed: false
       {{~#each ios-libraries}}

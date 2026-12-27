@@ -119,6 +119,8 @@ export interface Snapshot {
    * it can be reached from anywhere while Tailscale is on.
    */
   mac: { name: string; awake: boolean; looking?: boolean; tailscale?: boolean };
+  /** The chat that something shared from another app has just started. */
+  arrived?: string | null;
   /** Something that couldn't be done, to show once. */
   trouble: string | null;
   asks: Ask[];
