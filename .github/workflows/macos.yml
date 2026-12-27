@@ -73,7 +73,7 @@ jobs:
     runs-on: ${{ (vars.RUNNER == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "macOS", "outrein"]') || 'macos-latest' }}
     timeout-minutes: ${{ vars.RUNNER == 'self-hosted' && 45 || 20 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # Half of the repository is pictures for the docs. No check reads them.
           sparse-checkout-cone-mode: false
@@ -81,14 +81,14 @@ jobs:
             /*
             !/docs/screenshots/
             !/docs/living-plates/
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: src-tauri
           # A cache saved by a pull request is only visible to that pull
@@ -108,7 +108,7 @@ jobs:
     runs-on: ${{ (vars.RUNNER == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "macOS", "outrein"]') || 'macos-latest' }}
     timeout-minutes: ${{ vars.RUNNER == 'self-hosted' && 90 || 30 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # Half of the repository is pictures for the docs. No check reads them.
           sparse-checkout-cone-mode: false
@@ -116,8 +116,8 @@ jobs:
             /*
             !/docs/screenshots/
             !/docs/living-plates/
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: src-tauri
           # A cache saved by a pull request is only visible to that pull
@@ -125,7 +125,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # The built-in engine with Metal, and a tiny model the engine test serves.
       - name: Cache the built-in engine
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/outrein-llama
           key: llama-${{ runner.os }}-${{ runner.arch }}-native-${{ hashFiles('src-tauri/llama/VERSION', 'scripts/build-llama-server.sh') }}
@@ -141,7 +141,7 @@ jobs:
           echo "OUTREIN_TEST_GGUF=$RUNNER_TEMP/tiny.gguf" >> "$GITHUB_ENV"
       # The program that tells speakers apart on a call.
       - name: Cache outrein-voices
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/outrein-voices
           key: voices-${{ runner.os }}-${{ runner.arch }}-native-${{ hashFiles('src-tauri/voices/*', 'scripts/build-voices.sh') }}
