@@ -47,6 +47,13 @@ export const GLOSSARY: Term[] = [
       "How Outrein names a model: the server's id, two colons, then the model, such as `engine::Qwen3-8B-Q4_K_M`, `ollama::qwen3:8b` or `lmstudio::…`. The command line takes these with `-m`. `outrein list models` prints them.",
   },
   {
+    id: "backup",
+    term: "Backup",
+    kind: "outrein",
+    definition:
+      "A ZIP archive (`.outreinbackup`) holding your chats, projects, memory, assistants, settings and more, with a manifest and SHA-256 checksums. Save or restore it under Settings, then General, then Your data. Saved API keys are excluded; restore takes effect on the next launch.",
+  },
+  {
     id: "bake-off",
     term: "Bake-off",
     kind: "outrein",
