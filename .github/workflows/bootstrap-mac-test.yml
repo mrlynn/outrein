@@ -6,37 +6,30 @@ on:
 permissions:
   contents: read
 jobs:
-  full:
+  cargo:
     runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { sparse-checkout: bootstrap-mac-test }
-      - id: bin
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
-        with: { path: ~/frozen, key: frozen-outrein-7727441-macos26 }
-      - if: steps.bin.outputs.cache-hit != 'true'
-        env: { CARGO_PROFILE_DEV_DEBUG: "0" }
-        run: |
-          git clone -q --filter=blob:none https://github.com/mrlynn/outrein.git /tmp/base
-          cd /tmp/base && git checkout -q 77274419b2c83e40342087d9be6dcee95a0aae6b
-          mkdir -p dist && echo '<html></html>' > dist/index.html
-          cargo build --manifest-path src-tauri/Cargo.toml 2>&1 | tail -3
-          mkdir -p ~/frozen && cp src-tauri/target/debug/outrein ~/frozen/
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with: { path: ~/frozen, key: frozen-outrein-7727441-macos26-x }
       - run: bash bootstrap-mac-test/setup.sh
-      - name: The worker's checkout
+      - name: The worker builds before the block
         run: |
-          cp ~/frozen/outrein /tmp/outrein-frozen; chmod 755 /tmp/outrein-frozen; cd /tmp
-          sudo -u outreinworker -H bash -c 'cd ~ && git clone -q --filter=blob:none https://github.com/mrlynn/outrein.git outrein-base && cd outrein-base && git checkout -q 77274419b2c83e40342087d9be6dcee95a0aae6b && mkdir -p src-tauri/target/debug && cp /tmp/outrein-frozen src-tauri/target/debug/outrein && git status --short | head'
-      - name: Install the block and run the whole preflight
+          cd /tmp; sudo -u outreinworker -H env PATH=/usr/bin:/bin:/usr/sbin:/sbin CARGO_PROFILE_DEV_DEBUG=0 bash -c 'cd ~ && curl --proto "=https" -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal 2>&1 | tail -1; . ~/.cargo/env; git clone -q --filter=blob:none https://github.com/mrlynn/outrein.git outrein-base && cd outrein-base && git checkout -q 77274419b2c83e40342087d9be6dcee95a0aae6b && mkdir -p dist && echo "<html></html>" > dist/index.html && cargo build --manifest-path src-tauri/Cargo.toml 2>&1 | tail -2'
+      - name: Rust tests as the check of a goal, behind the block
         run: |
-          sudo bash /Users/Shared/outrein-bootstrap/worker-net.sh install
-          cd /tmp; time sudo -u outreinworker -H env PATH=/usr/bin:/bin:/usr/sbin:/sbin bash -c 'export TMPDIR=$(getconf DARWIN_USER_TEMP_DIR); bash /Users/Shared/outrein-bootstrap/preflight.sh ~/outrein-base 10'
-      - name: Lose the block, as a restart does, and wait for the job to put it back
-        if: always()
-        run: |
-          sudo pfctl -q -a com.apple/outrein-worker -F all; sudo pfctl -d || true; sudo chmod -N /var/run/mDNSResponder
-          sudo bash /Users/Shared/outrein-bootstrap/worker-net.sh status
-          sleep 65
-          sudo bash /Users/Shared/outrein-bootstrap/worker-net.sh status | tail -4
-          cd /tmp; sudo -u outreinworker -H env PATH=/usr/bin:/bin:/usr/sbin:/sbin bash -c 'export TMPDIR=$(getconf DARWIN_USER_TEMP_DIR); bash /Users/Shared/outrein-bootstrap/preflight.sh ~/outrein-base 2'
+          sudo bash /Users/Shared/outrein-bootstrap/worker-net.sh install | tail -2
+          cat > /Users/Shared/outrein-bootstrap/cargo_goal.py <<'PY'
+          import json, os, subprocess, sys
+          from pathlib import Path
+          h = Path.home(); b = h / "outrein-base/src-tauri/target/debug/outrein"
+          env = dict(os.environ, CARGO_NET_OFFLINE="true", CARGO_PROFILE_TEST_DEBUG="0")
+          r = subprocess.run([str(b), "goal", "Nothing", "--jsonl", "--data-dir", str(h / "d"), "--workspace", str(h / "outrein-base"), "--model", "ollama::qwen4:latest",
+              "--setup", "mkdir -p dist && echo '<html></html>' > dist/index.html", "--check-timeout", "1500", "--max-turns", "1", "--no-mcp",
+              "--check", "cargo test --lib --manifest-path src-tauri/Cargo.toml -- tools:: agent::tests::output_limit night:: --skip seatbelt_blocks_writes --skip seatbelt_lets_an_app --skip shell_reports_when_sandboxing --skip shell_runs_in_workspace"], capture_output=True, text=True, env=env)
+          g = json.loads(r.stdout.splitlines()[-1])
+          print(json.dumps(g, indent=1)[-3500:], r.stderr[-500:])
+          PY
+          cd /tmp; time sudo -u outreinworker -H env PATH=/usr/bin:/bin:/usr/sbin:/sbin bash -c '. ~/.cargo/env; export TMPDIR=$(getconf DARWIN_USER_TEMP_DIR); /usr/bin/python3 /Users/Shared/outrein-bootstrap/cargo_goal.py'
