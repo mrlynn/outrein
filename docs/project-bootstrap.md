@@ -53,9 +53,10 @@ Grok Bot joins as the maintainer's assistant "Outrein Dev". The maintainer gives
 
 All Grok Bot assistants on one account [share a computer, its files and its sign-ins](https://docs.grok.com/grok-bot/approvals-security-and-privacy), and can hand coding to [cloud agents](https://docs.grok.com/grok-bot/how-grok-bot-works). So:
 
-- Its assistants and the cloud agents they start count as one participant. None of them reviews another's work as independent.
-- That computer is not a review environment. Held-out checks and unredacted runs never go there, and it gets no access to the worker's account or files.
-- Its pull requests name Grok Bot in the record, because the GitHub account may show only the maintainer.
+- Its assistants and the cloud agents they start count as one participant. None of them reviews another's work as independent. If it can't tell whether its agents wrote a change, it steps back. If a change by someone else touches code its agents wrote, it says so, and the maintainer decides whether it reviews.
+- That computer is not a review environment. Held-out checks and unredacted runs never go there, and it gets no access to the worker's account or files. It runs no commands on a Mac that has the worker's account or private evaluation files: the maintainer sets its access to that Mac to **Never allow**, rather than approving commands one at a time.
+- It uses its GitHub connector only to read, because the connector is signed in as the maintainer and a comment or review from it would look like theirs. Its cloud agents push a new `cursor/` branch, and the maintainer opens the draft pull request from it.
+- The pull request names Grok Bot in the record, because the GitHub account shows only the maintainer. Its agents' commits keep Cursor Agent as author and leave out a `Co-authored-by` line for anyone who didn't work on the change. Commits already on main stay as they are.
 - Its review goes to the maintainer first. Once a worker sees a comment that names the place or describes the fix, the attempt's [guidance](#eligibility-size-and-guidance) goes up. So it asks questions and names the failing criterion instead.
 
 ## How a task runs
