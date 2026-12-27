@@ -12,17 +12,14 @@
 - [ ] `mac-ci` label added only if this changes macOS-only code
 - [ ] New database migration appended, never editing a shipped one
 
-## Development ownership (Bootstrap)
+## Development record
 
-<!-- See docs/project-bootstrap.md. Fill this honestly; "unknown" is valid.
-     Link intake/attempt notes on the issue. No secrets, private prompts or full traces. -->
+<!-- Six lines. docs/project-bootstrap.md explains each one. "Unknown" is a valid answer.
+     No secrets, private prompts, local paths or full traces. -->
 
-- Task ID / issue:
-- Category (feature, enhancement, fix, test, docs, refactor, maintenance, security):
-- Intake complexity (S/M/L) and risk (low/medium/high):
-- First implementation owner:
-- Final implementation (outrein-independent / mixed-rescued / other / unknown):
-- Harness / model(s), base and candidate SHA:
-- Attempt outcomes, interventions and evidence reference:
-- Independent verification (exact commands/results, CI, reviewer; not run if applicable):
-- Maintainer decision (pending until approved):
+- Task and category (feature, enhancement, fix, test, docs, refactor, maintenance, security):
+- Size and risk (S/M/L, low/medium/high), eligible for Outrein (yes, or no and why), and who confirmed it before work:
+- Guidance given (G0 goal, G1 pointers, G2 design, G3 solution):
+- First owner, attempt number and result:
+- Final implementation (outrein-independent, mixed-rescued, other, unknown):
+- Evidence and review (link to the redacted run, commit checked, reviewer):

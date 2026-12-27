@@ -1,5 +1,5 @@
 # Claude instructions
 
-Read and follow [AGENTS.md](AGENTS.md) before any work. It is the shared source of repository instructions for all ADEs. Use [CONTRIBUTING.md](CONTRIBUTING.md) for implementation/test conventions and [Project Bootstrap](docs/project-bootstrap.md) for routing, attribution, independent verification and handoff.
+Read [AGENTS.md](AGENTS.md) before any work. It is the shared source of rules for every coding assistant. [CONTRIBUTING.md](CONTRIBUTING.md) has the commands and conventions, and [Project Bootstrap](docs/project-bootstrap.md) has routing, attribution and review.
 
-Do not duplicate or override the shared policy here. For an Outrein-first task, review the result independently; if you must take over implementation, disclose that as mixed or rescued work, not Outrein-independent delivery.
+Don't duplicate or override the shared rules here. On a task Outrein tries first, review the result independently, with questions before fixes. If you take over, record the work as mixed or rescued, never as Outrein's own.

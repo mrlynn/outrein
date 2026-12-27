@@ -102,7 +102,7 @@ Recent commits on `main` use a short sentence in the imperative, with no convent
 - `Add an Activity screen for long-running work`
 - `Keep Auto to models on this Mac`
 
-Say what changed. Do not add `Co-authored-by` trailers. Do not commit personal chats, exports, backups, or API keys.
+Say what changed. Keep the credit line a coding assistant adds to its own commits (`Co-Authored-By` or Outrein's `Assisted-by`), and don't add other `Co-authored-by` trailers. A credit line is a hint, not proof of who did the work: the development record in the pull request is. Do not commit personal chats, exports, backups, or API keys.
 
 ## Pull requests
 

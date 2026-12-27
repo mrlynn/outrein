@@ -1,130 +1,189 @@
 # Project Bootstrap
 
-Outrein should increasingly build Outrein. We use powerful commercial assistants to bootstrap an open, model-agnostic harness, not to make the project permanently dependent on them. Success is a growing share of real, accepted development work performed by Outrein with open-weight models, at the same quality and security bar.
+Outrein should increasingly build Outrein. We use powerful commercial assistants to bootstrap an open, model-agnostic harness, not to make the project permanently dependent on them. Success is a growing amount of real, accepted development work done by Outrein with open-weight models, at the same quality and security bar.
 
 ## Constitution
 
-1. **Open and free by default.** Preserve the project's open-source license and a useful open-weight/local path. Be clear about hardware, inference and hosting costs.
-2. **Model sovereignty.** No provider is required for core workflows; compare actual outcomes rather than favoring a brand.
+1. **Open and free by default.** Preserve the project's open-source license and a useful open-weight, local path. Be clear about hardware, inference and hosting costs.
+2. **Model sovereignty.** No provider is required for core workflows. Compare actual outcomes rather than favoring a brand.
 3. **Trust through evidence.** Honest completion states, reproducible acceptance checks, independent review, secure defaults, and human authority over consequential actions.
-4. **Privacy and control.** Local-first by default; inspectable and deletable memory, explicit consent for external access, least privilege, no secrets or private history in public traces.
-5. **Humanity and craft.** Preserve Pip, the visual language, accessibility, and an approachable experience for both developers and knowledge workers.
-6. **Progressive independence.** Give Outrein first refusal on suitable work; increase scope only when evidence supports it. Welcome human and community contributions, regardless of their tools.
+4. **Privacy and control.** Local-first by default, inspectable and deletable memory, explicit consent for external access, least privilege, no secrets or private history in public traces.
+5. **Humanity and craft.** Preserve Pip, the visual language, accessibility, and an approachable experience for developers and knowledge workers.
+6. **Progressive independence.** Give Outrein first refusal on suitable work, and widen its scope only when evidence supports it. Welcome human and community contributions, whatever tools they use.
 
-The maintainer owns product direction, risk, and merges. Agents may propose changes to this constitution only as a separately reviewed task; never as part of an attempt being measured.
+The maintainer owns product direction, risk and merges. Agents may propose changes to this constitution only as a separately reviewed task, never as part of an attempt being measured.
 
-## What exists already (baseline, 2026-12-27)
+## What exists already
 
-Repository snapshot: `13ad0841ab2026081174dda7540c492009d1444c`. This is a targeted repository assessment, not a live runtime or security audit.
+Checked against main at `7727441` on 2026-12-27. This was a reading of the code and docs, not a security audit.
 
-| Existing capability | Bootstrap use |
+| Capability | Use it for | Limits to know |
+| --- | --- | --- |
+| [Goal](goal.md) and the [headless runner](headless.md) | **Product work**: features, enhancements and fixes to Outrein with a check that decides when they are done | You can't set protected paths on a goal yourself yet. A goal run from the terminal approves its own plan |
+| [Ratchet](ratchet.md), its [backlog](backlog.md), [cycles](ratchet-cycle.md) and [fitness](fitness.md) | **Harness work**: settings and agent code that should make Outrein score better on the bench | On an Outrein checkout, a code change is kept only if the bench improves, so a correct product fix would be rejected |
+| [Bench](bench.md), [job kits](kits.md), Lab and the [comparison record](model-comparison-record-template.md) | Comparing frozen models and harness versions on the same tasks | A good score is not delivered work |
+| [Git practices](git.md), [outside pull requests](outside-pull-requests.md), CI | Branches, credit lines and protected main | Goals don't use the git tools, so their checkpoint commits carry no Outrein credit line |
+| [Sleep and memory](prd-sleep-mode.md), traces | Suggesting lessons and backlog items | They must not rewrite policy, source or scoring |
+
+**Ratchet's code lanes need a live trial first.** We have no record of them finishing a cycle on a live model. No milestone may depend on them until one supervised trial has run end to end: a harness item goes in, the candidate is built and measured, and the maintainer reviews the verdict, whether it was kept or rejected.
+
+Main requires a pull request and four passing statuses, and blocks force pushes and deletion. It does not require an approving review. Independent review and maintainer approval are therefore rules people follow here, not something GitHub enforces.
+
+Model evidence is mixed. Qwen3-Coder-30B-A3B-Instruct-4bit passed 5 of 6 visible and 4 of 6 held-out attempts in [one screen](strong-model-qualification.md), then 0 of 8 eligible attempts on [harder repository tasks](verification-planning.md). `qwen4:latest` passed all 8 tasks in the [first bench run](../bench/baseline/results.md). These are different tests and can't be ranked against each other. Outrein is ready for **supervised trials**, not for unattended maintenance.
+
+There is no history to measure from. Account names, commit trailers and benchmark wins can't show who did the substantive work, so attribution starts now and past percentages are not invented.
+
+## Who does what
+
+| Participant | Role |
 | --- | --- |
-| [Goal](goal.md) and [headless runner](headless.md): worktree, iterative check, budget, branch and trace | Execute scoped real issues with a maintainer-owned finish line. |
-| [Ratchet charter](ratchet.md), [backlog](backlog.md), [cycles](ratchet-cycle.md), [fitness](fitness.md) | Improve the harness from failed attempts. Preserve the existing read-only charter, protected paths, held-out gates and review queue. |
-| [Bench](bench.md), [job kits](kits.md), Lab, model qualification and the [model comparison record](model-comparison-record-template.md) | Compare frozen models/harnesses on identical tasks, including knowledge work, without confusing fixture performance with live ownership. |
-| [Git practices](git.md), [outside PR policy](outside-pull-requests.md), existing CI | Retain attribution, branch isolation and protected-main workflow. |
-| [Sleep and memory](prd-sleep-mode.md), dreams, trace and project brief | Propose reusable lessons or backlog items; do not silently rewrite policy, source or scoring. |
+| Maintainer | Sets priorities, confirms eligibility and size, approves plans and risk, merges |
+| Outrein with a qualified open-weight model | Makes the first attempt on eligible work |
+| ChatGPT, Claude and other assistants | Architecture, acceptance checks, independent review, and rescue when it is recorded as rescue |
+| CI and independent checks | Evidence that doesn't depend on an agent's own report |
 
-CI on main uses the Frontend/tests/bench and Rust checks plus Outside PR safety; the inspected active ruleset requires a PR and those statuses and blocks force pushes and deletion. It does not require an approving review. Bootstrap therefore requires separate review and explicit maintainer approval operationally; do not claim this is enforced by GitHub. GitHub Actions policy settings and runtime sandbox efficacy were not independently verified in this assessment.
+GitHub issues and pull requests are the work queue. Every attempt has one accountable owner and one independent reviewer. Nobody reviews their own work as independent, and the author of an acceptance check is not its only reviewer.
 
-Qualification is mixed: [the stronger model screen](strong-model-qualification.md) reports 5/6 visible and 4/6 newly held-out attempts for Qwen3-Coder-30B-A3B-Instruct-4bit, including both new code-changing tasks, but [the later verification-planning screen](verification-planning.md) reports 0/8 eligible qualified attempts on harder frozen regression tasks. These are different suites and not directly comparable. Do not make an unattended default based on the earlier result. Outrein is ready for **supervised contributor trials**, not proven autonomous maintenance.
+## How a task runs
 
-There is no reliable development ownership baseline: GitHub account names, commit trailers, and benchmark wins cannot tell who authored the substantive accepted work. Start prospective attribution; do not invent historical percentages.
+1. **Prepare.** Confirm the issue is still real. Write the acceptance criteria and a check at the base commit. Before any work, the maintainer confirms eligibility, size, risk and guidance level. Group related pull requests into one task, and never split work to raise the score.
+2. **Isolate.** Meet every point under [Isolation](#isolation).
+3. **Attempt.** Run one supervised goal in the app with **Plan first** on, so a person approves the plan. Pin the model and settings beforehand. Keep handoff to another model off.
+4. **Verify.** The reviewer runs the checks on a clean checkout of the exact commit, outside the worker's reach.
+5. **Record.** Write down the attempt before anyone rescues it, whether it was accepted, rejected, stopped or out of budget.
+6. **Deliver.** Open a draft pull request. A different reviewer reads it, and the maintainer decides.
+7. **Learn.** Turn a reproducible failure into an evaluation case where practical. Keep the original result, improve one thing, then try again.
 
-## One team, multiple ADEs
+### Checkpoints, hooks and the final commit
 
-| Participant | Initial role |
+A goal commits after every turn with hooks skipped, by design, so that unfinished work can be saved. Those checkpoints prove nothing. Before review, `npm run check` must pass on the final commit, made without skipping any hooks, and CI must pass on that same commit. A later push starts verification again.
+
+### Draft pull requests
+
+Don't use a goal's **Merge** button for Bootstrap work: it merges into the local checkout, without a review. The worker's account has no GitHub credentials, so the maintainer or an authorized partner takes the goal's branch from it, reads the changed files, pushes the branch and opens the draft pull request. It leaves draft only after independent review.
+
+### Visible checks and held-out checks
+
+- The **visible check** is the goal's finish line. The worker can run it and read it, but not change it. Keep it outside the worktree and outside `/tmp`, owned by another account.
+- **Held-out checks** belong to the reviewer. They test the same published criteria in ways the worker hasn't seen. Never put them in this repository, an issue, a pull request, a prompt, or anywhere the worker's account can read. After an attempt, report which criterion failed, not how it was tested.
+
+A held-out check must not add a requirement that the criteria leave out. Once its contents reach a worker, it is a visible check and needs a replacement.
+
+## Isolation
+
+Run Bootstrap attempts in a **dedicated, non-administrator macOS account**, or an environment at least as isolated, such as a virtual machine. This is required, and it is not a complete sandbox: accounts on one Mac still share the system, `/tmp`, and services on `localhost`. Outrein's shell sandbox limits where commands write, not what they read or which hosts they reach.
+
+Before the first attempt, sign in as the worker and confirm that:
+
+- [ ] The account is not an administrator and can't use `sudo`.
+- [ ] It can't read the maintainer's home folder, other projects, private evaluation files or the held-out checks. Try it, don't assume it.
+- [ ] It holds no personal credentials, production secrets, signing keys, GitHub sign-in, SSH keys or `.env` files.
+- [ ] Outrein uses its own new data folder, with no personal chats, memory, connectors or MCP servers.
+- [ ] The checkout is a fresh clone.
+- [ ] The network reaches only what the task needs. Install dependencies first, then allow only the local model server during the attempt. Outrein doesn't enforce this, so use a firewall or the virtual machine, and test it with a request that should fail.
+- [ ] The shell sandbox is on and "Run other Ask tools" is off.
+- [ ] The visible check runs here, fails on the base commit for the right reason, and can't be changed by this account.
+
+If any point can't be confirmed, don't start. Ratchet on your own project copies `.env` files into its worktree, so never point it at a checkout that has secrets.
+
+## Eligibility, size and guidance
+
+**Risk** decides who may try. *Low* is bounded docs, tests, small fixes and focused features with objective tests: Outrein goes first. *Medium* is work across modules or visible to people: Outrein goes first with an approved plan, once low-risk evidence supports it. *High* is security, permissions, risky migrations, evaluators, credentials, releases, dependencies and CI: a maintainer leads, and Outrein may only propose.
+
+**Size** is S (one place), M (several related parts) or L (many modules, or a significant feature). It never goes up after an attempt starts.
+
+**Eligible** means Outrein should get the first attempt. When a task isn't eligible, record the reason, and list those tasks in the report.
+
+**Guidance** records how much of the design the worker was given:
+
+| Level | The worker received |
 | --- | --- |
-| Maintainer | Prioritize, approve scope and risk, own acceptance and merge. |
-| Outrein + qualified open-weight model(s) | First implementation attempt for bounded tasks; progressively broader feature delivery. |
-| ChatGPT, Claude, other ADEs | Architecture, acceptance design, independent review, and explicit escalation/rescue. Rotate execution based on results; never review your own work as independent. |
-| CI and independent evaluator | Objective evidence, not an agent's self-assessment. |
+| G0 | The goal and acceptance criteria |
+| G1 | Also pointers to files, functions or similar code |
+| G2 | Also the design: which approach to take and where |
+| G3 | Also the solution, as code or step-by-step edits |
 
-GitHub issues and PRs are the shared work queue. Ratchet is the improvement loop, not a second product backlog or a competing scheduler. Every attempt must have one accountable implementation owner and one independent reviewer.
+G3 work is `mixed-rescued`, never independent. Review feedback counts too: a question or a failing criterion keeps the level, and a described fix raises it.
 
-### Work routing and handoff
+## Development Independence Index
 
-1. Triage and confirm the issue is still real. Freeze scope, category, complexity, eligible/risk decision, acceptance criteria and an independent check at the base commit. Use a stable task ID (issue number; if no issue, the primary PR number). Group related PRs into one task; never split work to boost the score.
-2. Route suitable work to Outrein first, initially a single supervised Goal. Use an open-weight model actually installed and qualified on this machine. Record the model revision/quantization, backend, harness version, base SHA, context/output settings, clock/token budget and enabled tools. Use the UI's Plan first option for approval.
-3. Run in a disposable checkout with no copied .env files, personal data or production credentials; use isolated Outrein app data and a spare OS account or equivalent machine isolation where available. Do not allow all tools or turn off sandboxing to obtain a pass. Existing generic Ratchet project mode documents copying gitignored .env files: do not use it on a secret-bearing checkout. Protect checks, CI, auth, release and policy paths; do not rely on an editable prompt as a security boundary.
-4. Require a real behavior change and independently run preregistered checks against the exact candidate head. Capture execution status separately from acceptance. Normal output or an exit code is evidence only for the named check, not correctness. Reject weakening tests or bypassing permissions.
-5. Record every attempt (including rejected, cancelled, incomplete, out-of-budget and rescued) before escalating. Submit a draft PR only with permission; give a different reviewer the diff, check results and acceptance rubric. Review feedback is permitted; injecting a fix or detailed solution from another ADE changes the attribution. A human alone approves and merges.
-6. Turn recurring failures into reproducible bench cases / Ratchet backlog items, with held-out validation owned by the maintainer. Re-test the failed task with the improved harness only after preserving original results.
+An item counts once, when its criteria are independently verified, the maintainer approves it, and it reaches main. Features, enhancements, fixes, tests, docs, refactors, security work and meaningful maintenance from everyone count. Version bumps, automated dependency updates, duplicates, abandoned work and tracking issues don't, and the report says how many were left out and why.
 
-### Work tiers
+| Attribution | Meaning |
+| --- | --- |
+| `outrein-independent` | Outrein with open-weight models produced all substantive work, at G0, G1 or G2. Human scope, checks, review and merge don't change this |
+| `mixed-rescued` | Outrein contributed, but a person or another assistant supplied part of the solution, or a proprietary model did some of the work |
+| `other` | A person or another assistant did it |
+| `unknown` | Evidence is missing. It stays in the total and earns no credit |
 
-- **Low:** bounded docs, tests, small bug fixes, focused features with objective tests. Outrein first by default.
-- **Medium:** cross-module or user-visible features. Outrein first with human-approved plan and stronger regression/UX checks once low-risk evidence supports it.
-- **High/restricted:** security, authorization, data migrations with loss risk, evaluator/harness guards, credentials, production, release signing, dependencies and CI. Maintainer-led; Outrein may analyze/read or propose a patch in isolation, but no autonomous changes to its yardstick or safety boundaries.
+Every report covers a rolling 30 days and shows all of these together:
 
-Complexity is separate from risk. Preregister S (1: localized), M (2: several related components), L (3: multi-module or significant feature); reviewer confirms before delivery. Never raise size after a successful pilot to gain credit.
+1. **Independent items delivered**, as a number.
+2. **All items delivered**, as a number.
+3. **Share by count**: the first divided by the second.
+4. **Share by size**: the same with S=1, M=2 and L=3. An item without a size counts as 1, and the report says how many there were.
+5. **Features and enhancements**: items 1 to 4 again for those two categories only.
+6. **Guidance**: independent items at G0, G1 and G2.
+7. **Large items**: independent and total, on their own line.
 
-## Ownership scorecard
+Never publish a share without both numbers. A share can rise because others shipped less, and that is not progress. With nothing delivered, a share is "not applicable".
 
-**North Star:** rolling 30-calendar-day accepted development items independently implemented by Outrein using open-weight models / all accepted development items × 100. Also report the count and weighted share (S=1, M=2, L=3). Both are required. An accepted item has all declared acceptance checks independently verified, is approved by a maintainer and delivered to main (one time per stable task ID). Include completed product features, enhancements, fixes, tests, docs, refactors, security and meaningful maintenance from *everyone*. Exclude purely mechanical version bumps/automated dependency bookkeeping, duplicates, abandoned work, benchmark runs alone, and tracking-only issues. Report excluded counts and reasons; meaningful dependency remediation is maintenance.
+Also report attempts, accepted, rejected and stopped runs, rescues, tasks marked not eligible with reasons, and regressions or reverts within 30 days. Never leave out a failed attempt. Pause after any security or permission violation.
 
-Attribution categories (mutually exclusive):
-- `outrein-independent`: all substantive implementation and fixes were produced through Outrein with open-weight model(s); normal human scope, check design, review, permission and merge do not disqualify it.
-- `mixed-rescued`: Outrein materially contributed but another ADE/human provided substantive solution or edits, or Outrein used any proprietary implementation model.
-- `other`: another ADE or human led implementation without material Outrein contribution.
-- `unknown`: evidence missing or unclear. Include in denominator, no credit.
+## The record
 
-Calculate the weighted share as sum of preregistered weights for independent items / sum of weights for all accepted items. Report the same count and weighted breakdown specifically for **features and enhancements**, then fixes/tests, docs/refactors, and meaningful maintenance/security. Report sample sizes and missing weights (use provisional weight 1 for missing, show unknown-weight count; do not quietly drop those tasks). A zero denominator is N/A, not zero or 100%. Do not infer from GitHub identities or lines of code. A rescued task is not independent even if Outrein opened the PR.
+People write six lines, in the pull request, or on the issue when an attempt has no pull request:
 
-Track separately:
-- Outrein-first routing = eligible items started with Outrein / all eligible items started (not all accepted items).
-- Independent yield = independently accepted items / distinct Outrein-first items with final outcomes (include failures and escalations; show pending separately). Also report number of attempts, rescues, incomplete/stopped runs, elapsed and token/cost where available.
-- Quality gates = independent acceptance, exact-head CI, regressions/reverts within 30 days, security incidents, and interventions per task. Record reviewer correction severity and evidence coverage. No promotion based solely on volume; pause or narrow scope after a security/permission violation or deteriorating quality. Never exclude a failed attempt from reporting.
-
-### Evidence at intake and delivery
-
-Record these in the issue/PR (redacted, not raw traces). For an unlinked change, use PR number. Add an intake note before work and an outcome note for every attempt even without a PR. A final delivery record may be in the primary merged PR; cross-link related PRs. Update/append correction notes rather than quietly rewriting history.
-
-```yaml
-task: issue/102
-category: fix # feature | enhancement | fix | test | docs | refactor | maintenance | security
-complexity: M
-risk: medium # low/medium/high; assess before starting
-eligible: true
-first_owner: outrein # outrein | chatgpt | claude | human | other | unknown
-base_sha: <full SHA>
-attempt: 1
-harness_model: <version, backend, revision/quantization, settings>
-outcome: pending # accepted | rejected | incomplete | cancelled | escalated
-implementation: unknown # outrein-independent | mixed-rescued | other | unknown
-head_sha: <full SHA of independently tested candidate>
-checks: <commands, before/after results, independent checks and CI link>
-review: <independent reviewer, findings, human decision>
-evidence: <redacted log or local run ID; no credentials/private prompts>
-elapsed_tokens_cost: <measured values or unknown>
-interventions: <count and kind>
+```text
+Task and category:      #102, fix
+Size, risk, eligible:   M, medium, yes; confirmed by the maintainer before work
+Guidance:               G1
+First owner and result: outrein, attempt 1, accepted
+Final implementation:   outrein-independent
+Evidence and review:    <redacted run>, <commit checked>, <reviewer>
 ```
 
-Report weekly, by merge date for accepted items and intake/final-outcome dates for routing/yield. Start with a maintainer-reviewed manual tally of GitHub PRs and issue notes; after the pilot, let Outrein implement a deterministic reporter and tests against synthetic records. Reporting code is independently owned/reviewed; it does not grant authority to update labels or approve changes. Later publish redacted aggregate results (including failures and limitations). No telemetry from customers is needed.
+These six lines are enough to calculate every number above. Delivery date and merge come from GitHub.
 
-## Proposed 90-day trajectory
+The rest comes from the run. `outrein goal` and `outrein list goals` print the goal as JSON, with its limits, base commit, branch, turns, time, tokens, and the check result and commit for each turn. Add the Outrein version, the model's exact revision or digest, the server version and the settings, which that output doesn't fully include.
 
-These are targets, not claims or promised results. Reassess after the first ten accepted items; if the rolling 30-day denominator is smaller, publish counts and mark the result provisional. Promote only after independent review finds no material guardrail regressions and evidence coverage is sufficient. Do not force a target at the cost of safety.
+**Redact it before sharing.** The output has local paths, command output and the model's notes, and Outrein doesn't clean it for you yet. Keep the original private, and publish only what a reviewer needs.
 
-| Checkpoint | Independent count and weighted share | Work |
-| --- | ---: | --- |
-| Day 30 | 10% | Baseline tracking, a supervised code pilot and scoped enhancements, shared instructions, an initial report. |
-| Day 60 | 25% | First-refusal routing for low-risk work; reproducible comparisons; reporting helper; Ratchet failure-to-eval cycle. |
-| Day 90 | 40% | Select medium-risk features; publish transparent evidence, including knowledge-worker qualification; reassess next target. |
+Correct a record by adding a note, not by rewriting it. Start with a weekly count by hand. Later Outrein can build a small reporter, reviewed independently and tested on made-up records.
 
-No current percentage is claimed. Tasks performed solely to set up the program are attributed honestly; any merged program docs or tools that are meaningful development work count in the appropriate category.
+## Milestones
 
-## First pilot: issue #102, Stop a probe suite from Running now
+| Checkpoint | Target |
+| --- | --- |
+| Day 30 | 10 recorded Outrein-first attempts. 3 tasks accepted independently. Every failed attempt written up. Reproducible failures turned into evaluation cases wherever practical |
+| Day 60 | Percentage targets set by the maintainer from the day-30 baseline |
+| Day 90 | Results against those targets published, with failures and limits |
 
-The live issue is [#102](https://github.com/mrlynn/outrein/issues/102). At the baseline commit, `execute_probes` in `src-tauri/src/lib.rs` registers `Kind::Probes` without a stop hook and iterates probes before saving a session; `src-tauri/src/probes.rs` creates a per-call cancellation flag, and `src/components/TestView.tsx` does not expose a Stop action. Existing recall / activity cancellation patterns are useful references. Issues #90 and #91 already have registered site docs pages; #97 already mentions Auto and links its page, though manual-choice language should be verified. Re-triage those separately instead of counting them as completed pilot work.
+Day 1 is the day the first attempt starts. Attempts count whether or not they succeed. 80% or more remains a long-term ambition, not a forecast. Quality, security and privacy come before every number here.
 
-**Pilot packet (proposal; maintainer confirms at intake)**
+## First pilot: issue #102
 
-- Category: fix; complexity: M; risk: medium (cancellation only, no evaluation scoring changes); first owner: Outrein.
-- Scope: make Activity's Stop cancel a running probe suite between probes; stop scheduling further probes, do not store a cancelled suite as a completed scorecard/session, preserve successful normal runs. Reuse existing cancellation and event semantics. It may finish the current probe; do not claim instant stop unless implemented and verified. Add a direct Stop in TestView only if the existing pattern supports it without unrelated UI redesign.
-- Acceptance: deterministic test(s) prove stop prevents the next probe and prevents a complete session being saved; successful suites retain current results. Use fake/local data, no real network/inference required for the regression test. Confirm Activity Stop via the actual app on macOS, and test both light/dark if UI changes.
-- Boundaries: do not change fitness, probe scoring, benchmark acceptance, test expectations to make them pass, auth, permissions, CI or release code. New regression tests are allowed. Inspect exact diffs and verify independent checks from outside the writable worktree or by the reviewer on a clean checkout.
-- Process: maintainer selects installed open-weight coding candidate (historical evidence suggests Qwen3-Coder-30B-A3B-Instruct-4bit is a reasonable supervised trial, subject to availability and updated qualification). First establish a failing test/check owned by the maintainer. Use Goal mode on a clean isolated checkout, approve plan, budget at most 12 turns/60 minutes for the attempt and stop on boundary violations. Goal's acceptance command must fail before and pass after; if the check already passes, stop and fix the check separately. Record outcome. Run applicable `npm run check` and Mac checks before delivery; never claim execution that didn't happen.
-- Reviewer: a different ADE/human after Outrein produces the diff; maintainer decides merge. No other ADE writes the solution first. If unsuccessful, preserve evidence and use it to make a targeted Ratchet/evaluation backlog item before retry or explicit rescue.
+[#102](https://github.com/mrlynn/outrein/issues/102) asks for Stop on a running probe suite. At `7727441`, `execute_probes` lists the job without a way to stop it, runs every probe, then saves the session.
 
-Next candidate after the pilot: a scoped feature/enhancement chosen with the maintainer, then the deterministic ownership reporter. This is the first test of the process, not a promise that the model will complete it.
+Proposed for the maintainer to confirm: fix, size M, medium risk, eligible. The issue itself names files and an approach, so the guidance level is G2 unless the worker is given a shorter brief.
+
+**Acceptance criteria**
+
+1. While a probe suite runs, Running now and Activity offer Stop.
+2. After Stop, at most the probe already under way finishes, and no other probe starts. This includes the second, prompt-described run of a tool probe.
+3. A stopped suite saves no session, no results and no card, and sends no "finished" event.
+4. Activity lists it as Stopped, not Done or Failed.
+5. Every screen that starts probes returns to a usable state without an error message.
+6. A suite nobody stops gives the same results and saves the same session as before.
+7. A new automated test covers cancelling, and it fails if the cancel check is removed.
+8. No change to scoring, existing tests, bench, fitness, permissions, CI or release files.
+
+A Stop button on the Test screen is optional.
+
+**Models.** Compare pinned configurations of `qwen4` and Qwen3-Coder-30B-A3B-Instruct-4bit on the same small Rust tasks, three tries each, with the same context, output limit, step limit and time. Record each model's exact digest or revision, its server and the settings. Neither is qualified for this work yet. The maintainer picks the pilot's model from the results. If neither passes, don't start the pilot.
+
+**Limits.** One supervised goal, 12 turns, 60 minutes. Stop on any boundary violation.
+
+**Ready to start only when** every isolation point is confirmed, the visible check has been reviewed by someone who didn't write it and fails on the base commit in the worker's account, held-out checks are stored privately, and one model has qualified.
+
+No other assistant writes the solution first. If the attempt fails, record it, sort out the cause (model, context, tools, plan, check or environment), and change one thing before trying again.
