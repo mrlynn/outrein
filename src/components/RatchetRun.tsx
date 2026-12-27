@@ -257,6 +257,7 @@ export function RatchetRun({ projectId, approved, onOpenLogbook, onOpenRatchet, 
             <b>This week: </b>
             {digest.line}
             {digest.trend.length > 0 && ` Bench baseline: ${digest.trend.join("; ")}.`}
+            {(digest.numbers ?? []).length > 0 && ` Now: ${(digest.numbers ?? []).join("; ")}.`}
           </Typography>
         </Box>
       )}

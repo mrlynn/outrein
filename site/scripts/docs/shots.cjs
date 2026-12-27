@@ -10,7 +10,7 @@
  * `modes?who=1` is saved as modes-who.
  *
  * The preview matches a new install: Lab and learning stay off. Views of Lab
- * screens pass `lab=1` so Model Lab is in the sidebar for those shots only.
+ * screens pass `lab=1` so Model Lab is in Library for those shots only.
  */
 const { chromium } = require("playwright");
 const { execFileSync } = require("node:child_process");
@@ -37,7 +37,7 @@ const VIEWS = [
   "recipe-builder-filled", "recipe-import-preview",
   "running", "prove-setup", "prove-score", "job-scores",
   "cli-installed",
-  "activity", "memory-view", "context-chip", "context-inspector",
+  "activity", "memory-view", "memory-dreams", "context-chip", "context-inspector",
   "auto", "auto-menu",
 ];
 

@@ -1,0 +1,59 @@
+Outrein sends nothing about how you use it unless you turn this on. If you leave it off, nobody can see how you use Outrein, or how much.
+
+If you do turn it on, your Mac sends a few counts on the days you use it. They light up the map on [outrein.com/world](https://outrein.com/world), and they show the person who builds Outrein which parts help.
+
+## Turn it on or off
+
+**Settings › General › Share how you use Outrein.** Press **See exactly what is shared** first: it shows today's report the way it would be sent, in words or as the exact data. After you have used Outrein on three days, Home asks once. If you say no, it doesn't ask again.
+
+Nothing from before you turn it on is ever counted.
+
+## What is sent
+
+One small report for each day you use Outrein. A day's report goes out once while the day is going on, and once more when it is over.
+
+| In the report | Example |
+| --- | --- |
+| A random number for this Mac, made when you turn sharing on | `3f0f6f0e-6a55-…` |
+| The day, in UTC | `2026-12-26` |
+| The Outrein version, the first number of the macOS version, the chip and the memory | 0.6.0, macOS 26, Apple M4 Pro, 48 GB |
+| How many chats you started and messages you sent | 4 and 31 |
+| How many tokens models wrote | 18,240 |
+| Which open models ran, how many steps, and how fast | `qwen3.5 9b`, 19 steps, 46 tokens a second |
+| Which kinds of model server you used | built-in, Ollama |
+| How often each kind of tool ran, and how many calls failed | files 22, shell 6 |
+| How often you used features such as goals, recipes, Listen and Sleep | goals 1 |
+
+outrein.com also notes the **country** your connection comes from. It works that out when the report arrives, and doesn't save your address.
+
+## What is never sent
+
+- Your messages, the replies, and anything a tool read or wrote.
+- Titles, file names, folders, projects, memories and assistants' names.
+- Names you or others made up. A model is sent as its public family and size, such as `qwen3 8b`. Anything Outrein doesn't recognise is sent as "other". Tools from connected apps, plugins and MCP servers are counted together as "apps".
+- Your name, email address, serial number or city.
+
+## Is it anonymous?
+
+Not completely, and we would rather say so. The reports don't say who you are, but the random number ties one Mac's days together. That is what makes it possible to see whether people come back, and to delete your reports when you ask.
+
+## Delete what was sent
+
+In the same sheet, press **Delete what this Mac sent**. Sharing stops, every report from this Mac is deleted from the site's database, and the number is thrown away. If you are offline, Outrein keeps trying while it is open. The site's own backups, if it keeps any, run out on their own schedule.
+
+Do this before you erase the Mac or choose **Start fresh**, because the number is the only way to find your reports. Reports nobody deletes are removed after 13 months.
+
+## Who sees it
+
+- **Everyone** sees totals from the last 30 days on [outrein.com/world](https://outrein.com/world). A country is named only when at least 5 Macs share from it, and the same goes for the other facts.
+- **The person who builds Outrein** sees the reports in a private page, by country and by Mac. The random number itself isn't stored, only a fingerprint of it.
+- Vercel runs the site and MongoDB runs the database. As with any website, Vercel handles your address while a request arrives, and may keep it in its own short-lived logs.
+
+It is never sold, and there is no advertising in it.
+
+## Good to know
+
+- The command line and the terminal app never send anything.
+- A backup doesn't carry your choice to another Mac.
+- A copy you build yourself for development doesn't send anything.
+- The code is open: [`telemetry.rs`](https://github.com/mrlynn/outrein/blob/main/src-tauri/src/telemetry.rs) makes the report and [`report.ts`](https://github.com/mrlynn/outrein/blob/main/site/src/lib/usage/report.ts) reads it.

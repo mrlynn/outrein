@@ -90,7 +90,7 @@ Each assistant is matched to a [job kit](kits.md), and your models are ranked by
 | **Whichever I'm using** | The default. A model of its own means a wait while the Mac swaps models |
 | **Tested on this Mac** | Jobs passed out of 12, speed and memory. Two models too close to call say so, by the kits' own rule |
 | **Not tested yet** | Whether it fits in memory and can do what the assistant needs, such as use tools, with a Test button |
-| **Nothing suitable** | The Model hub, showing models that fit |
+| **Nothing suitable** | Models, showing models that fit |
 
 Kits don't score voice. For that, a blind taste test: the assistant answers one of your prompts with two models, and you choose before the names are shown.
 

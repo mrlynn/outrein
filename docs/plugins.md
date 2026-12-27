@@ -18,7 +18,7 @@ Settings › **Plugins** is laid out like Claude's plugin page:
 - **Search** filters everything on the page: your plugins, connectors and skills, and the marketplace entries below them.
 - **All · Plugins · Connectors · Skills** pick what the page shows. All lists your plugins and your own MCP servers; Connectors adds the servers plugins bring; Skills lists every skill and slash command, with where it came from.
 - The **filter** button narrows the marketplace grid to one marketplace or one category.
-- **Add** offers a plugin from GitHub or a folder, a marketplace, a connector (opens Connections) or a skill (opens Agent & Tools).
+- **Add** offers a plugin from GitHub or a folder, a marketplace, a connector (opens Servers & Search) or a skill (opens Agent & Tools).
 - **Your plugins** is a compact list: name, where it came from, what it brings (skills, agents, hooks, connector), its token cost and a switch. Click a row for its details (servers, hooks, agents, settings, where it's on); the ⋯ menu has Settings, Where it's on, Update and Remove. Past five rows the rest fold into a "… and N more" line with **Show all**.
 - Below that, plugins from your marketplaces sit in a two-column grid with what each one brings and who made it. Click one to install it. With no marketplace yet, **Add Anthropic's marketplace** adds `anthropics/claude-plugins-official` in one click.
 
@@ -137,7 +137,7 @@ Types are `string`, `number`, `boolean`, `directory` and `file`; a string can ha
 - A server that names a setting with no value doesn't start. Its card says **Needs …** until you fill it in.
 - Removing a plugin forgets its secrets, unless you keep its data.
 
-Auth tokens for MCP servers you add in Connections live in the Keychain too. Tokens saved by older versions move there the first time the list loads.
+Auth tokens for MCP servers you add in Settings › Servers & Search live in the Keychain too. Tokens saved by older versions move there the first time the list loads.
 
 ## Installing
 
@@ -184,4 +184,4 @@ GitHub plugins are downloaded at one commit into `<data dir>/plugins/<id>/files/
 - Every MCP server starts **off**. The dialog shows exactly what it runs, flags servers that download code when they start (`npx`, `uvx` …), and **Try it** starts one in a throwaway process to list its tools.
 - Turning a server on approves what it runs at that moment. If the command, arguments, environment or URL change later (an update, or an edit to a local plugin), the server stays stopped and shows **Changed** until you switch it on again.
 - Plugin tools go through the normal permission chain and default to Ask.
-- MCP servers run as programs you started, outside the shell sandbox, the same as servers you add in Connections.
+- MCP servers run as programs you started, outside the shell sandbox, the same as servers you add in Settings › Servers & Search.

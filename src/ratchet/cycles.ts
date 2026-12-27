@@ -74,6 +74,32 @@ export function scoreLines(c: RatchetCycle): { text: string; better: boolean | n
   });
 }
 
+/** One command before and after, for your own project's cycles (`ratchet_project::Delta`). */
+export interface CommandDelta {
+  id: string;
+  name: string;
+  gate: boolean;
+  before: { passed: boolean; value: number | null; values?: number[] } | null;
+  after: { passed: boolean; value: number | null; values?: number[] } | null;
+  verdict: "better" | "worse" | "same";
+  text: string;
+}
+
+/** A project cycle's commands, before and after; empty for bench cycles. */
+export function commandDeltas(c: RatchetCycle): CommandDelta[] {
+  const f = c.fitness as { kind?: string; deltas?: CommandDelta[] } | null;
+  return f && !Array.isArray(f) && f.kind === "commands" ? (f.deltas ?? []) : [];
+}
+
+/** A reading in a table cell: the number when there is one, else passing or failing. */
+export function reading(r: CommandDelta["before"]): string {
+  if (!r) return "didn't run";
+  if (!r.passed) return "failing";
+  if (r.value === null) return "passing";
+  const n = Number.isInteger(r.value) ? String(r.value) : r.value.toFixed(1);
+  return r.values && r.values.length > 1 ? `${n} (${r.values.length} runs)` : n;
+}
+
 /** What changed, in one line: settings for tune, files for code. */
 export function changeLine(c: RatchetCycle): string {
   if (c.files.length) {

@@ -138,7 +138,7 @@ id: "backup",
     term: "Dream Journal",
     kind: "outrein",
     definition:
-      "Where each [night](#night) is recorded: what Outrein read, what it learned, what it filed into wikis, and the memory changes waiting for [Morning review](#morning-review). It also holds the Ratchet logbook. Models in any chat can read it with the `dream_journal` tool. See [Sleep](/docs/sleep#the-dream-journal).",
+      "Where each [night](#night) is recorded: what Outrein read, what it learned, what it filed into wikis, and the memory changes waiting for [Morning review](#morning-review). It lives on the Dreams tab of Memory under Library, and still holds the Ratchet logbook. Models in any chat can read it with the `dream_journal` tool. See [Sleep](/docs/sleep#the-dream-journal).",
   },
   {
     id: "family",
@@ -211,7 +211,7 @@ id: "backup",
     kind: "outrein",
     aka: ["Kits"],
     definition:
-      "A set of real jobs for one kind of work, with automatic checks. Engineering, writing, knowledge work, science and video. Scores show on a model's page in the Model hub. See [Job kits](/docs/job-kits).",
+      "A set of real jobs for one kind of work, with automatic checks. Engineering, writing, knowledge work, science and video. Scores show on a model's page in Models. See [Job kits](/docs/job-kits).",
   },
   {
     id: "learning-suggestions",
@@ -277,21 +277,21 @@ id: "backup",
     kind: "outrein",
     aka: ["Sidebar Library"],
     definition:
-      "The folded sidebar group under Search. Open it for Recipes, Models (the Model hub), Activity, Memory and Connect apps. It stays folded until you open it, and opens by itself on one of those screens. ⌘K and the usual shortcuts still reach every item.",
+      "The folded sidebar group under Search. Open it for Recipes, Models, Activity, Memory and Connect apps. When Lab is on, Model Lab sits inside it too. It stays folded until you open it, and opens by itself on one of those screens. Dreams, the Dream Journal, is a tab on Memory. ⌘K and the usual shortcuts still reach every item.",
   },
   {
     id: "model-lab",
     term: "Model Lab",
     kind: "outrein",
     definition:
-      "The sidebar fold with Compare, Test, Runs and Lessons. It shows when Settings › General › Show Lab and learning is on. Turning it off hides those screens and keeps what they saved. See [the Model Lab](/docs/model-lab).",
+      "The group inside Library with Compare, Test, Runs and Lessons. It shows when Settings › General › Show Lab and learning is on. Turning it off hides those screens and keeps what they saved. See [the Model Lab](/docs/model-lab).",
   },
   {
     id: "morning-review",
     term: "Morning review",
     kind: "outrein",
     definition:
-      "Memory changes a night proposed, waiting in the [Dream Journal](#dream-journal) for you. Keep, edit or reject each one, or mark it wrong so later nights don't suggest it again. A night never changes memory by itself.",
+      "Memory changes a night proposed, waiting on Memory › Dreams for you. Keep, edit or reject each one, or mark it wrong so later nights don't suggest it again. A night never changes memory by itself.",
   },
   {
     id: "night",
@@ -313,7 +313,7 @@ id: "backup",
     term: "Activity",
     kind: "outrein",
     definition:
-      "The walk-away screen for long work: what is running, what needs you, and what finished, grouped by day. See [Activity](/docs/activity).",
+      "The home for running work: what is running, what needs you, and what finished, grouped by day. Running now links here with See all in Activity. See [Activity](/docs/activity).",
   },
   {
     id: "auto-model",
@@ -328,7 +328,7 @@ id: "backup",
     term: "Pip",
     kind: "outrein",
     definition:
-      "Outrein's small pixel bird. Pip greets you on Home, works beside a running reply, dreams on the Sleep screen and sits in the menu bar, where its pose says what Outrein is doing. See [The menu bar and Pip](/docs/menu-bar).",
+      "Outrein's bird. Illustrated Pip, from 40px up, has living eyes that blink, follow the pointer and take on the mood of the work: listening, thinking, streaming, done or gone wrong. From 64px the idle drawing is layered, so the head, wing, tail and body can move a little on their own. Assistant birds use the same living eyes in their own ink; only the assistant running the chat takes those moods. They rest with Reduce Motion or Low Power Mode. Pip greets you on Home, works beside a running reply, dreams on the Sleep screen and sits in the menu bar, where its pose says what Outrein is doing. See [The menu bar and Pip](/docs/menu-bar).",
   },
   {
     id: "plan-mode",
@@ -430,14 +430,14 @@ id: "backup",
     term: "Memory",
     kind: "outrein",
     definition:
-      "Facts Outrein keeps for later chats. Memory under Library in the sidebar lists every saved fact so you can search, edit, pin, forget, and scope it to Everywhere or one project. Each answer can also show what the model saw. See [Memory and context](/docs/memory-and-context).",
+      "Facts Outrein keeps for later chats. Memory under Library in the sidebar lists every saved fact so you can search, edit, pin, forget, and scope it to Everywhere or one project. The Dreams tab holds the Dream Journal. Each answer can also show what the model saw. See [Memory and context](/docs/memory-and-context).",
   },
   {
     id: "running-now",
     term: "Running now",
     kind: "outrein",
     definition:
-      "The list of everything Outrein is working on: chats, goals, Ratchet, Sleep, job kits, probes, downloads and calls. Click the line at the bottom of the sidebar, or press ⇧⌘A. See [Running now](/docs/menu-bar#running-now).",
+      "A compact live list of everything Outrein is working on: chats, goals, Ratchet, Sleep, job kits, probes, downloads and calls. Click the line at the bottom of the sidebar, or press ⇧⌘A. See all in Activity opens [Activity](/docs/activity), the home for running work. See [Running now](/docs/menu-bar#running-now).",
   },
   {
     id: "self-check",
@@ -480,7 +480,7 @@ id: "backup",
     term: "Runs",
     kind: "outrein",
     definition:
-      "A debugger for every chat, comparison, probe, bake-off, fork or Lab trial. Each model step keeps the exact request. Step through on a timeline, read the [context meter](#context-meter) and [fork](#fork) from any step.",
+      "Eval and experiment history in Model Lab: a debugger for every chat, comparison, probe, bake-off, fork or Lab trial. Each model step keeps the exact request. Step through on a timeline, read the [context meter](#context-meter) and [fork](#fork) from any step. Live work lives in Activity.",
   },
   {
     id: "sandbox",
@@ -634,7 +634,7 @@ id: "backup",
     kind: "local",
     aka: ["The Hub"],
     definition:
-      "The main place open-weight models are published. Outrein reads model cards, configs and file lists from it for the model hub, the [Family](#family) graph and the [release feed](/docs/discovery).",
+      "The main place open-weight models are published. Outrein reads model cards, configs and file lists from it for Models, the [Family](#family) graph and the [release feed](/docs/discovery).",
   },
   {
     id: "instruct",
