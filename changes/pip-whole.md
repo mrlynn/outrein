@@ -1,1 +1,0 @@
-- **Pip stays whole.** For a moment after a cheer, or when a picture failed to load, only Pip's eyes could show. The whole drawing now stays until every part is ready.
