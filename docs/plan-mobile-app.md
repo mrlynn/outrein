@@ -4,7 +4,7 @@ Status, 26 December 2026: phase 0 is done, and phase 1 works at home: pairing, P
 
 Since then: file changes on the phone, reaching the Mac over Tailscale, a Mac that stays awake while the phone needs it, and recent chats that open without the Mac. The phone picks who answers, Pip or an assistant, and the model behind it. It is never offered a cloud model, nor an assistant that brings one, and the Mac turns them down if asked. A new chat for which nobody picked uses the model picked on the Mac, or the last local one if that is in the cloud.
 
-Decided by Michael on 27 December 2026: the iPhone app is finished and made ready for release before the private relay (step 2 below). It goes to TestFlight first, then the App Store. Still to come for that: sharing to Pip from other apps, and what the store asks for. Outside testers also need a published Mac release that has the phone connection in it.
+Decided by Michael on 27 December 2026: the iPhone app is finished and made ready for release before the private relay (step 2 below). It goes to TestFlight first, then the App Store. The icon, the privacy page and Apple's privacy manifest are in. Still to come: sharing to Pip from other apps, store pictures and texts, and the steps in Michael's Apple account. Outside testers also need a published Mac release that has the phone connection in it.
 
 Decided by Michael: companion first, and it must be beautiful, with Pip, etched art and feathers. He tests on an iPhone; Android is tested in an emulator.
 
