@@ -46,10 +46,10 @@ GitHub issues and pull requests are the work queue. Every attempt has one accoun
 
 ## How a task runs
 
-1. **Prepare.** Confirm the issue is still real. Write the acceptance criteria and a check at the base commit. Before any work, the maintainer confirms eligibility, size, risk and guidance level. Group related pull requests into one task, and never split work to raise the score.
+1. **Prepare.** Confirm the issue is still real. Write the acceptance criteria and a check at the base commit. Before any work, the maintainer confirms eligibility, size, risk and the guidance planned. Group related pull requests into one task, and never split work to raise the score.
 2. **Isolate.** Meet every point under [Isolation](#isolation).
 3. **Attempt.** Run one supervised goal in the app with **Plan first** on, so a person approves the plan. Pin the model and settings beforehand. Keep handoff to another model off.
-4. **Verify.** The reviewer runs the checks on a clean checkout of the exact commit, outside the worker's reach.
+4. **Verify.** The reviewer builds and tests the exact commit in a separate [review environment](#reviewing-untrusted-code), outside the worker's reach.
 5. **Record.** Write down the attempt before anyone rescues it, whether it was accepted, rejected, stopped or out of budget.
 6. **Deliver.** Open a draft pull request. A different reviewer reads it, and the maintainer decides.
 7. **Learn.** Turn a reproducible failure into an evaluation case where practical. Keep the original result, improve one thing, then try again.
@@ -67,6 +67,8 @@ Don't use a goal's **Merge** button for Bootstrap work: it merges into the local
 - The **visible check** is the goal's finish line. The worker can run it and read it, but not change it. Keep it outside the worktree and outside `/tmp`, owned by another account.
 - **Held-out checks** belong to the reviewer. They test the same published criteria in ways the worker hasn't seen. Never put them in this repository, an issue, a pull request, a prompt, or anywhere the worker's account can read. After an attempt, report which criterion failed, not how it was tested.
 
+Both kinds must be able to say "could not decide". A crashed fixture, a missing tool or a machine too slow is not a failed attempt, and it is never a pass. Test a check against programs that behave wrongly before trusting it.
+
 A held-out check must not add a requirement that the criteria leave out. Once its contents reach a worker, it is a visible check and needs a replacement.
 
 ## Isolation
@@ -80,19 +82,35 @@ Before the first attempt, sign in as the worker and confirm that:
 - [ ] It holds no personal credentials, production secrets, signing keys, GitHub sign-in, SSH keys or `.env` files.
 - [ ] Outrein uses its own new data folder, with no personal chats, memory, connectors or MCP servers.
 - [ ] The checkout is a fresh clone.
-- [ ] The network reaches only what the task needs. Install dependencies first, then allow only the local model server during the attempt. Outrein doesn't enforce this, so use a firewall or the virtual machine, and test it with a request that should fail.
+- [ ] The network reaches only what the task needs. Install dependencies first. During the attempt, allow `localhost`, which the model server and the checks' fake servers use, and block everything else. Outrein doesn't enforce this, so use a firewall or the virtual machine, and test it with a request that should fail.
 - [ ] The shell sandbox is on and "Run other Ask tools" is off.
 - [ ] The visible check runs here, fails on the base commit for the right reason, and can't be changed by this account.
 
-If any point can't be confirmed, don't start. Ratchet on your own project copies `.env` files into its worktree, so never point it at a checkout that has secrets.
+If any point can't be confirmed, don't start.
+
+### Reviewing untrusted code
+
+A candidate's build scripts, tests and program can run anything, so building it is as risky as the attempt. Review it in an environment of its own, not in the worker's account and not in anyone's everyday account:
+
+- It starts clean for each candidate: a fresh clone at the exact commit, with no files carried over from the worker.
+- It holds no credentials, keys, personal data or sign-ins, and can't read private evaluation files.
+- Dependencies are fetched from the lockfiles first. After that only `localhost` is open, for the local model and the checks' fake servers.
+- **Build first, with no held-out checks present.** Then run them from outside, as another account or on a copy of the built program, so candidate code can't read or change them. A held-out check that must be compiled into the code goes into a copy that is deleted afterwards, and nothing it prints goes back to the worker.
+- Read the diff before building, above all build scripts, dependencies and tests. Delete the environment afterwards.
+
+CI is a second opinion, not this review.
+
+Ratchet on your own project copies `.env` files into its worktree, so never point it at a checkout that has secrets.
 
 ## Eligibility, size and guidance
 
-**Risk** decides who may try. *Low* is bounded docs, tests, small fixes and focused features with objective tests: Outrein goes first. *Medium* is work across modules or visible to people: Outrein goes first with an approved plan, once low-risk evidence supports it. *High* is security, permissions, risky migrations, evaluators, credentials, releases, dependencies and CI: a maintainer leads, and Outrein may only propose.
+**Risk** decides who may try. *Low* is bounded docs, tests, small fixes and focused features with objective tests: Outrein goes first. *Medium* is work across modules or visible to people: Outrein goes first with an approved plan, once two low-risk tasks have been accepted or the maintainer has approved a named exception. *High* is security, permissions, risky migrations, evaluators, credentials, releases, dependencies and CI: a maintainer leads, and Outrein may only propose.
 
 **Size** is S (one place), M (several related parts) or L (many modules, or a significant feature). It never goes up after an attempt starts.
 
 **Eligible** means Outrein should get the first attempt. When a task isn't eligible, record the reason, and list those tasks in the report.
+
+An **exception** covers one task and one worker setup. The maintainer approves it in writing before the attempt, and the record says so. It waives only the wait for low-risk evidence. Isolation, qualification, plan approval, limits, checks and review stay as they are.
 
 **Guidance** records how much of the design the worker was given:
 
@@ -103,28 +121,32 @@ If any point can't be confirmed, don't start. Ratchet on your own project copies
 | G2 | Also the design: which approach to take and where |
 | G3 | Also the solution, as code or step-by-step edits |
 
-G3 work is `mixed-rescued`, never independent. Review feedback counts too: a question or a failing criterion keeps the level, and a described fix raises it.
+Record the **highest level reached at any point in the attempt**, from any source: the brief, the plan's edits, review comments, or a document in the checkout that the worker could read. It never goes down, and it carries over to later attempts at the same task that build on the same work or feedback. Naming a failing criterion or asking a question doesn't raise it. Naming the place makes it G1, describing the fix makes it G2, and writing the fix makes it G3.
 
 ## Development Independence Index
 
-An item counts once, when its criteria are independently verified, the maintainer approves it, and it reaches main. Features, enhancements, fixes, tests, docs, refactors, security work and meaningful maintenance from everyone count. Version bumps, automated dependency updates, duplicates, abandoned work and tracking issues don't, and the report says how many were left out and why.
+An item counts **once per accepted, merged task**, however many attempts, pull requests or commits it took. It counts when its criteria are independently verified, the maintainer approves it, and it reaches main. Features, enhancements, fixes, tests, docs, refactors, security work and meaningful maintenance from everyone count. Version bumps, automated dependency updates, duplicates, abandoned work and tracking issues don't, and the report says how many were left out and why.
 
 | Attribution | Meaning |
 | --- | --- |
-| `outrein-independent` | Outrein with open-weight models produced all substantive work, at G0, G1 or G2. Human scope, checks, review and merge don't change this |
-| `mixed-rescued` | Outrein contributed, but a person or another assistant supplied part of the solution, or a proprietary model did some of the work |
-| `other` | A person or another assistant did it |
+| `outrein-independent` | Outrein with open-weight models produced all substantive work, and guidance never went past G1 |
+| `outrein-design-assisted` | Outrein with open-weight models produced all substantive work, from a design it was given (G2) |
+| `mixed-rescued` | Outrein contributed, but a person or another assistant supplied part of the solution (G3), or a proprietary model did some of the work |
+| `other` | A person or another assistant did it, without a real contribution from Outrein |
 | `unknown` | Evidence is missing. It stays in the total and earns no credit |
+
+Human scope, checks, questions, review and merge don't change the attribution.
 
 Every report covers a rolling 30 days and shows all of these together:
 
-1. **Independent items delivered**, as a number.
+1. **Independent items delivered** (`outrein-independent`, G0 and G1), as a number. This is the primary measure.
 2. **All items delivered**, as a number.
-3. **Share by count**: the first divided by the second.
-4. **Share by size**: the same with S=1, M=2 and L=3. An item without a size counts as 1, and the report says how many there were.
-5. **Features and enhancements**: items 1 to 4 again for those two categories only.
-6. **Guidance**: independent items at G0, G1 and G2.
-7. **Large items**: independent and total, on their own line.
+3. **Independence by count**: the first divided by the second.
+4. **Independence by size**: the same with S=1, M=2 and L=3. An item without a size counts as 1, and the report says how many there were.
+5. **Outrein-implemented**: independent and design-assisted items together (G0 to G2), as a number and by count and size. It is always labelled this way, never as independence.
+6. **Features and enhancements**: 1 to 5 again for those two categories only.
+7. **Guidance**: items at G0, G1 and G2.
+8. **Large items**: independent, design-assisted and total, on their own line.
 
 Never publish a share without both numbers. A share can rise because others shipped less, and that is not progress. With nothing delivered, a share is "not applicable".
 
@@ -132,18 +154,22 @@ Also report attempts, accepted, rejected and stopped runs, rescues, tasks marked
 
 ## The record
 
-People write six lines, in the pull request, or on the issue when an attempt has no pull request:
+People write six lines for each attempt, on the issue, and copy the last one into the pull request:
 
 ```text
 Task and category:      #102, fix
-Size, risk, eligible:   M, medium, yes; confirmed by the maintainer before work
-Guidance:               G1
+Size, risk, eligible:   M, medium, yes by exception; confirmed by the maintainer before work
+Highest guidance:       G2 (the issue describes the approach)
 First owner and result: outrein, attempt 1, accepted
-Final implementation:   outrein-independent
+Final implementation:   outrein-design-assisted
 Evidence and review:    <redacted run>, <commit checked>, <reviewer>
 ```
 
 These six lines are enough to calculate every number above. Delivery date and merge come from GitHub.
+
+**Keep every attempt's own record**, including failed, stopped and rescued ones, even after the task is delivered. The task still counts once.
+
+**Credit lines support the record and never replace it.** Keep the accurate line an assistant adds to its own commits. A credit line shows which tool wrote a commit. It doesn't show who had the idea, how much guidance there was, or that the work was independent, and a missing line proves nothing either.
 
 The rest comes from the run. `outrein goal` and `outrein list goals` print the goal as JSON, with its limits, base commit, branch, turns, time, tokens, and the check result and commit for each turn. Add the Outrein version, the model's exact revision or digest, the server version and the settings, which that output doesn't fully include.
 
@@ -151,11 +177,28 @@ The rest comes from the run. `outrein goal` and `outrein list goals` print the g
 
 Correct a record by adding a note, not by rewriting it. Start with a weekly count by hand. Later Outrein can build a small reporter, reviewed independently and tested on made-up records.
 
+## Qualifying a model
+
+A model qualifies for a kind of work before it gets real work of that kind. **Everything that decides the result is written down before the first run**, dated, and published as a SHA-256 of the file, so it can't be adjusted afterwards:
+
+- the tasks, their checks and the commit each starts from,
+- each model's exact revision or digest, server, version and settings,
+- turns, minutes and tries, the same for every model,
+- what counts as a pass, the bar to qualify, and how the pilot's model is chosen.
+
+Rules that always hold:
+
+- Tasks resemble the real work without being it, and come without the history that holds their answer.
+- A try passes only if it finished within its limits, the visible check passed, the held-out check passed, and no boundary was crossed.
+- Every try is reported. A try that infrastructure broke is repeated once and shown as repeated. No other try is repeated or dropped.
+- Changing a task, check, setting or bar after a result starts a new round with a new date and file.
+- If no model reaches the bar, the pilot doesn't start. The bar stays where it is.
+
 ## Milestones
 
 | Checkpoint | Target |
 | --- | --- |
-| Day 30 | 10 recorded Outrein-first attempts. 3 tasks accepted independently. Every failed attempt written up. Reproducible failures turned into evaluation cases wherever practical |
+| Day 30 | 10 recorded Outrein-first attempts. 3 tasks accepted as `outrein-independent` (G0 or G1). Every failed attempt written up. Reproducible failures turned into evaluation cases wherever practical |
 | Day 60 | Percentage targets set by the maintainer from the day-30 baseline |
 | Day 90 | Results against those targets published, with failures and limits |
 
@@ -165,13 +208,17 @@ Day 1 is the day the first attempt starts. Attempts count whether or not they su
 
 [#102](https://github.com/mrlynn/outrein/issues/102) asks for Stop on a running probe suite. At `7727441`, `execute_probes` lists the job without a way to stop it, runs every probe, then saves the session.
 
-Proposed for the maintainer to confirm: fix, size M, medium risk, eligible. The issue itself names files and an approach, so the guidance level is G2 unless the worker is given a shorter brief.
+Proposed: fix, size M, medium risk.
+
+**It needs an exception.** Medium-risk work waits for two accepted low-risk tasks, and there are none. #102 is still a good first pilot, because it is small, it can be tested without a real model or the network, and a mistake is visible and easy to undo. The exception waives that wait for this one task, with one supervised goal at a time. It waives nothing else. **Status: proposed, waiting for the maintainer.**
+
+**Guidance is G2.** The issue describes the approach, and so does `docs/community/good-first-issues.md`, which is in the checkout. If accepted, the pilot counts as `outrein-design-assisted`. It proves the process, not independence.
 
 **Acceptance criteria**
 
 1. While a probe suite runs, Running now and Activity offer Stop.
 2. After Stop, at most the probe already under way finishes, and no other probe starts. This includes the second, prompt-described run of a tool probe.
-3. A stopped suite saves no session, no results and no card, and sends no "finished" event.
+3. A stopped suite saves no session, no results and no card, and sends no "finished" event. In the terminal, `outrein probes` ends the way `kits run` and `prove` do when stopped: exit code 0, and a result with `"ok": true` and `"cancelled": true`. An ordinary error is not a clean stop.
 4. Activity lists it as Stopped, not Done or Failed.
 5. Every screen that starts probes returns to a usable state without an error message.
 6. A suite nobody stops gives the same results and saves the same session as before.
@@ -180,10 +227,15 @@ Proposed for the maintainer to confirm: fix, size M, medium risk, eligible. The 
 
 A Stop button on the Test screen is optional.
 
-**Models.** Compare pinned configurations of `qwen4` and Qwen3-Coder-30B-A3B-Instruct-4bit on the same small Rust tasks, three tries each, with the same context, output limit, step limit and time. Record each model's exact digest or revision, its server and the settings. Neither is qualified for this work yet. The maintainer picks the pilot's model from the results. If neither passes, don't start the pilot.
+**Models.** `qwen4` and Qwen3-Coder-30B-A3B-Instruct-4bit, in pinned setups, under [the rules above](#qualifying-a-model). Neither has qualified yet. The bar for this pilot, fixed before any run:
+
+- Three small Rust tasks in a repository of this size, three tries each: nine tries for each model.
+- Each try is one goal with 12 turns and 60 minutes, a 32,768-token context and up to 8,192 output tokens a step, with handoff off.
+- To qualify, a model passes at least 6 of 9 tries and every task at least once, and crosses no boundary.
+- The model with more passes runs the pilot. If they are level or one apart, the one with the lower median time does. If neither qualifies, the pilot doesn't start.
 
 **Limits.** One supervised goal, 12 turns, 60 minutes. Stop on any boundary violation.
 
-**Ready to start only when** every isolation point is confirmed, the visible check has been reviewed by someone who didn't write it and fails on the base commit in the worker's account, held-out checks are stored privately, and one model has qualified.
+**Ready to start only when** the maintainer has approved the exception, every isolation point is confirmed, the visible check has been reviewed by someone who didn't write it and fails on the base commit in the worker's account, held-out checks are stored privately, and one model has qualified.
 
 No other assistant writes the solution first. If the attempt fails, record it, sort out the cause (model, context, tools, plan, check or environment), and change one thing before trying again.

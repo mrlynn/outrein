@@ -19,7 +19,7 @@
 
 - Task and category (feature, enhancement, fix, test, docs, refactor, maintenance, security):
 - Size and risk (S/M/L, low/medium/high), eligible for Outrein (yes, or no and why), and who confirmed it before work:
-- Guidance given (G0 goal, G1 pointers, G2 design, G3 solution):
+- Highest guidance at any point, review included (G0 goal, G1 pointers, G2 design, G3 solution):
 - First owner, attempt number and result:
-- Final implementation (outrein-independent, mixed-rescued, other, unknown):
+- Final implementation (outrein-independent, outrein-design-assisted, mixed-rescued, other, unknown):
 - Evidence and review (link to the redacted run, commit checked, reviewer):
