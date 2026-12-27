@@ -20,7 +20,7 @@
     "gallery:check": "node scripts/gallery-build.mjs --check",
     "mobile:dev": "vite -c mobile/vite.config.ts",
     "mobile:build": "tsc -p mobile && vite build -c mobile/vite.config.ts",
-    "mobile": "cd mobile && tauri"
+    "mobile": "node scripts/mobile.mjs"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
