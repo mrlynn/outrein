@@ -1,4 +1,4 @@
-import type { PhoneStatus } from "./api";
+import type { PhoneStatus, Tailscale } from "./api";
 
 /** A real code, for a Mac and a phone that don't exist. */
 const link =
@@ -78,4 +78,10 @@ export const PHONES: Record<string, PhoneStatus> = {
   words: { ...none, on: true, invitation: { link, code, until, asking: { name: "Pocket phone", words: "marsh, wren, copper" } } },
   away: { ...none, on: true, phones: [mine], away: true, reachable: true },
   paired: { ...none, on: true, phones: [mine, { ...mine, id: "2", name: "Old phone", here: false }] },
+};
+
+export const TAILSCALE: Record<string, Tailscale> = {
+  absent: { mac: "absent", phone: false },
+  off: { mac: "off", phone: true },
+  on: { mac: "on", phone: true },
 };

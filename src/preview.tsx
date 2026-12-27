@@ -104,7 +104,7 @@ import { RUNNING_JOBS, RUNNING_LOADED } from "./ui/activityFixture";
 import { StaticFeatures } from "./features";
 import { GitSection } from "./components/GitSection";
 import { PhoneSection } from "./components/PhoneSection";
-import { PHONES } from "./phoneFixture";
+import { PHONES, TAILSCALE } from "./phoneFixture";
 import { ComputerUseSection } from "./components/ComputerUseSection";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { UsageAsk, UsageSheet } from "./usage/UsageSharing";
@@ -4968,7 +4968,10 @@ function PreviewScreens() {
         )}
         {screen === "phone-settings" && (
           <Box sx={{ flex: 1, overflow: "auto", p: 4 }}>
-            <PhoneSection fixture={PHONES[new URLSearchParams(window.location.search).get("at") ?? "none"]} />
+            <PhoneSection
+              fixture={PHONES[new URLSearchParams(window.location.search).get("at") ?? "none"]}
+              tailscale={TAILSCALE[new URLSearchParams(window.location.search).get("tailscale") ?? "off"]}
+            />
           </Box>
         )}
         {screen === "git-settings" && (

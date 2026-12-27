@@ -28,7 +28,7 @@ afterEach(() => vi.unstubAllGlobals());
 const link = async (mac: string | null = "Studio", here = true) => {
   const core: Core = {
     async call<T>(command: string, args?: Record<string, unknown>) {
-      if (command === "link_begin") return mac as T;
+      if (command === "link_begin") return (mac && { is: "mac", name: mac, tailscale: true }) as T;
       if (command === "link_please") {
         const what = args!.what as { ask: string };
         asked.push(what);
@@ -116,7 +116,8 @@ test("a chat is put together from what changed, and opened again after a break",
 test("a phone removed on the Mac keeps nothing of it, and says why", async () => {
   const l = await link();
   says(home());
-  says({ is: "mac", name: null });
+  expect(l.get().mac.tailscale).toBe(true);
+  says({ is: "mac", name: null, tailscale: false });
   says({ is: "refused", why: "removed" });
   expect(l.get()).toMatchObject({ paired: false, chats: [], trouble: expect.stringContaining("removed on your Mac") });
 });

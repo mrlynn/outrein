@@ -25,6 +25,8 @@ pub enum News {
     /// The Mac's name, or nothing when this phone belongs to none.
     Mac {
         name: Option<String>,
+        /// Tailscale would reach it from another network.
+        tailscale: bool,
     },
     Here {
         here: bool,
@@ -99,8 +101,8 @@ impl Keeper {
     }
 
     /// The Mac's name, when there is one.
-    pub fn mac(&self) -> Option<String> {
-        keep::mac(&self.dir).map(|m| m.name)
+    pub fn mac(&self) -> Option<Mac> {
+        keep::mac(&self.dir)
     }
 
     /// The screens are listening. Before that, what the Mac says would be lost,
@@ -130,7 +132,10 @@ impl Keeper {
         keep::set_mac(&self.dir, None).map_err(|e| e.to_string())?;
         self.invited.lock().unwrap().take();
         self.turn.send_modify(|n| *n += 1);
-        self.say(News::Mac { name: None });
+        self.say(News::Mac {
+            name: None,
+            tailscale: false,
+        });
         Ok(())
     }
 
@@ -199,7 +204,10 @@ impl Keeper {
             Ok(End::Refused(why)) => {
                 if why == Why::Removed {
                     let _ = keep::set_mac(&self.dir, None);
-                    self.say(News::Mac { name: None });
+                    self.say(News::Mac {
+                        name: None,
+                        tailscale: false,
+                    });
                 }
                 self.say(News::Refused { why });
                 LONGEST_WAIT
@@ -318,7 +326,7 @@ impl Keeper {
                         let kept = Mac { id: to.mac.to_string(), name: mac.clone(), at, relays };
                         let _ = keep::set_mac(&self.dir, Some(&kept));
                         *self.out.lock().unwrap() = Some(out.clone());
-                        self.say(News::Mac { name: Some(mac) });
+                        self.say(News::Mac { name: Some(mac), tailscale: kept.on_tailscale() });
                         self.say(News::Here { here: true });
                     }
                     Some(what) if *met => self.say(News::Said { what }),
@@ -406,7 +414,7 @@ mod tests {
         };
         tx.send(&welcome).await.unwrap();
         until(&heard, |n| *n == News::Here { here: true }).await;
-        assert_eq!(keeper.mac(), Some("Studio".into()));
+        assert_eq!(keeper.mac().unwrap().name, "Studio");
         assert!(
             !heard
                 .lock()

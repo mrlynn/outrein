@@ -76,9 +76,10 @@ export interface Snapshot {
   meeting: Meeting | null;
   /**
    * Whether the Mac answers. Notes written while it doesn't wait on the phone.
-   * `looking` is the first few seconds, before that says much.
+   * `looking` is the first few seconds, before that says much. With `tailscale`
+   * it can be reached from anywhere while Tailscale is on.
    */
-  mac: { name: string; awake: boolean; looking?: boolean };
+  mac: { name: string; awake: boolean; looking?: boolean; tailscale?: boolean };
   /** Something that couldn't be done, to show once. */
   trouble: string | null;
   asks: Ask[];

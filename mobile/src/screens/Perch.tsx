@@ -32,7 +32,7 @@ export function Perch({ onAsk, onChat }: { onAsk: (ask: Ask) => void; onChat: (i
           <h1 className="oh-display">{away ? "Your Mac isn’t answering" : hello(hour)}</h1>
           <p>
             {away
-              ? notes ? `${notes === 1 ? "Your note is" : `Your ${notes} notes are`} safe here. Pip gets ${notes === 1 ? "it" : "them"} when your Mac is back.` : "It may be asleep, or on another network. Leave Pip a note for later."
+              ? notes ? `${notes === 1 ? "Your note is" : `Your ${notes} notes are`} safe here. Pip gets ${notes === 1 ? "it" : "them"} when your Mac is back.` : mac.tailscale ? "If you’re out, turn on Tailscale. If not, your Mac may be asleep." : "It may be asleep, or on another network. Leave Pip a note for later."
               : !mac.awake ? "Looking for your Mac."
               : ask ? (asks.length > 1 ? `${asks.length} things are waiting for you.` : "One thing is waiting for you.") : jobs.length ? "Nothing needs you. Pip is busy." : "All quiet on the Mac."}
           </p>

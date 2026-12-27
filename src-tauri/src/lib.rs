@@ -8111,6 +8111,8 @@ pub fn run() {
             phone::commands::phone_confirm,
             phone::commands::phone_remove,
             phone::commands::phone_away,
+            phone::commands::phone_tailscale,
+            phone::commands::phone_tailscale_show,
             activity_now,
             activity_stop,
             activity_feed,

@@ -11,7 +11,7 @@ Decided by Michael: companion first, and it must be beautiful, with Pip, etched 
 - **Build a companion first.** The phone reaches Outrein on your own Mac, where your models, files and tools already are. You chat with Pip, see what is running, and answer when Pip needs a yes or no.
 - **Add a small model on the phone second.** It covers the times your Mac is off or out of reach. It chats and takes notes, and it doesn't pretend to be the full agent.
 - **One app for iPhone and Android,** made with Tauri 2, React and MUI like the Mac app. Before we commit, a short trial has to show that typing feels right on an iPhone.
-- **The first version uses no server of ours.** It works on your home Wi-Fi, and elsewhere if you run Tailscale. Reaching the Mac from anywhere without Tailscale, and notifications, each need a small service. That is your decision, set out below.
+- **The first version uses no server of ours.** It works on your home Wi-Fi, and elsewhere if you run Tailscale. Reaching the Mac from anywhere without Tailscale needs a relay, and notifications need a small service. The steps are below.
 
 ## Why a companion first
 
@@ -124,7 +124,7 @@ Each one is useful by itself and ends with a test you can do.
 **1. Companion at home.** The bridge, pairing, Perch, chat, approvals, sharing to Pip, and removing a phone. Installed through TestFlight on iPhone and directly on Android.
 *Done when:* you start a job on the Mac, walk to the kitchen, approve a command and read the result, without touching the Mac.
 
-**2. Away from home.** A connection from anywhere, and notifications when Pip needs you. Needs the decision below.
+**2. Away from home.** A connection from anywhere, and notifications when Pip needs you. It has three steps of its own, below.
 *Done when:* the same test passes on mobile data, with the app closed when Pip asks.
 
 **3. Pip in your pocket.** A small model on the phone, using llama.cpp as the Mac's built-in engine does. Pip offers to pass a job to the Mac when it returns. A model has to pass our starter tests on phones before we offer it.
@@ -136,29 +136,74 @@ The store release comes after phase 3 for a reason. Apple says an app should [wo
 
 Google asks [newer personal accounts for 12 testers over 14 days](https://goingstellar.ro/research/google-play-developer-account-2026-personal-vs-organization/) before a release, and shows your legal name on the listing.
 
-## The decision: a small service for being away
+## Reaching the Mac from anywhere, in three steps
 
-You said you don't want to run a cloud service. Phase 1 respects that. Phase 2 can't be done as well without one:
+Michael decided on 27 December 2026 to do this in steps: Tailscale first, then a private relay of our own, then relays for everyone. Only the first has a go-ahead to build.
 
-- **Finding the Mac from outside** needs a meeting point on the internet, called a relay. It passes on encrypted traffic when a direct connection fails.
-- **Notifications** on a closed app go through Apple and Google, and they accept them only from a sender holding our app's key. That key can't ship inside an open source Mac app.
+### Step 1: Tailscale made easy
 
-| Option | You get | It costs |
+Tailscale puts someone's own devices on one private network, wherever they are. Its [Personal plan](https://tailscale.com/pricing?plan=personal) is free for up to 6 people, for non-commercial use.
+
+- The Mac tells the phone its Tailscale address. Before this, it left that address out, so the phone could **not** reach it over Tailscale.
+- Settings shows what is still to do: Tailscale on the Mac, Tailscale on the phone, and opening Outrein once at home.
+- An iPhone can [turn Tailscale on by itself](https://tailscale.com/docs/features/client/ios-vpn-on-demand?tab=ios) on mobile data.
+
+*It costs us nothing, and we see nothing.* Tailscale is a company with an account system of its own, and people have to install a second app.
+
+*Done when:* the phone reaches the Mac on mobile data with Wi-Fi off.
+
+### Step 2: a private relay
+
+A relay is a meeting point on the internet. The phone and the Mac use it to find each other. iroh says [about 9 in 10 connections](https://docs.iroh.computer/about/faq) then go direct, and the relay carries the rest, encrypted.
+
+The connection is built, as a switch that is off. It uses iroh's free relays, or one you name. The free ones are [for development and testing](https://docs.iroh.computer/concepts/relays), so this step picks one to rely on, for Michael and a few testers.
+
+| | Costs | Includes |
 | --- | --- | --- |
-| **A. None** | Home Wi-Fi, or anywhere with Tailscale. Alerts only while the app is open | Nothing |
-| **B. The smallest service (recommended)** | Works anywhere, with notifications | A relay, and one address on outrein.com that sends the alert |
-| **C. Bring your own** | As B, for people willing to run their own relay | More setup for them, and more for us to support |
+| [Shared, rented from iroh](https://docs.iroh.computer/iroh-services/relays/shared) | $19 a month | 100 GB of relayed traffic, then $0.09 a GB. 10,000 connections at once. 5 MB a second. Four relays around the world |
+| [Dedicated, rented from iroh](https://docs.iroh.computer/iroh-services/relays/managed) | $199 a month for each region, on top of the $19 plan | 250 GB, then $0.09 a GB. 60,000 connections at once |
+| Our own server | A small server, a domain and our time | What the server can carry. The relay is open source and can be limited to a list of devices, or to those with a password |
 
-With B, the relay can be [rented for $19 a month](https://docs.iroh.computer/iroh-services/relays/shared), which includes 100 GB of relayed traffic, or we host the open source one. iroh's free public relays are meant for testing.
+A rented relay asks for a key, and the app can't send one yet. That is the work in this step.
 
-We should say openly what B reveals:
+*Done when:* a few testers use it for two weeks without Tailscale.
 
-- The relay can't read anything. It does see [which two devices talk, when, how much, and their internet addresses](https://docs.iroh.computer/concepts/security-privacy).
-- The alert says only "Pip needs you". The phone then fetches the details from your Mac.
-- Apple or Google learns that an alert was sent, and when.
-- It is off until you turn it on. Turned off, nothing touches it.
+### Step 3: relays for everyone
 
-**Where this stands, 27 December 2026.** Michael asked for the phone to work away from home. The connection is built, with a switch on the Mac, iroh's free relays to try it with, and a field for another relay. Still to decide: which relay to rely on for good, since the free ones come with no promises. Notifications are a separate step.
+**Would the $19 relay carry a community?** By traffic, yes. This is our estimate, not a measurement: a busy person moves about 200 MB a month, because a reply is sent again as it grows. 100 GB then carries about 500 people whose connection never goes direct. If that is 1 in 10, that is about 5,000 people. Phones on mobile data may go direct less often than average, so step 2 should measure it. Each Mac also holds a connection all day, so 10,000 Macs is the other limit.
+
+**The key is the harder problem.** The rented relay's key [belongs to the whole project](https://docs.iroh.computer/concepts/relays), and anyone who has it can use the relay on our account. Outrein is open source, so the key can't ship inside it. There are three ways around that:
+
+1. **A small service of ours** that holds the key and gives each Mac its own pass. It can also refuse someone who abuses it.
+2. **Our own relay that asks such a service** whether to let a device in. The open source relay supports that.
+3. **A relay anyone may use,** with a speed limit for each device. It is the least work, and it invites abuse by strangers.
+
+I'd choose the first. It is also the place that could send notifications later.
+
+**Scaling.** Relays keep nothing, so more people means more relays, nearer to them. The list lives in one place in the code. iroh recommends [at least two regions](https://docs.iroh.computer/deployment/dedicated-infrastructure), so one going down doesn't cut everyone off.
+
+*Done when:* someone we don't know turns it on and it works, and we can see its cost per person.
+
+### What a relay's operator can see
+
+| | Can the operator see it? |
+| --- | --- |
+| Chats, files, commands and answers | No. Only the phone and the Mac hold the keys |
+| [Which two devices talk, when and how much](https://docs.iroh.computer/concepts/security-privacy) | Yes, while the relay carries it |
+| Their internet addresses, and so roughly where they are | Yes |
+| Names, email addresses, accounts | No. Outrein has none |
+
+With iroh's relays that operator is iroh. With our own, it is us, and from step 3 on it is about other people. Before then we need:
+
+- A short privacy page that says exactly the above.
+- No logs of who talked to whom, and a stated time after which everything else is deleted.
+- The switch off by default, and Tailscale or a relay of your own as equal choices.
+
+In short: "We can't read what you say. We only help your two devices meet, and you can use your own relay instead."
+
+### Notifications
+
+A closed app gets alerts only through Apple and Google, and they accept them only from a sender holding our app's key. That key can't ship inside an open source app, so this also needs a small service. The alert would say only "Pip needs you", and the phone would fetch the rest from the Mac. Apple or Google learns that an alert was sent, and when. This is not decided, and it fits best with step 3.
 
 ## Risks
 
@@ -174,6 +219,6 @@ We should say openly what B reveals:
 ## What I haven't checked
 
 - Nothing here has run on a phone. The Tauri and iroh choices rest on their documentation and on other people's reports.
-- Whether iroh finds the Mac over Tailscale without extra work. The trial will show it.
+- The phone over Tailscale or a relay on real mobile data. Both are built and tested on computers.
 - Speeds on Android phones, and on iPhones other than the Air.
 - Whether you have a Google Play account.

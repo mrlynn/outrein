@@ -1,7 +1,7 @@
 //! Answers phones: who may come in, and what happens when they ask.
 
 use std::collections::{HashMap, VecDeque};
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -270,24 +270,42 @@ fn places(open: &Open) -> Vec<String> {
 
 fn places_of(endpoint: &Endpoint, host: &str) -> Vec<String> {
     let port = endpoint.bound_sockets().first().map_or(0, |a| a.port());
-    let near = |ip: &IpAddr| match ip {
-        IpAddr::V4(v4) => v4.is_private(),
-        IpAddr::V6(_) => false,
-    };
-    let mut ips: Vec<String> = endpoint
-        .addr()
-        .ip_addrs()
-        .map(|a| a.ip())
-        .filter(near)
-        .map(|ip| format!("{ip}:{port}"))
-        .collect();
-    ips.sort();
-    ips.dedup();
-    ips.truncate(4);
+    let addr = endpoint.addr();
+    let mut ips = ways(addr.ip_addrs().map(|a| a.ip()));
+    ips.iter_mut().for_each(|ip| *ip = format!("{ip}:{port}"));
     if !host.is_empty() {
         ips.push(host.into());
     }
     ips
+}
+
+/// The addresses worth telling a phone: at home first, then over Tailscale.
+fn ways(all: impl Iterator<Item = IpAddr>) -> Vec<String> {
+    let mut all: Vec<Ipv4Addr> = all
+        .filter_map(|ip| match ip {
+            IpAddr::V4(v4) => Some(v4),
+            IpAddr::V6(_) => None,
+        })
+        .collect();
+    all.sort();
+    all.dedup();
+    let home = all.iter().filter(|ip| ip.is_private()).take(4);
+    let far = all.iter().filter(|ip| place::is_tailscale(**ip)).take(1);
+    home.chain(far).map(ToString::to_string).collect()
+}
+
+/// What a phone that is let in keeps, to find this Mac next time.
+async fn welcome(door: &Endpoint, mac: &str) -> ToPhone {
+    let (local, relays) = {
+        let open = OPEN.lock().await;
+        let open = open.as_ref().map(|o| (o.host.clone(), o.relays.clone()));
+        open.unwrap_or_default()
+    };
+    ToPhone::Welcome {
+        mac: mac.to_string(),
+        at: places_of(door, &local),
+        relays,
+    }
 }
 
 pub async fn invite(host: &AnyHost) -> AppResult<()> {
@@ -553,17 +571,8 @@ async fn visit(host: &AnyHost, door: &Endpoint, mac: &str, conn: &Connection) {
         return tx.finish().await;
     }
     let id = conn.remote_id().to_string();
-    let (local, relays) = {
-        let open = OPEN.lock().await;
-        let open = open.as_ref().map(|o| (o.host.clone(), o.relays.clone()));
-        open.unwrap_or_default()
-    };
-    let welcome = ToPhone::Welcome {
-        mac: mac.to_string(),
-        at: places_of(door, &local),
-        relays,
-    };
-    if tx.send(&welcome).await.is_err() {
+    let told = welcome(door, mac).await;
+    if tx.send(&told).await.is_err() {
         return;
     }
     let me = conn.stable_id();
@@ -575,7 +584,7 @@ async fn visit(host: &AnyHost, door: &Endpoint, mac: &str, conn: &Connection) {
     seen(host, &id);
     // Removed between the greeting and now.
     if config(host.state()).phones.iter().any(|p| p.id == id) {
-        follow(host, &id, conn, tx, rx).await;
+        follow(host, &id, door, conn, tx, rx, told).await;
     }
     {
         let mut here = HERE.lock().unwrap();
@@ -659,7 +668,15 @@ impl Sent {
     }
 }
 
-async fn follow(host: &AnyHost, phone: &str, conn: &Connection, mut tx: Sender, rx: Receiver) {
+async fn follow(
+    host: &AnyHost,
+    phone: &str,
+    door: &Endpoint,
+    conn: &Connection,
+    mut tx: Sender,
+    rx: Receiver,
+    mut told: ToPhone,
+) {
     let mac = {
         let open = OPEN.lock().await;
         open.as_ref().map_or("your Mac".into(), |o| o.name.clone())
@@ -703,6 +720,16 @@ async fn follow(host: &AnyHost, phone: &str, conn: &Connection, mut tx: Sender, 
             }
             _ = tick.tick() => check = true,
             () = lost(conn) => return,
+        }
+        if check {
+            // Tailscale was turned on, or the Mac moved to another network.
+            let now = welcome(door, &mac).await;
+            if now != told {
+                if tx.send(&now).await.is_err() {
+                    return;
+                }
+                told = now;
+            }
         }
         if sent.update(host, &mac, &mut tx, check).await.is_err() {
             return;
@@ -1314,6 +1341,21 @@ mod tests {
         close(&host).await.unwrap();
         let _ = std::fs::remove_file(link);
         std::fs::remove_dir_all(ws).unwrap();
+    }
+
+    #[test]
+    fn a_phone_learns_the_way_home_and_the_way_over_tailscale() {
+        let all = [
+            "100.101.7.8",
+            "192.168.1.20",
+            "8.8.8.8",
+            "10.0.0.4",
+            "fd7a:115c:a1e0::1",
+            "100.128.0.1",
+            "192.168.1.20",
+        ];
+        let all = all.iter().map(|ip| ip.parse().unwrap());
+        assert_eq!(ways(all), ["10.0.0.4", "192.168.1.20", "100.101.7.8"]);
     }
 
     #[test]

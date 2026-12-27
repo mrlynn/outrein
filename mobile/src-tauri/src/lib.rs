@@ -7,7 +7,7 @@ mod keeper;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use keeper::Keeper;
+use keeper::{Keeper, News};
 use outrein_phone_link::Request;
 use tauri::{Emitter, Manager, State};
 
@@ -34,9 +34,12 @@ type Link<'a> = State<'a, Arc<Keeper>>;
 /// The Mac's name, if this phone has one, once the screens hear `link` events.
 /// Everything else comes as those.
 #[tauri::command]
-fn link_begin(link: Link) -> Option<String> {
+fn link_begin(link: Link) -> Option<News> {
     link.begin();
-    link.mac()
+    link.mac().map(|m| News::Mac {
+        tailscale: m.on_tailscale(),
+        name: Some(m.name),
+    })
 }
 
 #[tauri::command]

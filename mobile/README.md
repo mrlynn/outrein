@@ -49,9 +49,9 @@ The two find each other by their keys, on the same network unless the Mac allows
 
 ## Away from home
 
-In Settings, then Phone, turn on **Reach this Mac from anywhere**. Open Outrein on the phone once while it shares a network with the Mac: that is when it learns which relays to use. After that it works over mobile data. Pairing still needs a shared network.
+**With Tailscale.** Turn it on on the Mac and on the phone, signed in to the same account. Settings, then Phone, shows what is still to do. Open Outrein on the phone once while the two share a Wi-Fi, or while both are on Tailscale: that is when it learns the Mac's Tailscale address. Pairing works over Tailscale too.
 
-The Mac stays in touch with a relay, and the two use it to find each other. When a direct connection can be made they switch to it. Otherwise the relay passes on what they say, encrypted. It can't read that, but it sees which two devices talk, when, how much, and their internet addresses. Turned off, neither side contacts a relay.
+**With a relay.** In the same place, turn on **Reach this Mac without Tailscale**. Again, open Outrein on the phone once while it can reach the Mac, so it learns which relays to use. The Mac stays in touch with a relay, and the two use it to find each other. When a direct connection can be made they switch to it. Otherwise the relay passes on what they say, encrypted. It can't read that, but it sees which two devices talk, when, how much, and their internet addresses. Turned off, neither side contacts a relay.
 
 The usual relays are [iroh's free ones](https://docs.iroh.computer/concepts/relays), meant for development and testing. **Change relay** names your own. `usual_relays` in `phone-link/src/relay.rs` is the one place that decides for everyone.
 

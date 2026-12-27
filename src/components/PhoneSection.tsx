@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { Box, Button, TextField, Typography } from "@mui/material";
-import { api, type PhoneStatus } from "../api";
+import CheckIcon from "@mui/icons-material/CheckRounded";
+import { api, type PhoneStatus, type Tailscale } from "../api";
 import { Pip } from "../art/pip/Pip";
 import { Setting } from "./Setting";
 
 interface Props {
   /** A fixed state for the preview and tests. Skips the backend. */
   fixture?: PhoneStatus;
+  tailscale?: Tailscale;
 }
 
 function seen(iso: string): string {
@@ -19,7 +22,7 @@ function seen(iso: string): string {
 }
 
 /** The person's phone: a code to scan, three words to compare, and the phones that may come in. */
-export function PhoneSection({ fixture }: Props) {
+export function PhoneSection({ fixture, tailscale }: Props) {
   const [status, setStatus] = useState<PhoneStatus | null>(fixture ?? null);
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
@@ -80,11 +83,11 @@ export function PhoneSection({ fixture }: Props) {
             <Pip size={96} state={phones.some((p) => p.here) ? "done" : "idle"} id="phones" />
             <div>
               <Typography component="h2" className="oh-display" sx={{ fontSize: 28, lineHeight: 1.2 }}>
-                {phones.length ? "Pip visits your phone" : status.away ? "Take Pip with you" : "Take Pip with you around the house"}
+                {phones.length ? "Pip visits your phone" : "Take Pip with you"}
               </Typography>
               <Typography sx={{ mt: 1, fontSize: 15, lineHeight: 1.5, color: "text.secondary" }}>
                 See what Pip is doing, write to a chat, and allow something once. Your chats stay on this Mac
-                {status.away ? "." : ", and a phone reaches it only on the network they share."}
+                {status.away ? "." : ", and a phone reaches it only on a network they share."}
               </Typography>
               <Button variant="contained" disabled={working} onClick={() => void act(api.phoneInvite)} sx={{ mt: 2 }}>
                 {phones.length ? "Add another phone" : "Add a phone"}
@@ -165,7 +168,7 @@ export function PhoneSection({ fixture }: Props) {
               Off keeps them out until you turn it on again. Outrein has to be open and the Mac awake.
             </Setting>
           </Box>
-          {status.on && <Away status={status} working={working} onChange={(on, relay) => void act(() => api.phoneAway(on, relay))} />}
+          {status.on && <Away status={status} tailscale={tailscale} working={working} onChange={(on, relay) => void act(() => api.phoneAway(on, relay))} />}
         </section>
       )}
 
@@ -177,15 +180,92 @@ export function PhoneSection({ fixture }: Props) {
   );
 }
 
-/** Letting phones in from other networks, and who helps them find the way. */
-function Away({ status, working, onChange }: { status: PhoneStatus; working: boolean; onChange: (on: boolean, relay: string) => void }) {
+/** Reaching this Mac from other networks: Tailscale first, and a relay for those without it. */
+function Away(props: { status: PhoneStatus; tailscale?: Tailscale; working: boolean; onChange: (on: boolean, relay: string) => void }) {
+  return (
+    <Box component="section" aria-labelledby="phones-away-title" sx={{ mt: 4 }}>
+      <Typography id="phones-away-title" component="h3" className="oh-display" sx={{ fontSize: 22, lineHeight: 1.25 }}>
+        Away from home
+      </Typography>
+      <WithTailscale fixture={props.tailscale} />
+      <WithRelay {...props} />
+    </Box>
+  );
+}
+
+const TAILSCALE = "https://tailscale.com/download";
+
+/** What is still to do before Tailscale carries the phone home. Looks again when the person comes back to the window. */
+function WithTailscale({ fixture }: { fixture?: Tailscale }) {
+  const [found, setFound] = useState<Tailscale | null>(fixture ?? null);
+  useEffect(() => {
+    if (fixture) return;
+    let gone = false;
+    const look = () => void api.phoneTailscale().then((t) => !gone && setFound(t), () => {});
+    look();
+    window.addEventListener("focus", look);
+    return () => {
+      gone = true;
+      window.removeEventListener("focus", look);
+    };
+  }, [fixture]);
+
+  if (!found) return null;
+  const get = () => void openUrl(TAILSCALE).catch(() => {});
+  const show = () => void api.phoneTailscaleShow().then((shown) => !shown && get(), get);
+  const on = found.mac === "on";
+  return (
+    <Box sx={{ mt: 1, maxWidth: 600 }}>
+      <Typography sx={{ fontSize: 15, lineHeight: 1.5, color: "text.secondary" }}>
+        Tailscale is an app that puts your phone and Mac on one private network, wherever they are. It’s free for personal
+        use, and Outrein finds its way over it by itself.
+      </Typography>
+      <Box component="ol" sx={{ listStyle: "none", p: 0, m: 0, mt: 1.5 }}>
+        <Step done={on} title={on ? "This Mac is on Tailscale" : found.mac === "off" ? "Turn on Tailscale on this Mac" : "Get Tailscale for this Mac"}>
+          {found.mac === "off" && <Button variant="contained" size="small" onClick={show}>Open Tailscale</Button>}
+          {found.mac === "absent" && <Button variant="contained" size="small" onClick={get}>Get Tailscale</Button>}
+        </Step>
+        <Step done={found.phone} title={found.phone ? "Your phone has Tailscale too" : "Get Tailscale on your phone"}>
+          {!found.phone && "It’s in the App Store and on Google Play. Sign in with the same account as here."}
+        </Step>
+        <Step title="Open Outrein on your phone once at home">
+          That’s when it learns the way. After that it works from anywhere while Tailscale is on.
+        </Step>
+      </Box>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+        To have it turn on by itself on an iPhone, open Tailscale, tap your picture, then VPN On Demand. Set Cellular to
+        Always.
+      </Typography>
+    </Box>
+  );
+}
+
+function Step({ done, title, children }: { done?: boolean; title: string; children?: ReactNode }) {
+  return (
+    <Box component="li" sx={{ display: "flex", gap: 1.5, py: 1.25, borderTop: "0.5px solid var(--oh-separator)" }}>
+      <Box sx={{ width: 22, height: 22, flex: "none", display: "grid", placeItems: "center", color: done ? "success.main" : "var(--oh-label-3)" }}>
+        {done ? <CheckIcon titleAccess="Done" sx={{ fontSize: 20 }} /> : <Box sx={{ width: 8, height: 8, borderRadius: "50%", border: "1.5px solid currentColor" }} />}
+      </Box>
+      <div>
+        <Typography sx={{ fontSize: 15, fontWeight: 600 }}>{title}</Typography>
+        {children && (
+          <Typography component="div" variant="body2" color="text.secondary" sx={{ mt: 0.25, "& button": { mt: 0.75 } }}>
+            {children}
+          </Typography>
+        )}
+      </div>
+    </Box>
+  );
+}
+
+function WithRelay({ status, working, onChange }: { status: PhoneStatus; working: boolean; onChange: (on: boolean, relay: string) => void }) {
   const { away, relay, reachable } = status;
   const [own, setOwn] = useState<string | null>(null);
   return (
     <Box sx={{ mt: 2 }}>
-      <Setting id="phones-away" checked={away} onChange={(on) => onChange(on, relay)} title="Reach this Mac from anywhere">
-        Works over mobile data and other Wi-Fi. A relay on the internet helps your phone and Mac find each other. It can’t
-        read what they say, but it sees which two devices talk, when, how much, and their internet addresses.
+      <Setting id="phones-away" checked={away} onChange={(on) => onChange(on, relay)} title="Reach this Mac without Tailscale">
+        Still a trial. A relay on the internet helps your phone and Mac find each other. It can’t read what they say, but it
+        sees which two devices talk, when, how much, and their internet addresses.
       </Setting>
       {away && (
         <Box sx={{ ml: "50px", mt: 1.5, pl: 2, borderLeft: "2px solid var(--oh-separator)", maxWidth: 520 }}>
