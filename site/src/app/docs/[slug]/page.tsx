@@ -31,6 +31,7 @@ const CONTENT: Record<string, () => Promise<{ default: React.ComponentType }>> =
   sleep: () => import("@/content/docs/sleep.mdx"),
   ratchet: () => import("@/content/docs/ratchet.mdx"),
   "menu-bar": () => import("@/content/docs/menu-bar.mdx"),
+  "usage-sharing": () => import("@/content/docs/usage-sharing.mdx"),
   "settings-and-privacy": () => import("@/content/docs/settings-and-privacy.mdx"),
   cli: () => import("@/content/docs/cli.mdx"),
 };

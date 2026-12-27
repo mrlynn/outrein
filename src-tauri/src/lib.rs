@@ -89,6 +89,7 @@ mod night;
 mod ollama;
 mod openai;
 mod packs;
+mod phone;
 mod place;
 mod plan;
 mod plugins;
@@ -138,6 +139,9 @@ mod subagent;
 mod synthesis;
 mod tables;
 mod tauri_events;
+mod telemetry;
+#[cfg(all(test, unix))]
+mod testscript;
 mod think;
 mod threads;
 mod tokens;
@@ -4316,6 +4320,15 @@ async fn ratchet_measure(
     .map_err(|e| AppError::Other(e.to_string()))?
 }
 
+/// Suggest Ideas: the worker model proposes tests and perf items.
+#[tauri::command]
+async fn ratchet_ideas(
+    state: State<'_, AppState>,
+    project: String,
+) -> AppResult<ratchet_backlog::Backlog> {
+    ratchet::suggest_ideas(&state, &project).await
+}
+
 #[tauri::command]
 fn ratchet_measurement(
     state: State<'_, AppState>,
@@ -4390,7 +4403,12 @@ fn ratchet_digest(
     project: String,
     days: Option<u32>,
 ) -> AppResult<ratchet::Digest> {
-    ratchet::digest(&state.db.lock().unwrap(), &project, days.unwrap_or(7))
+    ratchet::digest(
+        &state.db.lock().unwrap(),
+        &state.data_dir,
+        &project,
+        days.unwrap_or(7),
+    )
 }
 
 /// When this project's nights run, and whether they are on.
@@ -7636,6 +7654,7 @@ pub fn run() {
             app.manage(OpenedRecipeFiles(Mutex::new(Vec::new())));
             app.manage(updater::PendingUpdate::default());
             updater::start_background(app.handle().clone());
+            telemetry::start_background(app.handle().clone());
             computer::init(app.handle().clone());
             {
                 // A saved cycle refreshes the menu bar and any open page.
@@ -7655,6 +7674,7 @@ pub fn run() {
                 eprintln!("menu bar icon: {e}");
             }
             menubar::start(app.handle().clone());
+            tauri::async_runtime::spawn(phone::start(phone::commands::host(app.handle().clone())));
             std::thread::spawn(move || {
                 backup::switch::tidy(&data_dir);
                 if let Ok(conn) = db::open(&db_path) {
@@ -7917,6 +7937,7 @@ pub fn run() {
             ratchet_detect,
             ratchet_measure,
             ratchet_measurement,
+            ratchet_ideas,
             ratchet_begin,
             ratchet_answer,
             ratchet_draft,
@@ -7974,6 +7995,9 @@ pub fn run() {
             get_auto_titles,
             low_power_mode,
             set_auto_titles,
+            telemetry::get_usage_sharing,
+            telemetry::set_usage_sharing,
+            telemetry::forget_usage,
             updater::get_update_settings,
             updater::set_update_settings,
             updater::updater_busy,
@@ -8080,6 +8104,15 @@ pub fn run() {
             get_sleep_settings,
             save_sleep_settings,
             set_chat_dreams,
+            phone::commands::phone_status,
+            phone::commands::phone_turn,
+            phone::commands::phone_invite,
+            phone::commands::phone_uninvite,
+            phone::commands::phone_confirm,
+            phone::commands::phone_remove,
+            phone::commands::phone_away,
+            phone::commands::phone_tailscale,
+            phone::commands::phone_tailscale_show,
             activity_now,
             activity_stop,
             activity_feed,

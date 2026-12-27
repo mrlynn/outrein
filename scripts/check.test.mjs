@@ -8,7 +8,7 @@ it("runs everything when no check is named", () => {
 });
 
 it("picks by half or by name, and keeps the order", () => {
-  expect(ids(["web"])).toEqual(["build", "tests", "bench"]);
+  expect(ids(["web"])).toEqual(["build", "mobile", "tests", "bench"]);
   expect(ids(["gallery", "lint"])).toEqual(["lint", "gallery"]);
 });
 

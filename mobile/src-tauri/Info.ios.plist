@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>So this phone can reach Outrein on your Mac over your own network. Nothing goes through a server.</string>
+  <key>NSFaceIDUsageDescription</key>
+  <string>To make sure it is you before Pip does something on your Mac.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>To scan the code on your Mac. No picture is kept.</string>
+</dict>
+</plist>

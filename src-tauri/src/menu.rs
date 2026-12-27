@@ -89,7 +89,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<Menu<R>
             &item("whats-running", "Running Now", Some("CmdOrCtrl+Shift+A"))?,
             &sep()?,
             &item("go-chat", "Chat", Some("CmdOrCtrl+5"))?,
-            &item("go-explore", "Model Hub", Some("CmdOrCtrl+1"))?,
+            &item("go-explore", "Models", Some("CmdOrCtrl+1"))?,
         ],
     )?;
     if lab {

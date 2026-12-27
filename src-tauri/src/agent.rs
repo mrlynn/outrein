@@ -396,6 +396,18 @@ pub async fn run_with_handoff(
 pub const HEADLESS_REFUSAL: &str = "This tool call needs approval and nobody is present to give it, so it was refused. Do not call it again; finish another way.";
 
 tokio::task_local! {
+    /// Set while doing what someone asked for from their phone.
+    static FROM_PHONE: ();
+}
+
+/// Runs `fut` as work asked for from a phone. "Always allow" for terminal
+/// commands is a choice for the Mac: a phone is easier to lose, so there each
+/// command asks. A rule for that very command still lets it through.
+pub async fn from_phone<F: std::future::Future>(fut: F) -> F::Output {
+    FROM_PHONE.scope((), fut).await
+}
+
+tokio::task_local! {
     /// Set in a scheduled run of an assistant. True once it has read a
     /// connected app.
     static SCHEDULED: std::sync::atomic::AtomicBool;
@@ -1092,8 +1104,16 @@ async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> 
         tracker.lock().unwrap().observe(&event);
         destination.send(event)
     };
-    let on_event: &dyn EventSink = &tracked;
     let _session_lock = crate::runtime::conversation_lock(state, &conv)?;
+    // A phone may be following. Job kits run in chats nobody sees.
+    let ear = (!conv.starts_with("kit-")).then(|| crate::phone::listen(&conv));
+    let heard = |event: ChatEvent| {
+        if let Some(ear) = &ear {
+            ear.hear(&event);
+        }
+        tracked(event)
+    };
+    let on_event: &dyn EventSink = &heard;
     crate::attach::check(&attachments)?;
 
     // Images are checked before anything is saved, so a refused message leaves no trace.
@@ -2777,7 +2797,11 @@ async fn stream_once(
             context::estimate_tokens(&serde_json::to_string(tool_defs).unwrap_or_default()),
         );
     }
-    let budget = context::input_budget_for(prefs)
+    // The estimate is by length. Ids and links take many more tokens than
+    // prose, so it is corrected by what this chat's last step really took.
+    let real = context::Drift::of(env.conv, model_key);
+    let budget = real
+        .shrink(context::input_budget_for(prefs))
         .saturating_sub(tool_tokens)
         .max(128);
     // In a call's chat the model reads what was said, so a question during the
@@ -2894,13 +2918,13 @@ async fn stream_once(
     send(
         env.on_event,
         ChatEvent::Context {
-            used,
+            used: real.grow(used),
             window: prefs.num_ctx,
             prompt_eval_count: None,
             truncated: false,
         },
     )?;
-    let mut params = GenParams::from_prefs(prefs, used);
+    let mut params = GenParams::from_prefs(prefs, real.grow(used));
     if let Some(seed) = crate::prove::current_seed() {
         params.seed = Some(seed);
     }
@@ -3054,6 +3078,12 @@ async fn stream_once(
         }
     };
 
+    if let Some(took) = stats.prompt_eval_count {
+        context::Drift::learn(env.conv, model_key, used, took);
+        if let Some(rec) = env.pending_seen.lock().unwrap().as_mut() {
+            rec.used = rec.used.max(took as u32);
+        }
+    }
     let _ = send(
         env.on_event,
         ChatEvent::Context {
@@ -4302,6 +4332,11 @@ async fn run_one(
                 {
                     Permission::Allow
                 }
+                Permission::Allow
+                    if shell_command.is_some() && FROM_PHONE.try_with(|()| ()).is_ok() =>
+                {
+                    Permission::Ask
+                }
                 p => p,
             },
         };
@@ -5506,8 +5541,8 @@ async fn call_web_app(
     clock: &ToolClock,
 ) -> AppResult<(bool, String)> {
     use crate::connect::web::{self, Said};
-    if crate::connect::gmail::is_archive(tool) {
-        return crate::connect::gmail::archive(state, app, ctx.conv, args).await;
+    if crate::connect::gmail::is_own(tool) {
+        return crate::connect::gmail::run(state, app, tool, ctx.conv, args).await;
     }
     let mut said = web::call(&state.mcp, app, tool, args).await;
     // Once is what Google does. More would be a loop.
@@ -5518,7 +5553,7 @@ async fn call_web_app(
         };
         let here = watched(&state.db.lock().unwrap(), ctx.conv)?;
         let yes = here && !cancel.load(Ordering::SeqCst) && {
-            let ask = question.ask(app.id, app.name);
+            let ask = question.ask(app.id, app.name, &web::lowered(&web::plain_name(tool)));
             ask_connected(state, ctx, call, ask, on_event, cancel, clock).await?
         };
         said = web::answer(&state.mcp, app, tool, args, &question, yes).await;
@@ -6260,7 +6295,7 @@ pub(crate) mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     /// Serves one canned NDJSON body per request, in order, and records request bodies.
-    async fn fake_ollama(bodies: Vec<String>) -> (String, Arc<Mutex<Vec<String>>>) {
+    pub(crate) async fn fake_ollama(bodies: Vec<String>) -> (String, Arc<Mutex<Vec<String>>>) {
         fake_ollama_with(bodies, None).await
     }
 
@@ -6694,7 +6729,7 @@ pub(crate) mod tests {
         (ch, events)
     }
 
-    fn workspace_with(file: &str, text: &str) -> String {
+    pub(crate) fn workspace_with(file: &str, text: &str) -> String {
         let d = std::env::temp_dir().join(format!("oh-agent-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join(file), text).unwrap();
@@ -6716,6 +6751,7 @@ pub(crate) mod tests {
             worktree: true,
             folder: None,
             protected: Vec::new(),
+            keep_passing: false,
         }
     }
 
@@ -9398,7 +9434,7 @@ for line in sys.stdin:
             .map(|m| m.content.as_str())
             .collect();
         assert!(told[0].contains("call archive_emails once"), "{}", told[0]);
-        assert!(told[1].contains("Archived 3 emails"), "{}", told[1]);
+        assert!(told[1].contains("3 emails archived"), "{}", told[1]);
     }
 
     async fn with_notion(url: &str) -> (AppState, String) {
@@ -9926,7 +9962,7 @@ for line in sys.stdin:
             .id;
         let sink = |_: ChatEvent| Ok(());
         let failed = crate::auto::run(&state, ask(&conv, "m"), Some(true), &sink).await;
-        assert!(failed.unwrap_err().to_string().contains("Model hub"));
+        assert!(failed.unwrap_err().to_string().contains("Models"));
         let conn = state.db.lock().unwrap();
         assert!(db::list_messages(&conn, &conv).unwrap().is_empty());
     }

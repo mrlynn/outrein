@@ -2,6 +2,9 @@
 //! tokens and then truncate or error mid-loop, so each step estimates the
 //! prompt, compacts older tool output, and tells the server the window size.
 
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+
 use crate::ollama::ChatMessage;
 
 /// Used when a model has no saved window. Large enough for a short agent run
@@ -254,6 +257,47 @@ pub fn estimate_tokens(text: &str) -> u32 {
     }
 }
 
+/// How far [`estimate_tokens`] was off in a chat, by the server's own count.
+/// 1.5 says a prompt takes half as much again as estimated.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Drift(f32);
+
+/// By chat and model, since both decide it. Kept until Outrein quits.
+static DRIFT: LazyLock<Mutex<HashMap<(String, String), f32>>> = LazyLock::new(Default::default);
+
+impl Drift {
+    /// A larger one is a server that counts something else.
+    const MOST: f32 = 2.5;
+    /// Short prompts say little.
+    const ENOUGH: u32 = 2_000;
+
+    pub fn of(conv: &str, model: &str) -> Self {
+        let known = DRIFT.lock().unwrap();
+        let key = (conv.to_string(), model.to_string());
+        Self(known.get(&key).copied().unwrap_or(1.0))
+    }
+
+    /// Takes in what a prompt really took. A count below the estimate is left
+    /// out: some servers count only what they hadn't read before.
+    pub fn learn(conv: &str, model: &str, estimated: u32, took: u64) {
+        let off = took as f32 / estimated.max(1) as f32;
+        if estimated >= Self::ENOUGH && off >= 1.0 {
+            let key = (conv.to_string(), model.to_string());
+            DRIFT.lock().unwrap().insert(key, off.min(Self::MOST));
+        }
+    }
+
+    /// Real tokens as estimated ones.
+    pub fn shrink(self, tokens: u32) -> u32 {
+        (tokens as f32 / self.0) as u32
+    }
+
+    /// Estimated tokens as real ones.
+    pub fn grow(self, tokens: u32) -> u32 {
+        (tokens as f32 * self.0) as u32
+    }
+}
+
 fn message_tokens(m: &ChatMessage) -> u32 {
     let mut n = 4 + estimate_tokens(&m.content);
     if let Some(images) = &m.images {
@@ -427,6 +471,20 @@ mod tests {
     use super::*;
     use crate::ollama::{ToolCall, ToolCallFunction};
     use serde_json::json;
+
+    #[test]
+    fn a_prompt_that_took_more_than_estimated_leaves_less_room() {
+        assert_eq!(Drift::of("drift", "m").shrink(1000), 1000);
+        // The counts of a real chat full of Gmail ids.
+        Drift::learn("drift", "m", 22_749, 34_538);
+        let real = Drift::of("drift", "m");
+        assert!((34_400..34_600).contains(&real.grow(22_749)));
+        assert!((20_100..20_300).contains(&real.shrink(30_720)));
+        // A server that counts only what is new doesn't undo it.
+        Drift::learn("drift", "m", 22_749, 300);
+        assert_eq!(Drift::of("drift", "m"), real);
+        assert_eq!(Drift::of("other", "m").grow(10), 10);
+    }
 
     #[test]
     fn agent_steps_get_a_token_cap() {

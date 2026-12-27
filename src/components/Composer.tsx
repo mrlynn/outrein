@@ -265,7 +265,7 @@ export function Composer({
   }, [dropAnywhere, canAttach, takesFiles]);
 
   return (
-    <Box ref={rootRef} sx={{ px: 3, pb: 2.5, pt: 1, flexShrink: 0 }}>
+    <Box ref={rootRef} data-pip-gaze="composer" sx={{ px: 3, pb: 2.5, pt: 1, flexShrink: 0 }}>
       {windowDrag && (
         <Box
           aria-hidden

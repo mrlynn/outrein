@@ -118,7 +118,7 @@ function Result({
   open,
   onToggle,
 }: {
-  c: { name: string; run: string; pattern?: string };
+  c: { name: string; run: string; pattern?: string; hidden?: boolean };
   r: CommandResult | null;
   primary?: boolean;
   open: boolean;
@@ -147,11 +147,20 @@ function Result({
                 primary
               </Box>
             )}
+            {c.hidden && (
+              <Box component="span" sx={{ ml: 0.75, fontSize: 13, fontWeight: 500, color: "var(--oh-label-3)" }}>
+                held out
+              </Box>
+            )}
           </Typography>
           <Typography sx={{ fontFamily: MONO, fontSize: 12, color: "var(--oh-label-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.run}</Typography>
         </Box>
         {r?.value != null && (
-          <Typography sx={{ fontSize: 15, fontWeight: 600, fontVariantNumeric: "tabular-nums" }} aria-label={`Reads ${number(r.value)}`}>
+          <Typography
+            sx={{ fontSize: 15, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}
+            aria-label={`Reads ${number(r.value)}`}
+            title={r.values && r.values.length > 1 ? `Middle of ${r.values.length} runs: ${r.values.map(number).join(", ")}` : undefined}
+          >
             {number(r.value)}
           </Typography>
         )}
