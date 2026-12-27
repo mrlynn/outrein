@@ -23,6 +23,8 @@ Installed copies read `https://github.com/mrlynn/outrein/releases/latest/downloa
 
 The workflow builds one universal macOS app and attaches `Outrein.dmg`, `outrein-cli-macos-universal.tar.gz`, `SHA256SUMS.txt`, `outrein.rb` (the Homebrew cask with that disk image's SHA-256), and the updater files to the draft. After a published release, `.github/workflows/homebrew-tap.yml` writes `packaging/homebrew/Casks/outrein.rb` and pushes it to [mrlynn/homebrew-outrein](https://github.com/mrlynn/homebrew-outrein). `npm run release -- --publish` does the same push. Both need the repository secret `HOMEBREW_TAP_TOKEN`. When that secret is missing, the tap step prints a skip message and the release still succeeds. How to create the token, seed the empty tap, and add the secret is in [install.md](install.md). A tagged release needs the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Apple Developer ID secrets, when present, sign and notarize the same build. See [updater.md](updater.md) for the signing key, and the comments at the top of the workflow for the Apple secrets.
 
+The README's download badge is an SVG at `.github/assets/readme-badge.svg` that `scripts/write-readme-badge.mjs` renders, so no badge service is involved. When a stable release is published, `.github/workflows/readme-badge.yml` opens a small pull request that moves the badge to that version; drafts and prereleases leave it alone. Merge that pull request and the badge is current. To redo a missed update, run the workflow by hand from the Actions tab with a version, or run `node scripts/write-readme-badge.mjs 0.7.0` locally.
+
 `--dry-run` prints every step and changes nothing.
 
 ## If it stops partway
