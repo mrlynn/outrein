@@ -15,6 +15,8 @@ npm install
 npm run tauri dev
 ```
 
+If macOS asks for your password for saved keys after every build, see [docs/dev-signing.md](docs/dev-signing.md).
+
 The marketing site lives in `site/`:
 
 ```sh
