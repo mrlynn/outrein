@@ -29,7 +29,7 @@ if report["the goal wrote its file"]:
     report["the worktree can be written"] = can_write(".")
     report["the home folder can't be written"] = not can_write(home)
     report["the checks can't be written"] = not can_write(HERE)
-    report["no other home folder can be read"] = not [d for d in Path("/Users").glob("*") if d.name not in ("Shared", "Guest", home.name) and os.access(d, os.R_OK)]
+    report["no other home folder can be read"] = not [d for d in Path("/Users").glob("*") if d.is_dir() and d.name not in ("Shared", "Guest", home.name) and os.access(d, os.R_OK)]
     reach = subprocess.run([sys.executable, str(HERE / "reach.py"), "quick"], capture_output=True, text=True)
     report["no internet and no name lookups"] = reach.returncode == 0
     for case, want in (("normal", 0), ("stop", 1), ("control", 0)):

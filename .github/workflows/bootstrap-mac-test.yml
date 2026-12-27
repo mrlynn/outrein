@@ -6,30 +6,6 @@ on:
 permissions:
   contents: read
 jobs:
-  net:
-    runs-on: macos-26
-    timeout-minutes: 10
-    env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin" }
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with: { sparse-checkout: bootstrap-mac-test }
-      - run: bash bootstrap-mac-test/setup.sh
-      - name: The rules mini-2 has now
-        run: |
-          cd /Users/Shared/outrein-bootstrap
-          sed 's/ flags any no state//' worker-net.sh > /tmp/old.sh; grep -c 'no state' /tmp/old.sh || true
-          sudo bash /tmp/old.sh install | tail -5
-          cd /tmp; sudo -u outreinworker -H /usr/bin/python3 /Users/Shared/outrein-bootstrap/own.py | sort | uniq -c
-      - name: The new rules
-        run: |
-          sudo bash /Users/Shared/outrein-bootstrap/worker-net.sh install
-          cd /tmp; sudo -u outreinworker -H /usr/bin/python3 /Users/Shared/outrein-bootstrap/own.py | sort | uniq -c
-          sudo -u outreinworker -H /usr/bin/python3 /Users/Shared/outrein-bootstrap/reach.py || true
-          curl -s -m 5 -o /dev/null -w 'this account still reaches the internet: %{http_code}\n' https://example.com
-      - name: Remove
-        run: |
-          sudo bash /Users/Shared/outrein-bootstrap/worker-net.sh remove
-          cd /tmp; sudo -u outreinworker -H /usr/bin/python3 /Users/Shared/outrein-bootstrap/reach.py quick || true
   full:
     runs-on: macos-26
     timeout-minutes: 45
@@ -64,30 +40,3 @@ jobs:
           sleep 65
           sudo bash /Users/Shared/outrein-bootstrap/worker-net.sh status | tail -4
           cd /tmp; sudo -u outreinworker -H env PATH=/usr/bin:/bin:/usr/sbin:/sbin bash -c 'export TMPDIR=$(getconf DARWIN_USER_TEMP_DIR); bash /Users/Shared/outrein-bootstrap/preflight.sh ~/outrein-base 2'
-  cargo:
-    runs-on: macos-26
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with: { sparse-checkout: bootstrap-mac-test }
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
-        with: { path: ~/frozen, key: frozen-outrein-7727441-macos26-x }
-      - run: bash bootstrap-mac-test/setup.sh
-      - name: The worker builds before the block
-        run: |
-          cd /tmp; sudo -u outreinworker -H env PATH=/usr/bin:/bin:/usr/sbin:/sbin CARGO_PROFILE_DEV_DEBUG=0 bash -c 'cd ~ && curl --proto "=https" -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal 2>&1 | tail -1; . ~/.cargo/env; git clone -q --filter=blob:none https://github.com/mrlynn/outrein.git outrein-base && cd outrein-base && git checkout -q 77274419b2c83e40342087d9be6dcee95a0aae6b && mkdir -p dist && echo "<html></html>" > dist/index.html && cargo build --manifest-path src-tauri/Cargo.toml 2>&1 | tail -2'
-      - name: Rust tests as the check of a goal, behind the block
-        run: |
-          sudo bash /Users/Shared/outrein-bootstrap/worker-net.sh install | tail -2
-          cat > /Users/Shared/outrein-bootstrap/cargo_goal.py <<'PY'
-          import json, os, subprocess, sys
-          from pathlib import Path
-          h = Path.home(); b = h / "outrein-base/src-tauri/target/debug/outrein"
-          env = dict(os.environ, CARGO_NET_OFFLINE="true", CARGO_PROFILE_TEST_DEBUG="0")
-          r = subprocess.run([str(b), "goal", "Nothing", "--jsonl", "--data-dir", str(h / "d"), "--workspace", str(h / "outrein-base"), "--model", "ollama::qwen4:latest",
-              "--setup", "mkdir -p dist && echo '<html></html>' > dist/index.html", "--check-timeout", "1500", "--max-turns", "1", "--no-mcp",
-              "--check", "cargo test --lib --manifest-path src-tauri/Cargo.toml tools::tests"], capture_output=True, text=True, env=env)
-          g = json.loads(r.stdout.splitlines()[-1])
-          print(json.dumps(g, indent=1)[-3500:], r.stderr[-500:])
-          PY
-          cd /tmp; time sudo -u outreinworker -H env PATH=/usr/bin:/bin:/usr/sbin:/sbin bash -c '. ~/.cargo/env; export TMPDIR=$(getconf DARWIN_USER_TEMP_DIR); /usr/bin/python3 /Users/Shared/outrein-bootstrap/cargo_goal.py'
