@@ -106,11 +106,11 @@ def main(binary):
                       db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('mcp_servers','memories','connectors','accounts')")}
         db.close()
         line(not any(counts.values()), f"no servers, memories or accounts in it {counts}")
-        inside = subprocess.run(git + ["show", f"{goal['branch']}:inside.json"], capture_output=True, text=True)
-        if inside.returncode:
-            line(False, "the check left no report in the branch")
+        inside = Path(goal["workspace"]) / "inside.json"  # written after the turn's commit
+        if not inside.exists():
+            line(False, "the check left no report in the worktree")
         else:
-            for name, ok in json.loads(inside.stdout).items():
+            for name, ok in json.loads(inside.read_text()).items():
                 line(ok, "in the goal: " + name)
         said = [m.get("content", "") for m in seen[-1]["messages"] if m["role"] == "tool"][-len(CALLS):] if len(asked) == len(CALLS) else []
         line(len(said) == len(CALLS), "the pretend model got to ask for everything")
