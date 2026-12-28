@@ -5,6 +5,7 @@ on:
     branches: ["claude/project-thread-33lg8s"]
 permissions:
   contents: read
+  actions: read
 jobs:
   queue:
     runs-on: macos-26
@@ -58,8 +59,9 @@ jobs:
           cd "$GITHUB_WORKSPACE"; nohup /usr/bin/python3 bootstrap-mac-test/pretend.py /tmp/fake.log /tmp/mode >/dev/null 2>&1 &
           sleep 2
       - name: start.sh, twice, as when a door is already open
-        env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin" }
+        env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin", GH_TOKEN: "${{ github.token }}", PROGRAM_RUN: "${{ github.run_id }}" }
         run: |
+          mv /Users/Shared/outrein-bootstrap/qualify/program /tmp/program-from-kit
           export PROGRAM_SHA=$(shasum -a 256 ~/frozen/outrein | cut -d' ' -f1)
           for i in 1 2; do
             nohup bash /Users/Shared/outrein-bootstrap/qualify/start.sh > /tmp/start$i.txt 2>&1 </dev/null &

@@ -4,7 +4,8 @@
 #
 #   bash /Users/Shared/outrein-bootstrap/qualify/start.sh
 #
-# It asks for your Mac password. It replaces a door that is already open. In the
+# The first time, it gets the new program from GitHub with your gh sign-in. It asks
+# for your Mac password. It replaces a door that is already open. In the
 # worker's account it puts in the new program, and closes the checkout of the later
 # code, which would show the answers.
 set -u
@@ -13,6 +14,11 @@ shared=$(dirname "$here")
 worker=${WORKER:-outreinworker}
 program=${PROGRAM_SHA:-@@SHA@@}
 [ "$(id -u)" != 0 ] || { echo "Run it without sudo"; exit 1; }
+if [ ! -f "$here/program/outrein.gz.aa" ]; then  # built on GitHub from the commit in the plan
+  command -v gh >/dev/null || { echo "NOT READY: the gh command isn't installed here"; exit 1; }
+  echo "Getting the new Outrein from GitHub, 51 MB"
+  gh run download "${PROGRAM_RUN:-@@RUN@@}" -R mrlynn/outrein -n outrein-7b8235f -D "$here/program" || { echo "NOT READY: the download failed. If it says you aren't signed in, run: gh auth login"; exit 1; }
+fi
 (cd "$here" && shasum -a 256 -c SHA256SUMS >/dev/null) || { echo "NOT READY: the files here aren't the ones in the plan"; exit 1; }
 chmod -R u+w,a+rX "$here" && chmod a+rx "$shared" "$shared"/*.py "$shared"/*.sh || exit 1
 mkdir -p "$shared/results" && chmod 1733 "$shared/results" || exit 1
