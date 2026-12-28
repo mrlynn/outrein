@@ -311,27 +311,49 @@ export function CallsBar({ models, onStop }: { models: ListenModels; onStop: () 
 
 const asDownload = (m: ListenModels) => ({ phase: "downloading" as const, ...inAll(m), bytesPerSec: m.bytesPerSec });
 
+/** Asked once, on both screens until it is answered. A yes gets both models: without the second one nobody is told apart. */
+export function MeetingsAsk({ bytes, onYes, onNo }: { bytes: number; onYes: () => void; onNo: () => void }) {
+  return (
+    <Box component="section" aria-labelledby="ask-meetings" sx={{ mt: 3, p: 2, borderRadius: "16px", bgcolor: "var(--oh-elevated)", boxShadow: "var(--oh-shadow-card)" }}>
+      <Typography id="ask-meetings" sx={{ fontSize: 16, fontWeight: 600 }}>
+        Shall I sit in on your meetings?
+      </Typography>
+      <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)", lineHeight: 1.5, mt: 0.25 }}>
+        I write down who said what in Zoom, Google Meet and Teams, and make the notes. It takes another {formatBytes(bytes)} of models, and the sound never leaves this Mac.
+      </Typography>
+      <Box sx={{ display: "flex", gap: 1, mt: 1.25 }}>
+        <Button size="small" variant="outlined" onClick={onYes}>
+          Yes, get ready
+        </Button>
+        <Button size="small" onClick={onNo} sx={{ color: "var(--oh-label-2)" }}>
+          Not now
+        </Button>
+      </Box>
+    </Box>
+  );
+}
+
 export function CallsStatus({ models, problem, alone, onGet, onStop }: { models: ListenModels; problem: string | null; alone: boolean; onGet: () => void; onStop: () => void }) {
   const error = problem ?? models.error;
   const { done, total } = inAll(models);
   const title = { fontSize: 16, fontWeight: 600 } as const;
   const text = { fontSize: 15, color: "var(--oh-label-2)", lineHeight: 1.5 } as const;
   return (
-    <Box component="section" aria-label="Models for calls" sx={{ mb: 3.5 }}>
+    <Box component="section" aria-label="Models for meetings" sx={{ mb: 3.5 }}>
       {allHere(models) ? (
         <>
-          <Typography sx={{ ...title }}>I can listen to your calls</Typography>
-          <Typography sx={text}>When you're on one, choose Listen to a call on Home or in the menu bar.</Typography>
+          <Typography sx={{ ...title }}>I can sit in on your meetings</Typography>
+          <Typography sx={text}>Paste a meeting link in a chat to send me, or choose Listen to a call when you're on one.</Typography>
         </>
       ) : models.running ? (
         <>
-          <Typography sx={{ ...title, mb: 1 }}>Downloading the models for calls</Typography>
-          <DownloadBar download={asDownload(models)} label="the models for calls" onStop={onStop} size={formatBytes} />
+          <Typography sx={{ ...title, mb: 1 }}>Downloading the models for meetings</Typography>
+          <DownloadBar download={asDownload(models)} label="the models for meetings" onStop={onStop} size={formatBytes} />
           {alone && <Typography sx={{ ...text, mt: 0.5 }}>You don't have to wait. The bottom of the sidebar shows how far they are.</Typography>}
         </>
       ) : (
         <Box role={error ? "alert" : undefined}>
-          <Typography sx={title}>The models for calls aren't here yet</Typography>
+          <Typography sx={title}>The models for meetings aren't here yet</Typography>
           <Typography sx={{ ...text, my: 1, overflowWrap: "anywhere" }}>{error ?? (done > 0 ? `Paused at ${formatBytes(done)} of ${formatBytes(total)}.` : "I need them before I can listen.")}</Typography>
           <Button size="small" variant="outlined" onClick={onGet}>
             {error ? "Try again" : done > 0 ? "Resume" : "Download"}

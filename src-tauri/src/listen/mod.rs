@@ -681,6 +681,8 @@ pub enum Update<'a> {
         them: f32,
     },
     Silent(Who),
+    /// Why nobody can be told apart from here on.
+    MixedUp(&'a str),
     Note(&'a str),
     Line(&'a Line),
 }
@@ -874,7 +876,7 @@ async fn listen(
     let began = Instant::now();
     tell(Update::Started);
     if let Some(snag) = snag {
-        tell(Update::Note(&snag));
+        tell(Update::MixedUp(&snag));
     }
     let mut levels = (0.0_f32, 0.0_f32);
     let mut told = Instant::now();
@@ -957,7 +959,7 @@ async fn listen(
             },
             gone = heed(&mut voices) => {
                 if gone && !closing {
-                    tell(Update::Note(&no_voices("the program for it stopped")));
+                    tell(Update::MixedUp(&no_voices("the program for it stopped")));
                 }
             }
             // Also wakes the loop for pieces that have waited long enough.

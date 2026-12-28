@@ -138,7 +138,7 @@ export function ListenModelsCard({ onListen }: { onListen?: () => void }) {
         </IconButton>
       </Box>
       <Typography sx={{ ...NOTE, mt: 0.25, overflowWrap: "anywhere" }}>
-        {state === "ready" ? "Pip can listen to calls now." : state === "failed" ? models.error : `Paused at ${formatBytes(done)} of ${formatBytes(total)}.`}
+        {state === "ready" ? "Pip can sit in on your meetings now." : state === "failed" ? models.error : `Paused at ${formatBytes(done)} of ${formatBytes(total)}.`}
       </Typography>
       {state === "ready" ? (
         onListen && (
@@ -169,7 +169,7 @@ const LISTENING_MODELS = "Models for listening";
 
 function listenText({ state, models }: ListenModelsNews): string {
   if (state === "running") return `Downloading the models for listening, ${percent(inAll(models))}%`;
-  return state === "ready" ? "Pip can listen to calls now" : "The models for listening didn't finish downloading";
+  return state === "ready" ? "Pip can sit in on your meetings now" : "The models for listening didn't finish downloading";
 }
 
 /** The same news as a small ring beside the sidebar button, for when the sidebar is hidden. */

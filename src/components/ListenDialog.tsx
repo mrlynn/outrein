@@ -64,7 +64,6 @@ export function ListenDialog({ open, link = null, load, projects, projectId, onC
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [without, setWithout] = useState(false);
   const models = useListenModels();
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -77,7 +76,6 @@ export function ListenDialog({ open, link = null, load, projects, projectId, onC
     setProject(projectId ?? AUTO);
     setCopied(false);
     setProblem(null);
-    setWithout(false);
     const read = () =>
       loadRef
         .current()
@@ -104,10 +102,8 @@ export function ListenDialog({ open, link = null, load, projects, projectId, onC
   const picked = known ? target : (apps.find((a) => a.calling)?.key ?? AUTO);
   const pickedMic = mic === "off" || mics.some((m) => m.name === mic) ? mic : AUTO;
   const blocked = sources?.problem ?? null;
-  const getting = !blocked && !without && models !== null && !allHere(models);
+  const getting = !blocked && models !== null && !allHere(models);
   const rest = models ? toCome(models) : { done: 0, total: 0 };
-  // Pip can write a call down without telling people apart, but not without the words.
-  const optional = models?.models.every((m) => m.ready || m.kind === "voices");
   const one = models?.models.filter((m) => !m.ready).length === 1;
   const left = models?.running ? timeLeft({ ...rest, bytesPerSec: models.bytesPerSec }) : null;
 
@@ -153,6 +149,14 @@ export function ListenDialog({ open, link = null, load, projects, projectId, onC
           </>
         ) : (
           <Box sx={{ display: "grid", gap: 2 }}>
+            {models && !models.tellsApart && (
+              <Box role="status" sx={{ p: 1.5, borderRadius: "10px", bgcolor: "var(--oh-lamp-soft)" }}>
+                <Typography sx={{ fontSize: 14, fontWeight: 600 }}>This copy can't tell speakers apart</Typography>
+                <Typography sx={{ fontSize: 14, lineHeight: 1.45, mt: 0.25 }}>
+                  It was built from source without that part, so the others are all written down as Them. Run <code>npm run voices:build</code>, then start Outrein again.
+                </Typography>
+              </Box>
+            )}
             {link ? (
               <Typography sx={{ fontSize: 15, lineHeight: 1.45 }}>
                 You press Join in Pip's window, once. After that you don't have to be on the call, but leave this Mac on and open. Pip has no microphone or camera there.
@@ -215,11 +219,6 @@ export function ListenDialog({ open, link = null, load, projects, projectId, onC
         )}
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2.5 }}>
-        {getting && !models.running && optional && (
-          <Button onClick={() => setWithout(true)} sx={{ mr: "auto" }}>
-            Listen without it
-          </Button>
-        )}
         <Button onClick={onClose}>{blocked || (getting && models.running) ? "Close" : getting ? "Not now" : "Cancel"}</Button>
         {getting &&
           (models.running ? (

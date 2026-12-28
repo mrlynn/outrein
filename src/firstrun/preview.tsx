@@ -1,6 +1,7 @@
 /** The first run with a made-up Mac, for the preview. */
 import { engineDownload } from "../ui/engineDownload";
 import { listenModels } from "../ui/listenModels";
+import { coming, MISSING, SOURCES } from "../listen.fixture";
 import type { FirstRunPlan, FoundServer, LocalModel, LocalScan, ModelEntry } from "../api";
 import { FirstRun, type FirstRunApi } from "./FirstRun";
 import { classifyFailure, type FailKind } from "./failures";
@@ -193,6 +194,9 @@ function fakeApi(empty: boolean, fail?: string, engineDown?: boolean): FirstRunA
       onEvent({ event: "done" });
     },
     cancelQuickAsk: async () => {},
+    listenSources: async () => ({ ...SOURCES, models: MISSING }),
+    listenGetModels: async () => listenModels.set(coming(431e6)),
+    listenStopModels: async () => listenModels.set(MISSING),
   };
 }
 

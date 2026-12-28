@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EngineDownloadEvent, FirstRunPlan, FoundServer, GgufRequest, QuickEvent } from "../api";
@@ -6,6 +6,7 @@ import { listenModels } from "../ui/listenModels";
 import { engineDownload, startEngineDownload } from "../ui/engineDownload";
 import { FirstRun, type FirstRunApi } from "./FirstRun";
 import { FOUND } from "./preview";
+import { coming, HERE, MISSING, SOURCES } from "../listen.fixture";
 
 const GB = 1024 ** 3;
 
@@ -52,6 +53,9 @@ function setup(over: Partial<FirstRunApi> = {}, props: Partial<React.ComponentPr
       onEvent({ event: "done" });
     }),
     cancelQuickAsk: vi.fn(async () => {}),
+    listenSources: vi.fn(async () => ({ ...SOURCES, models: MISSING })),
+    listenGetModels: vi.fn(async () => {}),
+    listenStopModels: vi.fn(async () => {}),
     ...over,
   } satisfies FirstRunApi;
   const on = { onRefresh: vi.fn(), onUseModel: vi.fn(), onStart: vi.fn(), onBrowse: vi.fn(), onOpenSettings: vi.fn() };
@@ -161,6 +165,41 @@ describe("FirstRun", () => {
     await userEvent.click(screen.getByRole("radio", { name: /Use what you already have/ }));
     await waitFor(() => expect(t.io.adoptLocalModel).toHaveBeenCalled());
     await waitFor(() => expect(t.onStart).toHaveBeenCalled());
+  });
+});
+
+describe("meetings", () => {
+  const question = "Shall I sit in on your meetings?";
+
+  it("asks, gets both models after a yes, and follows them", async () => {
+    const t = setup();
+    await screen.findByText(question);
+    expect(t.io.listenGetModels).not.toHaveBeenCalled();
+    await click("Yes, get ready");
+    expect(t.io.listenGetModels).toHaveBeenCalledOnce();
+    expect(screen.queryByText(question)).toBeNull();
+    act(() => listenModels.set(coming(500e6)));
+    expect(await screen.findByText("Downloading the models for meetings")).toBeTruthy();
+    act(() => listenModels.set(HERE));
+    expect(await screen.findByText("I can sit in on your meetings")).toBeTruthy();
+  });
+
+  it("downloads nothing after a no", async () => {
+    const t = setup();
+    await screen.findByText(question);
+    await click("Not now");
+    expect(screen.queryByText(question)).toBeNull();
+    expect(t.io.listenGetModels).not.toHaveBeenCalled();
+  });
+
+  it("doesn't ask where it can't listen, or when the models are here", async () => {
+    setup({ listenSources: vi.fn(async () => ({ ...SOURCES, models: MISSING, problem: "Needs macOS 14.4" })) });
+    await screen.findByRole("radio", { name: /Qwen3.5 9B/ });
+    expect(screen.queryByText(question)).toBeNull();
+    cleanup();
+    setup({ listenSources: vi.fn(async () => SOURCES) });
+    await screen.findByRole("radio", { name: /Qwen3.5 9B/ });
+    expect(screen.queryByText(question)).toBeNull();
   });
 });
 

@@ -200,13 +200,19 @@ describe("the models Pip needs first", () => {
     expect(screen.getByRole("button", { name: "Start listening" })).toBeTruthy();
   });
 
-  it("lets a call start without telling people apart, but not without the words", async () => {
+  it("doesn't start a call without the model that tells people apart", async () => {
     const models = { ...MISSING, models: [HERE.models[0], MISSING.models[1]] };
     render(<ListenDialog {...props} load={async () => ({ ...SOURCES, models })} />);
     await screen.findByText("Pip needs one more model");
     expect(screen.getByRole("button", { name: "Download 107 MB" })).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Listen without it" }));
-    expect(screen.getByRole("button", { name: "Start listening" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Listen without|Start listening/ })).toBeNull();
+  });
+
+  it("says before the call when this build can't tell people apart", async () => {
+    const { rerender } = render(<ListenDialog {...props} load={async () => ({ ...SOURCES, models: { ...HERE, models: [HERE.models[0]], tellsApart: false } })} />);
+    expect((await screen.findByRole("status")).textContent).toContain("npm run voices:build");
+    rerender(<TranscriptPane {...pane} now={{ ...LISTENING, mixedUp: "Pip can't tell the speakers apart on this call: it stopped." }} />);
+    expect(screen.getByRole("status").textContent).toContain("can't tell the speakers apart");
   });
 
   it("shows in the sidebar until they are here, also after a restart", async () => {

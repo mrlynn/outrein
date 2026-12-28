@@ -34,7 +34,7 @@ The app keeps no sound, which is stricter than the 24 hours proposed below. Play
 
 ## How Pip tells voices apart
 
-NVIDIA's [Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization) (107 MB, up to eight people) hears the other side of the call about a second behind it. A small program that ships in the app runs it: `outrein-voices`, in `src-tauri/voices`, on NVIDIA's own [NeMo-Speech.cpp](https://github.com/NVIDIA/NeMo-Speech.cpp). `npm run voices:build` builds it. Without a build, a stand-in takes its place, and the others stay "Them".
+NVIDIA's [Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization) (107 MB, up to eight people) hears the other side of the call about a second behind it. A small program that ships in the app runs it: `outrein-voices`, in `src-tauri/voices`, on NVIDIA's own [NeMo-Speech.cpp](https://github.com/NVIDIA/NeMo-Speech.cpp). `npm run voices:build` builds it. Without a build, a stand-in takes its place, the start panel says so, and the others stay "Them". Where the program is there, a call doesn't start without its model.
 
 - A stretch of speech waits until the model has heard it to the end, for three seconds at most. Where the speaker changes it's cut in the pause, and each part goes to the speech model by itself (`listen/voices.rs`).
 - When two people talk at once, the line belongs to whoever had the floor.

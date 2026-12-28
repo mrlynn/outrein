@@ -13,7 +13,9 @@ Every model offered has passed the starter gate on the built-in engine; see [sta
 
 If a download fails, the screen names the problem in plain words and one fix: no network, not enough disk, download interrupted, or the engine didn't start.
 
-Optional extras — Listen models, the command line tool, dreaming, and importing chats from ChatGPT or Claude — wait on Home as a **Set up later** checklist. They are not steps in the first run.
+Both screens ask **Shall I sit in on your meetings?** A yes downloads the two models for it, one for the words and one that tells speakers apart, beside the chat model. Neither blocks the first chat, and the foot of the sidebar shows how far they are. The question isn't there before macOS 14.4 or when the models are already here. After **Not now** it waits on Home with the rest.
+
+Optional extras — meetings, the command line tool, dreaming, and importing chats from ChatGPT or Claude — wait on Home as a **Set up later** checklist. They are not steps in the first run.
 
 The first chat shows four starters: write with me, a simple recipe, Listen, and private by default. A tiny warm-up call runs once the model is ready, so the first real reply can stream sooner.
 

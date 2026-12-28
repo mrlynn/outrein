@@ -212,6 +212,11 @@ export function TranscriptPane({ meeting, now, onStop, onAllow, onName, onClose,
         </Tooltip>
       </Box>
 
+      {now?.mixedUp && (
+        <Box role="status" sx={{ mx: 2, mt: 1.5, p: 1.5, borderRadius: "10px", bgcolor: "var(--oh-lamp-soft)" }}>
+          <Typography sx={{ fontSize: 14, lineHeight: 1.45 }}>{now.mixedUp} Stop and start again to try once more.</Typography>
+        </Box>
+      )}
       {now?.silent.map((who) => <Silent key={who} who={who} onAllow={onAllow} />)}
 
       <Box

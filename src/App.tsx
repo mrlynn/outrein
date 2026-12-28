@@ -132,7 +132,7 @@ import SearchIcon from "@mui/icons-material/SearchRounded";
 import { DownloadBadge } from "./components/DownloadCard";
 import { RunningBadge, RunningNow } from "./components/RunningNow";
 import { useActivityCount, useActivityUpdates } from "./ui/activity";
-import { useListenModelsNews } from "./ui/listenModels";
+import { allHere, useListenModels, useListenModelsNews } from "./ui/listenModels";
 import { useModelTestEvents } from "./ui/modelTests";
 import { HomeView, type DreamTeaser, type QuickAction } from "./components/HomeView";
 import { ReleaseTicker, tickerPicks } from "./discover/ReleaseTicker";
@@ -466,6 +466,8 @@ export default function App() {
   const meeting = useMeeting(selectedId);
   const notes = useNotes(meeting && !meeting.live ? selectedId : null, meeting?.names);
   const call = useListening();
+  const callModels = useListenModels();
+  const callsReady = !!callModels && allHere(callModels);
   const [listenDialog, setListenDialog] = useState(false);
   /** The call the start panel sends Pip to. Null when the person is on the call themselves. */
   const [seatLink, setSeatLink] = useState<CallLink | null>(null);
@@ -3968,7 +3970,7 @@ export default function App() {
                   {onboarded && setupLaterHidden() && <UsageAsk />}
                   {onboarded && !setupLaterHidden() && (
                     <SetUpLater
-                      done={{ cli: cliStatus?.state === "installed" }}
+                      done={{ cli: cliStatus?.state === "installed", listen: callsReady }}
                       onPick={(id) => {
                         if (id === "listen") openListen();
                         else if (id === "cli") setCliSheet("install");

@@ -3447,7 +3447,7 @@ async fn run_listen(state: &AppState, cmd: ListenCmd, out: Out) -> AppResult<Out
     }
     // The words go to stderr as they come, so stdout stays JSON.
     let tell = move |update: Update| match update {
-        Update::Note(n) => eprintln!("{n}"),
+        Update::Note(n) | Update::MixedUp(n) => eprintln!("{n}"),
         Update::Download(percent) if percent % 10 == 0 => eprintln!("  {percent}%"),
         Update::Silent(listen::Who::You) => eprintln!(
             "The microphone gives only silence. If it isn't muted, allow this terminal in System Settings › Privacy & Security › Microphone."

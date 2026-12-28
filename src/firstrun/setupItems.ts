@@ -12,7 +12,7 @@ export interface SetupItem {
 }
 
 export const SETUP_ITEMS: SetupItem[] = [
-  { id: "listen", title: "Listen to calls", line: "Write down who says what, on this Mac." },
+  { id: "listen", title: "Pip in your meetings", line: "Write down who says what, on this Mac." },
   { id: "cli", title: "Install the command line tool", line: "Run outrein in Terminal." },
   { id: "dream", title: "Turn on dreaming", line: "Let Outrein look over the day while you sleep." },
   { id: "import", title: "Import from ChatGPT or Claude", line: "Bring your old chats onto this Mac." },

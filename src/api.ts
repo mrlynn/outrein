@@ -769,6 +769,8 @@ export interface Listening {
   note: string | null;
   /** Sides that give only silence, probably for want of permission. */
   silent: Speaker[];
+  /** Why nobody is told apart on this call, when that failed. */
+  mixedUp: string | null;
   /** Pip has a seat of its own on the call, under this name. */
   seat: string | null;
 }
@@ -797,6 +799,8 @@ export interface ListenModels {
   bytesPerSec: number;
   /** Why the last try stopped, when it wasn't on purpose. */
   error: string | null;
+  /** False in a build from source without the program that tells voices apart. */
+  tellsApart: boolean;
 }
 
 export interface ListenStart {
