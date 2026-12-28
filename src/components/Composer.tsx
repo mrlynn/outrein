@@ -49,6 +49,8 @@ interface Props {
   onImagesChange?: (images: string[]) => void;
   /** Shown above the field while images are attached, such as a warning that the model can't see. */
   imageNote?: ReactNode;
+  /** Shown above the field: something to do with what is in it. */
+  offer?: ReactNode;
   /** False blocks sending while images are attached. */
   imagesAllowed?: boolean;
   /** Attached PDFs, text and code files. Leave out to take images only. */
@@ -90,6 +92,7 @@ export function Composer({
   images,
   onImagesChange,
   imageNote,
+  offer,
   imagesAllowed = true,
   files,
   onFilesChange,
@@ -428,6 +431,7 @@ export function Composer({
             )}
           </Box>
         )}
+        {offer}
         <MentionMenu items={mention.items} active={mention.active} onHighlight={mention.setHighlight} onPick={(item) => void mention.pick(item)} />
         {guest !== undefined && mention.items.length === 0 && <GuestNote guest={guest} />}
         {matches.length > 0 && (

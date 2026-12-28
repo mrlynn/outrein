@@ -140,20 +140,41 @@ pub fn programs() -> Vec<Program> {
     };
     objects(kAudioHardwarePropertyProcessObjectList)
         .into_iter()
-        .map(|id| Program {
-            id,
-            pid: value::<i32>(
+        .map(|id| {
+            let pid = value::<i32>(
                 id,
                 kAudioProcessPropertyPID,
                 kAudioObjectPropertyScopeGlobal,
             )
-            .and_then(|p| u32::try_from(p).ok())
-            .unwrap_or(0),
-            bundle: text(id, kAudioProcessPropertyBundleID).unwrap_or_default(),
-            hears: flag(id, kAudioProcessPropertyIsRunningInput),
-            plays: flag(id, kAudioProcessPropertyIsRunningOutput),
+            .unwrap_or(0);
+            Program {
+                id,
+                pid: u32::try_from(pid).unwrap_or(0),
+                parent: parent(pid).unwrap_or(0),
+                bundle: text(id, kAudioProcessPropertyBundleID).unwrap_or_default(),
+                hears: flag(id, kAudioProcessPropertyIsRunningInput),
+                plays: flag(id, kAudioProcessPropertyIsRunningOutput),
+            }
         })
         .collect()
+}
+
+/// The process that started this one.
+fn parent(pid: i32) -> Option<u32> {
+    // SAFETY: a plain C struct of numbers, for which zeros are fine.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = size_of::<libc::proc_bsdinfo>() as i32;
+    // SAFETY: `info` has room for the `size` bytes this call may write.
+    let got = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            (&raw mut info).cast::<c_void>(),
+            size,
+        )
+    };
+    (got == size).then_some(info.pbi_ppid)
 }
 
 fn default_device(selector: u32) -> Option<AudioObjectID> {
@@ -364,6 +385,8 @@ impl AppSound {
     fn start(
         programs: Vec<AudioObjectID>,
         everything: bool,
+        // Heard by Pip and not by the person, who may be on the same call.
+        mute: bool,
         output: AudioObjectID,
         send: Send,
     ) -> Result<Self, String> {
@@ -386,6 +409,9 @@ impl AppSound {
             d.setUUID(&uuid);
             d.setName(&NSString::from_str("Outrein Listen"));
             d.setPrivate(true);
+            if mute {
+                d.setMuteBehavior(CATapMuteBehavior::MutedWhenTapped);
+            }
             d
         };
         let mut id: AudioObjectID = kAudioObjectUnknown;
@@ -635,6 +661,7 @@ fn watch(target: &Target, mic: &Mic, send: &Send, stop: &AtomicBool) {
         let mine = std::process::id();
         let now = target.for_now(chosen.as_ref());
         let everything = now.everything();
+        let mute = matches!(now, Target::Seat { .. });
         let wanted: Vec<&Program> = if everything {
             all.iter().filter(|p| p.pid == mine).collect()
         } else {
@@ -654,7 +681,7 @@ fn watch(target: &Target, mic: &Mic, send: &Send, stop: &AtomicBool) {
         if changed {
             drop(them.take());
             if let Some(out) = ready {
-                match AppSound::start(ids, everything, out, send.clone()) {
+                match AppSound::start(ids, everything, mute, out, send.clone()) {
                     Ok(t) => {
                         about_app.say(format!("Listening to {}.", now.label()));
                         them = Some(t);
@@ -675,5 +702,20 @@ fn watch(target: &Target, mic: &Mic, send: &Send, stop: &AtomicBool) {
             send(Heard::Over);
         }
         std::thread::park_timeout(LOOK_AGAIN);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn knows_who_started_a_process() {
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let pid = i32::try_from(child.id()).unwrap();
+        assert_eq!(super::parent(pid), Some(std::process::id()));
+        let _ = child.kill();
+        let _ = child.wait();
     }
 }

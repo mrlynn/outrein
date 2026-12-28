@@ -4,6 +4,11 @@
 
 ![The Meetings page](meetings/meetings-light.webp)
 
+## Getting a meeting in
+
+- **Listen to a call** on Home, while you're on one. See [Try Listen](listen/try-it.md).
+- **Paste a link** to a Google Meet, Zoom or Teams call in any chat, and Pip offers to sit in on it. See [Send Pip to a call](listen/send-pip.md).
+
 ## The notes
 
 ![A meeting and its notes](meetings/notes-light.webp)

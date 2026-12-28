@@ -32,6 +32,7 @@ export const LISTENING: Listening = {
   since: null,
   note: null,
   silent: [],
+  seat: null,
 };
 
 export const MISSING: ListenModels = {

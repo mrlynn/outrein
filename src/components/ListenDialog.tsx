@@ -3,11 +3,14 @@ import { Box, Button, Dialog, DialogActions, DialogContent, LinearProgress, Menu
 import CheckIcon from "@mui/icons-material/CheckCircleRounded";
 import { formatBytes, type ListenModel, type ListenModels, type ListenSources, type ListenStart, type Project } from "../api";
 import { Pip } from "../art/pip/Pip";
+import type { CallLink } from "../ui/callLink";
 import { timeLeft } from "../ui/engineDownload";
 import { allHere, listenModels, toCome, useListenModels } from "../ui/listenModels";
 
 interface Props {
   open: boolean;
+  /** A call to send Pip to. Without one, Pip listens to a call the person is on. */
+  link?: CallLink | null;
   /** Which call apps are open and which microphones there are. Read again while the panel is up. */
   load: () => Promise<ListenSources>;
   projects: Project[];
@@ -18,6 +21,7 @@ interface Props {
 }
 
 export const TELL_THEM = "I'm using Outrein to write down this call on my Mac. Tell me if you'd rather I didn't.";
+export const TELL_THEM_SEAT = "The guest called Pip is my notetaker. It writes down this call on my Mac. Tell me if you'd rather it didn't.";
 
 /** Stands for null in the pickers, which only take strings. */
 const AUTO = "";
@@ -52,7 +56,7 @@ export function ListenModelList({ models }: { models: ListenModels }) {
 }
 
 /** Asks which call, before Pip listens to anything. The first time, it gets the models for it. */
-export function ListenDialog({ open, load, projects, projectId, onClose, onStart }: Props) {
+export function ListenDialog({ open, link = null, load, projects, projectId, onClose, onStart }: Props) {
   const [sources, setSources] = useState<ListenSources | null>(null);
   const [target, setTarget] = useState<string | null>(null);
   const [mic, setMic] = useState(AUTO);
@@ -111,7 +115,7 @@ export function ListenDialog({ open, load, projects, projectId, onClose, onStart
     setBusy(true);
     setProblem(null);
     try {
-      await onStart({ target: picked || null, mic: pickedMic || null, project: project || null });
+      await onStart({ target: picked || null, mic: pickedMic || null, link: link?.url ?? null, project: project || null });
     } catch (e) {
       setProblem(String(e));
     } finally {
@@ -127,10 +131,10 @@ export function ListenDialog({ open, load, projects, projectId, onClose, onStart
           <Pip state={getting && models.running ? "working" : "listening"} size={56} />
           <Box>
             <Typography id="listen-title" component="h1" className="oh-display" sx={{ fontSize: 24, lineHeight: 1.2 }}>
-              {!getting ? "Listen to a call" : models.running ? "Pip is learning to listen" : one ? "Pip needs one more model" : "Pip needs two models first"}
+              {!getting ? (link ? `Send Pip to the ${link.service} call` : "Listen to a call") : models.running ? "Pip is learning to listen" : one ? "Pip needs one more model" : "Pip needs two models first"}
             </Typography>
             <Typography sx={{ fontSize: 15, lineHeight: 1.4, color: "var(--oh-label-2)", mt: 0.5 }}>
-              {getting ? `${one ? "It downloads once from Hugging Face and runs" : "They download once from Hugging Face and run"} on this Mac. Calls never leave it.` : "Pip writes down both sides. No one new joins the call."}
+              {getting ? `${one ? "It downloads once from Hugging Face and runs" : "They download once from Hugging Face and run"} on this Mac. Calls never leave it.` : link ? "Pip gets a window of its own there, as a guest, and writes down what everyone says." : "Pip writes down both sides. No one new joins the call."}
             </Typography>
           </Box>
         </Box>
@@ -149,27 +153,35 @@ export function ListenDialog({ open, load, projects, projectId, onClose, onStart
           </>
         ) : (
           <Box sx={{ display: "grid", gap: 2 }}>
-            <TextField select fullWidth size="small" label="Call" value={picked} onChange={(e) => setTarget(e.target.value)} slotProps={shrink}>
-              {apps.map((a) => (
-                <MenuItem key={a.key} value={a.key}>
-                  {a.name}
-                  {a.calling && " (on a call now)"}
-                </MenuItem>
-              ))}
-              <MenuItem value={AUTO}>Whatever plays, then the first call that starts</MenuItem>
-              <MenuItem value="everything">Everything this Mac plays</MenuItem>
-            </TextField>
-            <TextField select fullWidth size="small" label="Microphone" value={pickedMic} onChange={(e) => setMic(e.target.value)} slotProps={shrink}>
-              <MenuItem value={AUTO}>{usual ? `${usual.name} (the Mac's choice)` : "The one the Mac uses"}</MenuItem>
-              {mics
-                .filter((m) => !m.usual)
-                .map((m) => (
-                  <MenuItem key={m.name} value={m.name}>
-                    {m.name}
-                  </MenuItem>
-                ))}
-              <MenuItem value="off">None, only the others</MenuItem>
-            </TextField>
+            {link ? (
+              <Typography sx={{ fontSize: 15, lineHeight: 1.45 }}>
+                You press Join in Pip's window, once. After that you don't have to be on the call, but leave this Mac on and open. Pip has no microphone or camera there.
+              </Typography>
+            ) : (
+              <>
+                <TextField select fullWidth size="small" label="Call" value={picked} onChange={(e) => setTarget(e.target.value)} slotProps={shrink}>
+                  {apps.map((a) => (
+                    <MenuItem key={a.key} value={a.key}>
+                      {a.name}
+                      {a.calling && " (on a call now)"}
+                    </MenuItem>
+                  ))}
+                  <MenuItem value={AUTO}>Whatever plays, then the first call that starts</MenuItem>
+                  <MenuItem value="everything">Everything this Mac plays</MenuItem>
+                </TextField>
+                <TextField select fullWidth size="small" label="Microphone" value={pickedMic} onChange={(e) => setMic(e.target.value)} slotProps={shrink}>
+                  <MenuItem value={AUTO}>{usual ? `${usual.name} (the Mac's choice)` : "The one the Mac uses"}</MenuItem>
+                  {mics
+                    .filter((m) => !m.usual)
+                    .map((m) => (
+                      <MenuItem key={m.name} value={m.name}>
+                        {m.name}
+                      </MenuItem>
+                    ))}
+                  <MenuItem value="off">None, only the others</MenuItem>
+                </TextField>
+              </>
+            )}
             {projects.length > 0 && (
               <TextField select fullWidth size="small" label="File under" value={project} onChange={(e) => setProject(e.target.value)} slotProps={shrink}>
                 <MenuItem value={AUTO}>No project</MenuItem>
@@ -182,18 +194,18 @@ export function ListenDialog({ open, load, projects, projectId, onClose, onStart
             )}
             <Box sx={{ p: 1.5, borderRadius: "10px", bgcolor: "var(--oh-lamp-soft)" }}>
               <Typography sx={{ fontSize: 14, fontWeight: 600 }}>Tell people first</Typography>
-              <Typography sx={{ fontSize: 14, lineHeight: 1.45, mt: 0.25 }}>They can't see that Pip is listening, and in many places everyone has to agree.</Typography>
+              <Typography sx={{ fontSize: 14, lineHeight: 1.45, mt: 0.25 }}>{link ? "They see Pip in the list of people, but in many places everyone has to agree." : "They can't see that Pip is listening, and in many places everyone has to agree."}</Typography>
               <Button
                 size="small"
                 sx={{ mt: 0.5, ml: -0.75 }}
                 onClick={() => {
-                  void navigator.clipboard.writeText(TELL_THEM).then(() => setCopied(true));
+                  void navigator.clipboard.writeText(link ? TELL_THEM_SEAT : TELL_THEM).then(() => setCopied(true));
                 }}
               >
                 {copied ? "Copied. Paste it in the call's chat" : "Copy a line for the call's chat"}
               </Button>
             </Box>
-            <Typography sx={{ fontSize: 13, lineHeight: 1.45, color: "var(--oh-label-2)" }}>macOS asks the first time whether Outrein may use the microphone and hear other apps.</Typography>
+            <Typography sx={{ fontSize: 13, lineHeight: 1.45, color: "var(--oh-label-2)" }}>{link ? "macOS asks the first time whether Outrein may hear other apps." : "macOS asks the first time whether Outrein may use the microphone and hear other apps."}</Typography>
           </Box>
         )}
         {problem && (
@@ -221,7 +233,7 @@ export function ListenDialog({ open, load, projects, projectId, onClose, onStart
           ))}
         {!blocked && !getting && (
           <Button variant="contained" disableElevation disabled={!sources || busy} onClick={() => void start()}>
-            Start listening
+            {link ? "Open Pip's window" : "Start listening"}
           </Button>
         )}
       </DialogActions>

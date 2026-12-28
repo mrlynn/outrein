@@ -4771,12 +4771,14 @@ fn listen_name_speaker(
 }
 
 /// Starts writing down a call, in a chat of its own. `target` is a call app's
-/// key or "everything"; `mic` a microphone's name, or "off".
+/// key or "everything"; `mic` a microphone's name, or "off". With a `link` to
+/// a call, Pip takes a seat of its own there instead.
 #[tauri::command(async)]
 fn listen_start(
     app: tauri::AppHandle,
     target: Option<String>,
     mic: Option<String>,
+    link: Option<String>,
     project: Option<String>,
     model: Option<String>,
 ) -> AppResult<Conversation> {
@@ -4785,7 +4787,14 @@ fn listen_start(
         Some("off") => listen::Mic::Off,
         Some(name) => listen::Mic::Named(name.into()),
     };
-    listen::session::start(&app, target.as_deref(), mic, project.as_deref(), model)
+    listen::session::start(
+        &app,
+        target.as_deref(),
+        mic,
+        link.as_deref(),
+        project.as_deref(),
+        model,
+    )
 }
 
 #[tauri::command]
@@ -8387,6 +8396,7 @@ pub fn run() {
                     engine.stop_now();
                 }
                 listen::stop_now();
+                listen::seat::stop_now();
             }
             // Closing the main window keeps the app in the menu bar, so Quick Ask
             // and running agents carry on; the Dock icon or menu bar brings it back.

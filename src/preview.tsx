@@ -40,6 +40,8 @@ import { InspectorView } from "./components/InspectorView";
 import { READ_BAKEOFFS, READ_MODEL_AT, READ_PROBES, READ_RUNS, READ_TRACE, READ_TRACES } from "./runs/fixture";
 import { MessageList } from "./components/MessageList";
 import { CallIntro, MeetingsLink, TranscriptPane } from "./components/Listening";
+import { CallOffer } from "./components/SendPip";
+import type { CallLink } from "./ui/callLink";
 import { ListenDialog } from "./components/ListenDialog";
 import { CALL, coming, findSaid, HERE, LISTENING, MEETINGS, MISSING, NAMES, NOTES, SOURCES, FOLLOW_UPS } from "./listen.fixture";
 import { listening } from "./ui/listen";
@@ -1628,19 +1630,23 @@ const FILES_LIBRARY: LibraryItem[] = [
 
 const LAUNCH_MOMENT = { start: 1166 };
 
-type ListenScreen = "listen-start" | "listen-first" | "listen-getting" | "listen-one-more" | "listen-live" | "listen-ask" | "listen-denied" | "listen-after" | "listen-notes";
+const SEAT_CALL: CallLink = { service: "Google Meet", url: "https://meet.google.com/abc-defg-hij" };
+
+type ListenScreen = "listen-offer" | "listen-seat" | "listen-seat-start" | "listen-start" | "listen-first" | "listen-getting" | "listen-one-more" | "listen-live" | "listen-ask" | "listen-denied" | "listen-after" | "listen-notes";
 
 /** A call's chat: `listen-first` asks for the models and `listen-getting` has them on their way, `listen-denied` has a microphone macOS keeps shut. */
 function ListenPreview({ screen }: { screen: ListenScreen }) {
   const models = { "listen-first": MISSING, "listen-getting": coming(431e6), "listen-one-more": { ...HERE, models: [HERE.models[0], MISSING.models[1]] } }[screen as string] ?? HERE;
-  const start = screen === "listen-start" || models !== HERE;
-  const over = screen === "listen-after" || screen === "listen-notes" || start;
+  const seat = screen === "listen-seat" || screen === "listen-seat-start";
+  const start = screen === "listen-start" || screen === "listen-seat-start" || models !== HERE;
+  const over = screen === "listen-after" || screen === "listen-offer" || screen === "listen-notes" || start;
   const now = over
     ? null
     : {
         ...LISTENING,
         phase: "listening" as const,
         since: Date.now() - 1_450_000,
+        ...(seat ? { app: "Google Meet", seat: "Pip (notetaker)" } : {}),
         silent: screen === "listen-denied" ? (["you"] as const).slice() : [],
       };
   useEffect(() => {
@@ -1652,7 +1658,7 @@ function ListenPreview({ screen }: { screen: ListenScreen }) {
   const meeting = {
     ...CALL,
     live: !over,
-    lines: screen === "listen-denied" ? CALL.lines.filter((l) => l.who === "them") : CALL.lines,
+    lines: seat ? [] : screen === "listen-denied" ? CALL.lines.filter((l) => l.who === "them") : CALL.lines,
     names: screen === "listen-after" || screen === "listen-notes" ? NAMES : {},
   };
   const chat = (question: string, answer: string) => [
@@ -1666,18 +1672,18 @@ function ListenPreview({ screen }: { screen: ListenScreen }) {
   return (
     <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>
       <ScreenFrame
-        title={screen === "listen-notes" ? "Launch planning" : "Zoom call, Wed Dec 23, 2:02 PM"}
+        title={screen === "listen-notes" ? "Launch planning" : `${seat ? "Google Meet" : "Zoom"} call, Wed Dec 23, 2:02 PM`}
         active
         above={!now && !start && <MeetingsLink onClick={() => {}} />}
         column
-        footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Ask about this meeting" modelControl={<ComposerModelButton name="Gemma 3 12B" onClick={() => {}} />} />}
+        footer={<Composer value={screen === "listen-offer" ? SEAT_CALL.url : ""} offer={screen === "listen-offer" && <CallOffer link={SEAT_CALL} onSend={() => {}} onDismiss={() => {}} />} onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Ask about this meeting" modelControl={<ComposerModelButton name="Gemma 3 12B" onClick={() => {}} />} />}
       >
         {screen === "listen-notes" && <MeetingNotes meeting={meeting} notes={NOTES} onMoment={() => {}} onTick={() => {}} onSave={() => {}} onWrite={() => {}} />}
         {messages.length === 0 && screen !== "listen-notes" && <CallIntro meeting={meeting} now={now} onNotes={() => {}} canWrite />}
         <MessageList messages={messages} streamingText={null} streamingModel="ollama::gemma3:12b" awaiting={new Set()} notices={[]} onDecide={() => {}} />
       </ScreenFrame>
       <TranscriptPane meeting={meeting} moment={screen === "listen-after" ? LAUNCH_MOMENT : null} now={now} onStop={() => {}} onAllow={() => {}} onName={() => {}} onClose={() => {}} onNotes={messages.length ? () => {} : undefined} />
-      <ListenDialog open={start} load={async () => ({ ...SOURCES, models })} projects={PREVIEW_PROJECTS} projectId={null} onClose={() => {}} onStart={async () => {}} />
+      <ListenDialog open={start} link={screen === "listen-seat-start" ? SEAT_CALL : null} load={async () => ({ ...SOURCES, models })} projects={PREVIEW_PROJECTS} projectId={null} onClose={() => {}} onStart={async () => {}} />
     </Box>
   );
 }
@@ -2657,6 +2663,9 @@ function screenFromHash(): Screen {
     case "made":
     case "made-assistant":
     case "listen-start":
+    case "listen-offer":
+    case "listen-seat":
+    case "listen-seat-start":
     case "listen-first":
     case "listen-getting":
     case "listen-one-more":
@@ -2935,6 +2944,9 @@ function sectionFor(screen: Screen): Section {
     case "made":
     case "made-assistant":
     case "listen-start":
+    case "listen-offer":
+    case "listen-seat":
+    case "listen-seat-start":
     case "listen-first":
     case "listen-getting":
     case "listen-one-more":
