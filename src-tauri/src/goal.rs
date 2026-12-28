@@ -738,6 +738,8 @@ pub fn guard_rules(spec: &GoalSpec) -> Vec<CommandRule> {
     {
         // Each part of a compound command is checked on its own.
         rules.push(rule(n + i, cmd, Permission::Allow));
+        // Models often add this to read the whole output. It writes no file.
+        rules.push(rule(n + 100 + i, &format!("{cmd} 2>&1"), Permission::Allow));
         for (j, part) in cmd.split("&&").enumerate() {
             let part = part.trim();
             if !part.is_empty() {
@@ -1952,6 +1954,17 @@ mod tests {
         assert_eq!(eval("curl https://example.com"), None);
         // Deny wins over allow inside one line.
         assert_eq!(eval("git add . && git push"), Some(Permission::Deny));
+        // The check may be read whole, but not sent to a file.
+        let mut own = spec();
+        own.check_command = "python3 /checks/one.py .".into();
+        let rules = guard_rules(&own);
+        let eval = |cmd: &str| crate::rules::evaluate_rules(&rules, cmd).map(|m| m.action);
+        assert_eq!(
+            eval("python3 /checks/one.py . 2>&1 | tail -20"),
+            Some(Permission::Allow)
+        );
+        assert_eq!(eval("python3 /checks/one.py . > out.txt"), None);
+        assert_eq!(eval("python3 /checks/two.py . 2>&1"), None);
     }
 
     #[test]

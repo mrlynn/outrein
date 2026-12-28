@@ -28,9 +28,9 @@ check: cargo test --manifest-path src-tauri/Cargo.toml && npm test
 Every goal turn runs unattended under extra command rules, on top of yours:
 
 - **Denied:** `git push`, `git reset --hard`, `git clean`, `git switch`, `git checkout -b`, `git rebase`, `git merge`, `git worktree`, `git branch -d/-D`, `git remote`, `rm -rf`, `sudo`.
-- **Allowed without asking:** `cargo`, `npm`, `npx`, `git status/diff/log/show/add/commit`, `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, and the goal's own check and setup commands.
+- **Allowed without asking:** `cargo`, `npm`, `npx`, `git status/diff/log/show/add/commit`, `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, and the goal's own check and setup commands, also with `2>&1`. A command may start with `cd` to a folder inside the goal's own folder, such as `cd src-tauri && cargo test`.
 - **File edits** (`write_file`, `search_replace`) run without asking, since they stay inside the worktree. A tool you set to Deny stays denied.
-- **Everything else set to Ask** is refused by default, and the model is told to find another way. Turn on "Run other Ask tools" (`--ask allow`) to let them run.
+- **Everything else set to Ask** is refused by default, and the model is told which part wasn't allowed and to find another way. Turn on "Run other Ask tools" (`--ask allow`) to let them run.
 
 Your own command rules and hooks still apply, and a deny from any of them wins. These are tripwires, not a sandbox: a shell command could still reach outside the worktree, so keep the macOS shell sandbox on unless the check needs it off. The check and setup commands run with the same sandbox setting as the agent's shell.
 
