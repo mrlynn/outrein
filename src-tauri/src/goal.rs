@@ -49,6 +49,8 @@ pub const DEFAULT_CHECK_TIMEOUT_SECS: u64 = 20 * 60;
 const MAX_TURNS_CAP: u32 = 200;
 /// Model errors in a row before the goal gives up.
 const MAX_ERRORS_IN_A_ROW: u32 = 2;
+/// Planning turns that may end without a plan before the goal stops.
+const MAX_TURNS_WITHOUT_PLAN: u32 = 2;
 /// Check output kept on a progress entry.
 const ENTRY_OUTPUT: usize = 2 * 1024;
 /// Check output handed to the model in the next turn's prompt.
@@ -1490,6 +1492,7 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
     let may_hand_off = crate::handoff::load(&state.db.lock().unwrap())?.unattended;
     // The message for the review turn, set once the check has passed.
     let mut review: Option<String> = None;
+    let mut turns_without_plan = 0;
     loop {
         goal.elapsed_secs = base_elapsed + run_started.elapsed().as_secs();
         if slot.stopped() {
@@ -1510,13 +1513,14 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
         }
 
         let n = goal.turns + 1;
-        let planning = n == 1 && goal.spec.plan_first && goal.plan.is_none();
+        let planning = goal.spec.plan_first && goal.plan.is_none();
         let review_message = review.take();
         let reviewing = review_message.is_some();
         let prompt = if let Some(prompt) = review_message {
             prompt
-        } else if goal.turns == 0 {
-            let baseline = goal.progress.last().cloned();
+        } else if goal.turns == 0 || planning {
+            let checked = goal.progress.iter().rfind(|e| e.check_code != "skipped");
+            let baseline = checked.cloned();
             first_prompt(&goal, baseline.as_ref().zip(last_output.as_deref()))
         } else {
             continue_prompt(&goal, last_output.as_deref())
@@ -1575,6 +1579,7 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
         let note = turn_note(&messages);
         let tap = std::mem::take(&mut *tap.lock().unwrap());
 
+        let mut no_plan = false;
         if planning {
             match tap.plan_status.as_deref() {
                 Some("approved") | Some("edited") => {
@@ -1591,8 +1596,7 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
                     break;
                 }
                 _ if result.is_ok() && !tap.cancelled && !slot.stopped() => {
-                    // No plan came back; carry on without one rather than stall.
-                    goal.plan = Some(String::new());
+                    no_plan = true;
                 }
                 _ => {}
             }
@@ -1669,6 +1673,39 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
                 "You stopped it.".into(),
             )?;
             break;
+        }
+
+        // Planning only reads, so there is nothing to check yet. One more turn
+        // to plan, then stop: work without a plan is what Plan first rules out.
+        if no_plan {
+            goal.progress.push(ProgressEntry {
+                turn: n,
+                at: now(),
+                check_passed: false,
+                check_code: "skipped".into(),
+                check_tail: String::new(),
+                check_fingerprint: String::new(),
+                check_seconds: 0.0,
+                files_changed,
+                commit,
+                note: "No plan came back, so no work was started.".into(),
+                tokens,
+                seconds,
+                trace_id: trace.map(|t| t.id),
+                review: false,
+                error: None,
+            });
+            turns_without_plan += 1;
+            if turns_without_plan >= MAX_TURNS_WITHOUT_PLAN {
+                let reason = format!(
+                    "The model did not write a plan in {turns_without_plan} turns, so no work was started. Run it again, or use another model."
+                );
+                finish(state, &mut goal, &emit, GoalStatus::Stuck, reason)?;
+                break;
+            }
+            persist(state, &mut goal, &emit)?;
+            emit_notice(&emit, "No plan came back. The goal asks for it once more.");
+            continue;
         }
 
         goal.phase = Some("checking".into());
