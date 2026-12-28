@@ -1,9 +1,0 @@
-#!/bin/bash
-# A quick stand-in for cargo: the untouched program, or the made-up good one once made.txt is there
-t=$PWD/src-tauri/target/debug
-case " $* " in
-  *" build "*) mkdir -p "$t"; rm -f "$t/outrein"
-    if [ -f made.txt ] && [ -f /tmp/stand-in-good ]; then printf '#!/bin/sh\nexec /usr/bin/python3 /Users/Shared/outrein-bootstrap-test/stand_in_program.py "$@"\n' > "$t/outrein"; chmod 755 "$t/outrein"
-    else cp /tmp/outrein-frozen "$t/outrein"; fi ;;
-  *) echo "test result: ok. 3 passed; 0 failed; 0 ignored" ;;
-esac
