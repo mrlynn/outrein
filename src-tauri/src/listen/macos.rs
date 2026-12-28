@@ -633,17 +633,17 @@ fn watch(target: &Target, mic: &Mic, send: &Send, stop: &AtomicBool) {
             chosen = target.settle(&all);
         }
         let mine = std::process::id();
-        let wanted: Vec<&Program> = match &chosen {
-            Some(t) if t.everything() => all.iter().filter(|p| p.pid == mine).collect(),
-            Some(t) => all
-                .iter()
-                .filter(|p| p.pid != mine && t.matches(p))
-                .collect(),
-            None => Vec::new(),
+        let now = target.for_now(chosen.as_ref());
+        let everything = now.everything();
+        let wanted: Vec<&Program> = if everything {
+            all.iter().filter(|p| p.pid == mine).collect()
+        } else {
+            all.iter()
+                .filter(|p| p.pid != mine && now.matches(p))
+                .collect()
         };
         let mut ids: Vec<AudioObjectID> = wanted.iter().map(|p| p.id).collect();
         ids.sort_unstable();
-        let everything = chosen.as_ref().is_some_and(Target::everything);
         let output = default_device(kAudioHardwarePropertyDefaultOutputDevice);
         let ready = (!ids.is_empty() || everything).then_some(output).flatten();
         let changed = match (&them, ready) {
@@ -656,8 +656,7 @@ fn watch(target: &Target, mic: &Mic, send: &Send, stop: &AtomicBool) {
             if let Some(out) = ready {
                 match AppSound::start(ids, everything, out, send.clone()) {
                     Ok(t) => {
-                        let name = chosen.as_ref().map(Target::label).unwrap_or_default();
-                        about_app.say(format!("Listening to {name}."));
+                        about_app.say(format!("Listening to {}.", now.label()));
                         them = Some(t);
                     }
                     Err(e) => about_app.say(format!("The call: {e}.")),
@@ -667,8 +666,7 @@ fn watch(target: &Target, mic: &Mic, send: &Send, stop: &AtomicBool) {
         if ready.is_none() {
             about_app.say(target.waiting());
         }
-        let playing = everything || wanted.iter().any(|p| p.plays);
-        if playing && them.as_ref().is_some_and(|t| t.reader.only_zeros()) {
+        if now.playing(&all) && them.as_ref().is_some_and(|t| t.reader.only_zeros()) {
             send(Heard::Silent(Who::Them));
             // Made again, because a permission given now only counts for a new tap.
             them = None;

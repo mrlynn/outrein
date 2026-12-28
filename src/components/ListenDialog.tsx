@@ -156,7 +156,7 @@ export function ListenDialog({ open, load, projects, projectId, onClose, onStart
                   {a.calling && " (on a call now)"}
                 </MenuItem>
               ))}
-              <MenuItem value={AUTO}>The first app that starts a call</MenuItem>
+              <MenuItem value={AUTO}>Whatever plays, then the first call that starts</MenuItem>
               <MenuItem value="everything">Everything this Mac plays</MenuItem>
             </TextField>
             <TextField select fullWidth size="small" label="Microphone" value={pickedMic} onChange={(e) => setMic(e.target.value)} slotProps={shrink}>
