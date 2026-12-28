@@ -17,7 +17,7 @@ program=${PROGRAM_SHA:-c65f1afc76f1d71829c4ba25b10626d824ef2e13e8eae9754a3f6657d
 [ "$(id -u)" != 0 ] || { echo "Run it without sudo"; exit 1; }
 if [ ! -f "$here/program/outrein.gz.aa" ]; then  # built on GitHub from the commit in the plan
   command -v gh >/dev/null || { echo "NOT READY: the gh command isn't installed here"; exit 1; }
-  echo "Getting the new Outrein from GitHub, 51 MB"
+  rm -rf "$here/program"; echo "Getting the new Outrein from GitHub, 51 MB"
   gh run download "${PROGRAM_RUN:-52264808099}" -R mrlynn/outrein -n outrein-7b8235f -D "$here/program" || { echo "NOT READY: the download failed. If it says you aren't signed in, run: gh auth login"; exit 1; }
 fi
 (cd "$here" && shasum -a 256 -c SHA256SUMS >/dev/null) || { echo "NOT READY: the files here aren't the ones in the plan"; exit 1; }
@@ -34,7 +34,7 @@ cat "$3"/qualify/program/outrein.gz.* | gunzip > "$home/outrein-bin/new"
 mv -f "$home/outrein-bin/new" "$home/outrein-bin/outrein"
 chown -R root "$home/outrein-bin"; chmod 755 "$home/outrein-bin" "$home/outrein-bin/outrein"
 chown root "$base"; chmod 700 "$base"
-rm -rf "$base/src-tauri/target"
+[ -L "$base" ] || [ -L "$base/src-tauri" ] || rm -rf "$base/src-tauri/target"
 bash "$3/worker-net.sh" install >/dev/null || { echo "The network block didn't load"; exit 1; }
 echo "ok: the program is in place, the later code is closed, the network block is on"
 ROOT
