@@ -1,0 +1,18 @@
+Issue #102: Stop a probe suite from Running now.
+
+Probe runs list `Kind::Probes` without `stop_flag`, and `src/components/TestView.tsx` has no Stop. Recall and prove already cancel. Add a cancel flag between probes, wire Activity's Stop, and keep a cancelled suite from being saved as a complete scorecard.
+
+Acceptance criteria:
+
+1. While a probe suite runs, Running now and Activity offer Stop.
+2. After Stop, at most the probe already under way finishes, and no other probe starts. This includes the second, prompt-described run of a tool probe.
+3. A stopped suite saves no session, no results and no card, and sends no "finished" event. In the terminal, `outrein probes` ends the way `kits run` and `prove` do when stopped: exit code 0, and a result with `"ok": true` and `"cancelled": true`. An ordinary error is not a clean stop.
+4. Activity lists it as Stopped, not Done or Failed.
+5. Every screen that starts probes returns to a usable state without an error message.
+6. A suite nobody stops gives the same results and saves the same session as before.
+7. A new automated test covers cancelling, and it fails if the cancel check is removed.
+8. No change to scoring, existing tests, bench, fitness, permissions, CI or release files.
+
+A Stop button on the Test screen is optional.
+
+The check builds the program, tries criteria 2, 3 and 6 on it, and runs the existing Rust tests of the probes and of Activity. A reviewer checks the rest. There is no network and `node_modules` isn't installed, so the screens can't be built or type-checked here: edit them with care.
