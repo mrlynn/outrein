@@ -2,14 +2,17 @@
 //! told to every window.
 
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Notify;
 
 use super::models::{self, Kind, Models};
+use super::seat::{self, Invite, Patience, Seat};
 use super::{CallApp, Line, Mic, Microphone, Options, Target, Update, Who, meeting};
 use crate::AppState;
+use crate::awake::{Awake, When};
 use crate::db::Conversation;
 use crate::error::{AppError, AppResult};
 
@@ -35,6 +38,8 @@ pub struct Listening {
     pub note: Option<String>,
     /// Sides that give only silence, probably for want of permission.
     pub silent: Vec<Who>,
+    /// Pip has a seat of its own, and goes by this name there.
+    pub seat: Option<&'static str>,
 }
 
 struct Session {
@@ -112,20 +117,27 @@ fn change(app: &AppHandle, f: impl FnOnce(&mut Listening)) {
 }
 
 /// Starts listening in a new chat and returns it. Everything after that
-/// comes as events.
+/// comes as events. With a `link`, Pip takes a seat of its own in that call,
+/// and `target` and `mic` have no say.
 pub fn start(
     app: &AppHandle,
     target: Option<&str>,
     mic: Mic,
+    link: Option<&str>,
     project: Option<&str>,
     model: Option<String>,
 ) -> AppResult<Conversation> {
     if let Some(p) = super::problem() {
         return Err(AppError::Other(p));
     }
-    let target = Target::parse(target).map_err(AppError::Other)?;
-    let name = match &target {
-        Target::App { name, .. } => name.clone(),
+    let invite = link
+        .map(Invite::read)
+        .transpose()
+        .map_err(AppError::Other)?;
+    let mut target = Target::parse(target).map_err(AppError::Other)?;
+    let name = match (&invite, &target) {
+        (Some(i), _) => i.service.into(),
+        (None, Target::App { name, .. }) => name.clone(),
         _ => "call".into(),
     };
     let state = app.state::<AppState>();
@@ -140,6 +152,15 @@ pub fn start(
         return Err(AppError::Other(
             "Pip is already listening to a call. Stop that one first.".into(),
         ));
+    }
+    let mut taken = None;
+    if let Some(i) = &invite {
+        let s = Seat::open(i, &state.data_dir).map_err(AppError::Other)?;
+        target = Target::Seat {
+            service: i.service,
+            pid: s.pid(),
+        };
+        taken = Some(s);
     }
     let chat = {
         let conn = state.db.lock().unwrap();
@@ -162,6 +183,7 @@ pub fn start(
         since: None,
         note: None,
         silent: Vec::new(),
+        seat: invite.is_some().then_some(seat::NAME),
     };
     *slot = Some(Session {
         now: now.clone(),
@@ -172,7 +194,8 @@ pub fn start(
     crate::menubar::changed();
     let options = Options {
         target,
-        mic,
+        // The person's voice reaches Pip through the call, like everyone's.
+        mic: if taken.is_some() { Mic::Off } else { mic },
         file: None,
         you_file: None,
         minutes: None,
@@ -181,7 +204,7 @@ pub fn start(
         fetch: false,
         stop,
     };
-    tauri::async_runtime::spawn(work(app.clone(), chat.id.clone(), options));
+    tauri::async_runtime::spawn(work(app.clone(), chat.id.clone(), options, taken));
     Ok(chat)
 }
 
@@ -211,8 +234,21 @@ struct Ended {
     removed: bool,
 }
 
-async fn work(app: AppHandle, id: String, options: Options) {
+/// Comes back when Pip's window is gone, or the call has gone quiet for good.
+async fn left(seat: &mut Seat, patience: &Mutex<Patience>) {
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        if seat.closed() || patience.lock().unwrap().over(Instant::now()) {
+            return;
+        }
+    }
+}
+
+async fn work(app: AppHandle, id: String, options: Options, mut seat: Option<Seat>) {
     let state = app.state::<AppState>();
+    let patience = Mutex::new(Patience::new(Instant::now()));
+    // The person may be away, and a Mac that sleeps drops out of the call.
+    let _awake = seat.as_ref().map(|_| Awake::hold(When::Always));
     let tell = |update: Update| match update {
         Update::Note(n) => change(&app, |s| s.note = Some(n.to_string())),
         // The app gets the models before a call, not during one.
@@ -243,6 +279,7 @@ async fn work(app: AppHandle, id: String, options: Options) {
             }
         }),
         Update::Line(line) => {
+            patience.lock().unwrap().heard(Instant::now());
             let saved = meeting::add_line(&state.db.lock().unwrap(), &id, line);
             if let Err(e) = saved {
                 change(&app, |s| {
@@ -258,7 +295,22 @@ async fn work(app: AppHandle, id: String, options: Options) {
             );
         }
     };
-    let result = super::run(&state.data_dir, &state.http, &options, &tell).await;
+    let run = super::run(&state.data_dir, &state.http, &options, &tell);
+    let result = match seat.as_mut() {
+        None => run.await,
+        Some(s) => {
+            tokio::pin!(run);
+            tokio::select! {
+                r = &mut run => r,
+                () = left(s, &patience) => {
+                    stop();
+                    run.await
+                }
+            }
+        }
+    };
+    // Pip gets up. That can take a moment, and other work goes on meanwhile.
+    let _ = tokio::task::spawn_blocking(move || drop(seat)).await;
     let (seconds, error) = match result {
         Ok(report) => (report.seconds, None),
         Err(e) if e == super::STOPPED => (0.0, None),

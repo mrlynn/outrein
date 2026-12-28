@@ -98,10 +98,12 @@ import type { ContextChip, ContextRecord } from "./api";
 import { nightNotice, overviewLine, useRatchetChanged } from "./ratchet/cycles";
 import { SleepScreen } from "./components/SleepScreen";
 import { ListenDialog } from "./components/ListenDialog";
+import { CallOffer } from "./components/SendPip";
 import { CallIntro, MeetingsLink, TranscriptPane } from "./components/Listening";
 import { MeetingNotes } from "./components/MeetingNotes";
 import { MeetingsView } from "./components/MeetingsView";
 import { onNotesChange, useNotes } from "./ui/meetingNotes";
+import { asksToJoin, findCallLink, type CallLink } from "./ui/callLink";
 import { listening, nameSpeaker, useListenEvents, useListening, useMeeting, type ListenEnd } from "./ui/listen";
 import { GoToSleepDialog } from "./components/GoToSleepDialog";
 import { useSleep } from "./sleep/useSleep";
@@ -465,6 +467,10 @@ export default function App() {
   const notes = useNotes(meeting && !meeting.live ? selectedId : null, meeting?.names);
   const call = useListening();
   const [listenDialog, setListenDialog] = useState(false);
+  /** The call the start panel sends Pip to. Null when the person is on the call themselves. */
+  const [seatLink, setSeatLink] = useState<CallLink | null>(null);
+  /** A link Pip was told to leave alone. */
+  const [declinedLink, setDeclinedLink] = useState<string | null>(null);
   const showFile = useCallback((ref: ArtifactRef) => {
     setTranscriptOpen(false);
     setArtifact(ref);
@@ -1817,16 +1823,25 @@ export default function App() {
   const openListen = () => {
     const on = listening.get();
     if (on) showCall(on.conversationId);
-    else setListenDialog(true);
+    else {
+      setSeatLink(null);
+      setListenDialog(true);
+    }
+  };
+  const sendPip = (link: CallLink) => {
+    setSeatLink(link);
+    setListenDialog(true);
   };
   const showCall = (id: string, at?: number) => {
     selectChat(id);
     setMoment(at === undefined ? null : { chat: id, start: at });
     setTranscriptOpen(true);
   };
-  const startListening = async (how: { target: string | null; mic: string | null; project: string | null }) => {
+  const startListening = async (how: { target: string | null; mic: string | null; link: string | null; project: string | null }) => {
     const conv = await api.listenStart({ ...how, model: model || null });
     setListenDialog(false);
+    // The link was the whole message, and it has been acted on.
+    if (seatLink && how.link && asksToJoin(draft, seatLink)) setDraft("");
     setConversations((cs) => [conv, ...cs]);
     showCall(conv.id);
   };
@@ -2067,6 +2082,9 @@ export default function App() {
     }
   };
 
+  // One call at a time, so there is no offer while Pip is on one.
+  const pasted = useMemo(() => findCallLink(draft), [draft]);
+  const offered = !call && pasted && pasted.url !== declinedLink ? pasted : null;
   const send = async () => {
     const content = draft.trim();
     const images = draftImages;
@@ -2078,6 +2096,10 @@ export default function App() {
     }
     if (goalMode && content) {
       openGoal(content);
+      return;
+    }
+    if (offered && !images.length && !files.length && asksToJoin(content, offered)) {
+      sendPip(offered);
       return;
     }
     if (recipeView && (pendingEdits(recipeView)?.length ?? 0) > 0 && isApprovePhrase(content)) {
@@ -2949,6 +2971,7 @@ export default function App() {
 
   const composerEl = (
       <Composer
+        offer={offered && <CallOffer link={offered} onSend={() => sendPip(offered)} onDismiss={() => setDeclinedLink(offered.url)} />}
         inputRef={composerRef}
         value={draft}
         onChange={setDraft}
@@ -4468,6 +4491,7 @@ export default function App() {
       />
       <ListenDialog
         open={listenDialog}
+        link={seatLink}
         load={api.listenSources}
         projects={projects}
         projectId={projectPage ?? current?.projectId ?? draftProjectId ?? null}

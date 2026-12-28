@@ -6,6 +6,7 @@ import CopyIcon from "@mui/icons-material/ContentCopyOutlined";
 import CheckIcon from "@mui/icons-material/Check";
 import StopIcon from "@mui/icons-material/StopRounded";
 import type { Listening, Meeting, Speaker } from "../api";
+import { SeatSteps } from "./SendPip";
 import { Pip } from "../art/pip/Pip";
 import { labels, stamp, transcriptText, useClock, useLevels, useListening } from "../ui/listen";
 import { SidePane } from "./SidePane";
@@ -295,16 +296,17 @@ const length = (seconds: number) => {
 /** The top of a call's chat, before anything is asked in it. */
 export function CallIntro({ meeting, now, onNotes, canWrite }: { meeting: Meeting; now: Listening | null; onNotes: () => void; canWrite: boolean }) {
   const said = meeting.lines.length > 0;
-  const title = now ? (now.phase === "preparing" ? "Pip is getting ready" : now.phase === "finishing" ? "Pip is finishing up" : "Pip is listening") : said ? "The call is written down" : "Nothing was written down";
+  const waiting = now?.phase === "listening" && now.seat && !said ? now.seat : null;
+  const title = waiting ? "Pip is at the door" : now ? (now.phase === "preparing" ? "Pip is getting ready" : now.phase === "finishing" ? "Pip is finishing up" : "Pip is listening") : said ? "The call is written down" : "Nothing was written down";
   return (
-    <Box sx={{ maxWidth: 440, mx: "auto", px: 2, pt: "14vh", textAlign: "center" }}>
+    <Box sx={{ maxWidth: 440, mx: "auto", px: 2, pt: waiting ? "4vh" : "14vh", textAlign: "center" }}>
       <Box sx={{ display: "grid", placeItems: "center", mb: 1.5 }}>
-        <Pip state={now ? "listening" : "idle"} size={88} />
+        <Pip state={now ? "listening" : "idle"} size={waiting ? 72 : 88} />
       </Box>
       <Typography component="h1" className="oh-display" sx={{ fontSize: 28, lineHeight: 1.2 }}>
         {title}
       </Typography>
-      {now ? (
+      {waiting ? null : now ? (
         <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 0.75, mt: 1 }}>
           <Dot />
           <Status now={now} />
@@ -314,15 +316,18 @@ export function CallIntro({ meeting, now, onNotes, canWrite }: { meeting: Meetin
           <Typography sx={{ ...NOTE, fontSize: 15, mt: 1 }}>{length(meeting.seconds)}. The transcript stays beside this chat.</Typography>
         )
       )}
-      <Typography sx={{ fontSize: 15, lineHeight: 1.5, color: "var(--oh-label-2)", mt: 1.5 }}>
-        {now?.phase === "preparing"
-          ? "Nothing is being written down yet. Pip starts by itself in a few seconds."
-          : now
-          ? "Ask about the call at any time, like “What date did we land on?” The answer uses what was said so far."
-          : said
-            ? "Ask anything about it, or start with the notes: what was decided, who does what, and what is still open."
-            : "If people were talking, check that the right call and microphone were picked, and try again."}
-      </Typography>
+      {waiting && now && <SeatSteps name={waiting} service={now.app} />}
+      {!waiting && (
+        <Typography sx={{ fontSize: 15, lineHeight: 1.5, color: "var(--oh-label-2)", mt: 1.5 }}>
+          {now?.phase === "preparing"
+            ? "Nothing is being written down yet. Pip starts by itself in a few seconds."
+            : now
+            ? "Ask about the call at any time, like “What date did we land on?” The answer uses what was said so far."
+            : said
+              ? "Ask anything about it, or start with the notes: what was decided, who does what, and what is still open."
+              : "If people were talking, check that the right call and microphone were picked, and try again."}
+        </Typography>
+      )}
       {now?.phase === "listening" && now.note && <Typography sx={{ ...NOTE, mt: 1.5 }}>{now.note}</Typography>}
       {!now && said && (
         <Button variant="contained" disableElevation onClick={onNotes} disabled={!canWrite} sx={{ mt: 2.5 }}>

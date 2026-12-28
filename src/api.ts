@@ -769,6 +769,8 @@ export interface Listening {
   note: string | null;
   /** Sides that give only silence, probably for want of permission. */
   silent: Speaker[];
+  /** Pip has a seat of its own on the call, under this name. */
+  seat: string | null;
 }
 
 export interface ListenSources {
@@ -802,6 +804,8 @@ export interface ListenStart {
   target: string | null;
   /** A microphone's name, "off", or null for the one the Mac uses. */
   mic: string | null;
+  /** A link to a call. Pip takes its own seat there, whatever the target and mic. */
+  link: string | null;
   project: string | null;
   model: string | null;
 }

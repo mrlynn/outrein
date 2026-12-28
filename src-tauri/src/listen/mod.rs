@@ -12,6 +12,7 @@ pub mod meeting;
 pub mod models;
 pub mod notes;
 pub mod scribe;
+pub mod seat;
 pub mod session;
 mod sound;
 mod voices;
@@ -146,6 +147,9 @@ pub struct Program {
     #[serde(skip)]
     pub id: u32,
     pub pid: u32,
+    /// The process that started it.
+    #[serde(skip)]
+    pub parent: u32,
     pub bundle: String,
     /// It is using a microphone now.
     pub hears: bool,
@@ -194,6 +198,11 @@ pub enum Target {
     Everything,
     /// One process, for the self-check.
     Pid(u32),
+    /// Pip's own window in a call (seat.rs), which nobody else needs to hear.
+    Seat {
+        service: &'static str,
+        pid: u32,
+    },
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -244,6 +253,8 @@ impl Target {
         match self {
             Target::App { bundles, .. } => bundles.iter().any(|b| under(&p.bundle, b)),
             Target::Pid(pid) => p.pid == *pid,
+            // A browser plays its sound from a process it starts for that.
+            Target::Seat { pid, .. } => p.pid == *pid || p.parent == *pid,
             Target::Guess | Target::Everything => false,
         }
     }
@@ -297,12 +308,14 @@ impl Target {
             Target::App { name, .. } => name.clone(),
             Target::Everything => "everything this Mac plays".into(),
             Target::Pid(_) => "the test sentence".into(),
+            Target::Seat { service, .. } => format!("{service} from Pip's seat"),
         }
     }
 
     fn waiting(&self) -> String {
         match self {
             Target::Guess => "Waiting for speakers to listen to.".into(),
+            Target::Seat { service, .. } => format!("Waiting for Pip's seat in {service}."),
             _ => format!("Waiting for {} to open its sound.", self.label()),
         }
     }
@@ -1284,6 +1297,7 @@ mod tests {
         Program {
             id: pid,
             pid,
+            parent: 1,
             bundle: bundle.into(),
             hears,
             plays: true,
@@ -1335,6 +1349,23 @@ mod tests {
         assert_eq!(now.label(), "Zoom");
         let zoom = Target::parse(Some("zoom")).unwrap();
         assert_eq!(zoom.for_now(None), zoom, "a chosen app stays the only one");
+    }
+
+    #[test]
+    fn a_seat_hears_its_own_window_and_not_the_persons_browser() {
+        let seat = Target::Seat {
+            service: "Google Meet",
+            pid: 50,
+        };
+        let mut pips = program(51, "com.google.Chrome.helper", false);
+        pips.parent = 50;
+        let mut yours = program(41, "com.google.Chrome.helper", true);
+        yours.parent = 40;
+        assert!(seat.matches(&pips));
+        assert!(!seat.matches(&yours));
+        // A call the person is on in another app doesn't take Pip away.
+        assert_eq!(seat.settle(&[yours]).as_ref(), Some(&seat));
+        assert_eq!(seat.label(), "Google Meet from Pip's seat");
     }
 
     #[test]

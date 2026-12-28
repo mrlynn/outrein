@@ -7,6 +7,7 @@ import { listening } from "../ui/listen";
 import { listenModels } from "../ui/listenModels";
 import { DownloadBadge, ListenModelsCard } from "./DownloadCard";
 import { ListenDialog } from "./ListenDialog";
+import { CallOffer } from "./SendPip";
 import { CallIntro, ListeningCard, TranscriptPane } from "./Listening";
 
 const pane = { meeting: CALL, now: null, onStop: () => {}, onAllow: () => {}, onName: () => {}, onClose: () => {} };
@@ -78,6 +79,31 @@ describe("speakers", () => {
   });
 });
 
+describe("Pip's own seat", () => {
+  const now = { ...LISTENING, app: "Zoom", seat: "Pip (notetaker)" };
+
+  it("says how to let Pip in until somebody is heard", () => {
+    const { rerender } = render(<CallIntro meeting={{ ...CALL, lines: [] }} now={now} onNotes={() => {}} canWrite />);
+    expect(screen.getByText("Pip is at the door")).toBeTruthy();
+    expect(screen.getByText("Pip (notetaker)")).toBeTruthy();
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    rerender(<CallIntro meeting={CALL} now={now} onNotes={() => {}} canWrite />);
+    expect(screen.getByText("Pip is listening")).toBeTruthy();
+    expect(screen.queryByRole("listitem")).toBeNull();
+  });
+
+  it("offers itself for a link, and takes no for an answer", async () => {
+    const onSend = vi.fn();
+    const onDismiss = vi.fn();
+    render(<CallOffer link={{ service: "Teams", url: "https://teams.live.com/meet/1" }} onSend={onSend} onDismiss={onDismiss} />);
+    expect(screen.getByRole("status").textContent).toContain("this Teams call");
+    await userEvent.click(screen.getByRole("button", { name: "Send Pip" }));
+    await userEvent.click(screen.getByRole("button", { name: "Not now" }));
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+});
+
 describe("ListeningCard", () => {
   afterEach(() => act(() => listening.set(null)));
 
@@ -110,7 +136,7 @@ describe("ListenDialog", () => {
     render(<ListenDialog {...props} load={async () => SOURCES} onStart={onStart} />);
     await screen.findByText("Zoom (on a call now)");
     await userEvent.click(screen.getByRole("button", { name: "Start listening" }));
-    expect(onStart).toHaveBeenCalledWith({ target: "zoom", mic: null, project: null });
+    expect(onStart).toHaveBeenCalledWith({ target: "zoom", mic: null, link: null, project: null });
   });
 
   it("keeps the person's choice and can leave the microphone out", async () => {
@@ -124,8 +150,19 @@ describe("ListenDialog", () => {
     await userEvent.click(screen.getByLabelText("Microphone"));
     await userEvent.click(screen.getByRole("option", { name: "None, only the others" }));
     await userEvent.click(screen.getByRole("button", { name: "Start listening" }));
-    expect(onStart).toHaveBeenCalledWith({ target: "everything", mic: "off", project: null });
+    expect(onStart).toHaveBeenCalledWith({ target: "everything", mic: "off", link: null, project: null });
     expect(screen.getByRole("alert").textContent).toBe("No microphone");
+  });
+
+  it("sends Pip to a call by its link, without a microphone to choose", async () => {
+    const onStart = vi.fn(async () => {});
+    render(<ListenDialog {...props} link={{ service: "Google Meet", url: "https://meet.google.com/abc-defg-hij" }} load={async () => SOURCES} onStart={onStart} />);
+    expect(await screen.findByText("Send Pip to the Google Meet call")).toBeTruthy();
+    expect(screen.queryByLabelText("Microphone")).toBeNull();
+    const open = screen.getByRole("button", { name: "Open Pip's window" }) as HTMLButtonElement;
+    await vi.waitFor(() => expect(open.disabled).toBe(false));
+    await userEvent.click(open);
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ link: "https://meet.google.com/abc-defg-hij" }));
   });
 
   it("says why this Mac can't listen", async () => {

@@ -45,7 +45,11 @@ NVIDIA's [Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diari
 
 The models come from Hugging Face once. The first time you choose **Listen to a call**, Pip says what it needs and how big it is, and the download shows in the panel and at the foot of the sidebar until it's done. It can be stopped, and it carries on after a restart.
 
-## Why Pip doesn't join as a guest
+## Pip's own seat
+
+Pip can also [join as a guest](listen/send-pip.md), from a window of its own on your Mac. You press Join in it once. The next section is why the first version didn't, and most of it still holds: Zoom and Google turn away guests that join by themselves, so Pip doesn't try to.
+
+## Why Pip didn't join as a guest at first
 
 The question was whether we can invite Outrein to a call. A guest bot is possible, but it's the wrong first step for a local app.
 
@@ -59,7 +63,7 @@ The question was whether we can invite Outrein to a call. A guest bot is possibl
 
 That last row is the real cost. The start panel is designed around it.
 
-What listening on the Mac can't do: attend a call you're not on, or hear a call you take on your phone.
+What listening on the Mac can't do: attend a call you're not on (Pip's own seat can), or hear a call you take on your phone.
 
 ## Where it appears
 
