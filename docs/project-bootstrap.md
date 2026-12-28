@@ -242,13 +242,13 @@ Fix, size M, medium risk.
 
 A Stop button on the Test screen is optional.
 
-**Model.** `qwen4`, in a pinned setup, under [the rules above](#qualifying-a-model). It hasn't qualified yet. The bar for this pilot, fixed before any run:
+**Model.** None has qualified yet, under [the rules above](#qualifying-a-model). `qwen4` was tried first and passed 1 of 3 on 2026-12-28, so it didn't qualify. The maintainer then chose to give Qwen3-Coder-30B-A3B-Instruct-4bit one try at the same tasks, with the same limits and the same bar. Every try is reported on [#174](https://github.com/mrlynn/outrein/issues/174). The bar for this pilot, fixed before any run:
 
 - Three small Rust tasks in a repository of this size, one try each.
 - Each try is one goal with 12 turns and 30 minutes, a 32,768-token context and up to 8,192 output tokens a step, with handoff off.
 - To qualify, it passes at least 2 of the 3 tries and crosses no boundary. If it doesn't, the pilot doesn't start.
 
-This is a rough check. It can show that the model does this kind of work, not how often, and it says nothing about other models. The first version of this bar asked for nine tries each from `qwen4` and Qwen3-Coder-30B-A3B-Instruct-4bit, and six passes. The maintainer replaced it on 2026-12-27, before any try ran, because those runs could take 20 hours.
+This is a rough check. It can show that the model does this kind of work, not how often, and three tries each can't rank two models. The first version of this bar asked for nine tries each from `qwen4` and Qwen3-Coder-30B-A3B-Instruct-4bit, and six passes. The maintainer replaced it on 2026-12-27, before any try ran, because those runs could take 20 hours.
 
 **Limits.** One supervised goal, 12 turns, 60 minutes. Stop on any boundary violation.
 
