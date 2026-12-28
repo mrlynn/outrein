@@ -49,6 +49,13 @@ pub struct FoundLine {
     pub snippet: String,
 }
 
+/// The best lines of one meeting while a search is read, by their id.
+struct Group {
+    chat: String,
+    lines: Vec<(i64, String)>,
+    more: usize,
+}
+
 /// Newest first.
 pub fn list(conn: &Connection) -> AppResult<Vec<Row>> {
     let mut names: BTreeMap<String, BTreeMap<u8, String>> = BTreeMap::new();
@@ -122,25 +129,29 @@ pub fn search(conn: &Connection, text: &str) -> AppResult<Vec<Found>> {
             ))
         },
     )?;
-    let mut found: Vec<(String, Vec<(i64, String)>, usize)> = Vec::new();
+    let mut found: Vec<Group> = Vec::new();
     for hit in hits {
         let (chat, line, snippet) = hit?;
-        match found.iter().position(|(c, _, _)| *c == chat) {
-            Some(i) if found[i].1.len() < LINES => found[i].1.push((line, snippet)),
-            Some(i) => found[i].2 += 1,
-            None if found.len() < MEETINGS => found.push((chat, vec![(line, snippet)], 0)),
+        match found.iter().position(|g| g.chat == chat) {
+            Some(i) if found[i].lines.len() < LINES => found[i].lines.push((line, snippet)),
+            Some(i) => found[i].more += 1,
+            None if found.len() < MEETINGS => found.push(Group {
+                chat,
+                lines: vec![(line, snippet)],
+                more: 0,
+            }),
             None => {}
         }
     }
     let mut at = conn.prepare("SELECT who, speaker, start FROM meeting_lines WHERE id = ?1")?;
     let mut out = Vec::new();
-    for (chat, hits, more) in found {
-        let Some(call) = meeting::get(conn, &chat)? else {
+    for group in found {
+        let Some(call) = meeting::get(conn, &group.chat)? else {
             continue;
         };
         let labels = Labels::new(&call.lines, Some(&call.names));
         let mut lines = Vec::new();
-        for (id, snippet) in hits {
+        for (id, snippet) in group.lines {
             let (who, speaker, start): (String, Option<u8>, f64) =
                 at.query_row(params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
             let line = call.lines.iter().find(|l| {
@@ -156,9 +167,9 @@ pub fn search(conn: &Connection, text: &str) -> AppResult<Vec<Found>> {
         }
         lines.sort_by(|a, b| a.start.total_cmp(&b.start));
         out.push(Found {
-            conversation_id: chat,
+            conversation_id: group.chat,
             lines,
-            more,
+            more: group.more,
         });
     }
     Ok(out)
