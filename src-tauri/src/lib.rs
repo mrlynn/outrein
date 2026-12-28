@@ -6013,16 +6013,20 @@ async fn run_probes(
     probe_ids: Vec<String>,
     models: Vec<String>,
     on_event: Channel<probes::ProbeEvent>,
-) -> AppResult<probes::ProbeSession> {
-    place::asked(execute_probes(&state, probe_ids, models, &on_event)).await
+) -> AppResult<Option<probes::ProbeSession>> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    place::asked(execute_probes(&state, probe_ids, models, &on_event, cancel)).await
 }
 
+/// Runs the probes and saves the session. `None` when `cancel` was set, by Stop
+/// or by the caller: part of a suite is not a scorecard, so nothing is saved.
 pub(crate) async fn execute_probes(
     state: &AppState,
     probe_ids: Vec<String>,
     models: Vec<String>,
     on_event: &Channel<probes::ProbeEvent>,
-) -> AppResult<probes::ProbeSession> {
+    cancel: Arc<AtomicBool>,
+) -> AppResult<Option<probes::ProbeSession>> {
     if models.is_empty() || models.len() > 4 {
         return Err(AppError::Other("pick one to four models".into()));
     }
@@ -6055,7 +6059,9 @@ pub(crate) async fn execute_probes(
             [one] => format!("Test: {}", one.probe.title),
             many => format!("{} tests", many.len()),
         },
-    );
+    )
+    .stop_flag(cancel.clone());
+    let stopped = || cancel.load(Ordering::SeqCst);
     let total = models
         .iter()
         .map(|m| selected.iter().filter(|item| runs(m, &item.probe)).count())
@@ -6064,6 +6070,7 @@ pub(crate) async fn execute_probes(
         .send(probes::ProbeEvent::Started {
             session_id: session_id.clone(),
             total,
+            job_id: listed.id(),
         })
         .map_err(|e| AppError::Other(format!("UI channel closed: {e}")))?;
     let mut results = Vec::new();
@@ -6084,6 +6091,9 @@ pub(crate) async fn execute_probes(
             }
         };
         for origin in &selected {
+            if stopped() {
+                return Ok(None);
+            }
             if !runs(model_key, &origin.probe) {
                 let reason = sighted
                     .get(model_key)
@@ -6125,14 +6135,29 @@ pub(crate) async fn execute_probes(
             } else {
                 4096
             };
-            let outcome =
-                probes::run_probe(&client, &model_name, model_key, probe, logprobs, false).await;
+            let outcome = probes::run_probe(
+                &client,
+                &model_name,
+                model_key,
+                probe,
+                logprobs,
+                false,
+                &cancel,
+            )
+            .await;
+            if stopped() {
+                return Ok(None);
+            }
             // The same tool probe again with the tools described in the
             // prompt, so tuning can tell which way suits the model. It isn't
             // part of the session's scores.
             if probe.category == "tool_calling" && !probe.tools.is_empty() {
                 let other =
-                    probes::run_probe(&client, &model_name, model_key, probe, false, true).await;
+                    probes::run_probe(&client, &model_name, model_key, probe, false, true, &cancel)
+                        .await;
+                if stopped() {
+                    return Ok(None);
+                }
                 prompt_results.push(tuning::PromptToolResult {
                     model: model_key.clone(),
                     probe_id: probe.id.clone(),
@@ -6200,7 +6225,7 @@ pub(crate) async fn execute_probes(
             session: session.clone(),
         })
         .map_err(|e| AppError::Other(format!("UI channel closed: {e}")))?;
-    Ok(session)
+    Ok(Some(session))
 }
 
 #[tauri::command]
@@ -7159,29 +7184,41 @@ pub(crate) struct RerunReport {
 }
 
 #[tauri::command]
-async fn rerun_card(state: State<'_, AppState>, id: String) -> AppResult<RerunReport> {
+async fn rerun_card(state: State<'_, AppState>, id: String) -> AppResult<Option<RerunReport>> {
     place::asked(rerun_card_with(
         &state,
         &id,
         &Channel::new(|_| Ok(())),
         &Channel::new(|_| Ok(())),
+        Arc::new(AtomicBool::new(false)),
     ))
     .await
 }
 
 /// Re-runs a card's recipe and compares the fresh scores with the saved ones.
-/// The headless runner passes channels that print each event.
+/// The headless runner passes channels that print each event. `None` when its
+/// probes were stopped.
 pub(crate) async fn rerun_card_with(
     state: &AppState,
     id: &str,
     probe_events: &Channel<probes::ProbeEvent>,
     lab_events: &Channel<lab::LabEvent>,
-) -> AppResult<RerunReport> {
+    cancel: Arc<AtomicBool>,
+) -> AppResult<Option<RerunReport>> {
     let card = cards::get_card(&state.db.lock().unwrap(), id)?;
     let fresh = match &card.rerun {
         cards::RerunRecipe::Probes { probe_ids, models } => {
-            let session =
-                execute_probes(state, probe_ids.clone(), models.clone(), probe_events).await?;
+            let Some(session) = execute_probes(
+                state,
+                probe_ids.clone(),
+                models.clone(),
+                probe_events,
+                cancel,
+            )
+            .await?
+            else {
+                return Ok(None);
+            };
             session
                 .results
                 .iter()
@@ -7230,11 +7267,11 @@ pub(crate) async fn rerun_card_with(
         }
     };
     let comparison = cards::compare_points(&card.points, &fresh);
-    Ok(RerunReport {
+    Ok(Some(RerunReport {
         card,
         fresh,
         comparison,
-    })
+    }))
 }
 
 #[tauri::command]
@@ -8444,5 +8481,127 @@ mod tests {
             title_from("one two three four five six seven eight nine"),
             "one two three four five six seven eight"
         );
+    }
+
+    /// Runs `ids` against a pretend Ollama and presses Stop, if asked to, once
+    /// it holds the chat request with that number. Returns what came back, how
+    /// often the model was asked, the events, and the rows kept.
+    async fn probe_suite(
+        ids: &[&str],
+        stop_at: Option<usize>,
+    ) -> (Option<super::probes::ProbeSession>, usize, Vec<String>, i64) {
+        use super::*;
+        use std::io::{BufRead, BufReader, Read, Write};
+        let dir = std::env::temp_dir().join(format!("outrein-stop-{}", uuid::Uuid::new_v4()));
+        let state = AppState::open(dir.clone()).unwrap();
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.local_addr().unwrap());
+        db::set_setting(&state.db.lock().unwrap(), "ollama_base_url", &url).unwrap();
+        let asked = Arc::new(Mutex::new(0));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (count, stop) = (asked.clone(), cancel.clone());
+        std::thread::spawn(move || {
+            for sock in server.incoming().flatten() {
+                let mut reader = BufReader::new(sock);
+                let (mut head, mut length) = (String::new(), 0);
+                while reader.read_line(&mut head).unwrap_or(0) > 2 {
+                    let last = head.lines().last().unwrap_or("").to_ascii_lowercase();
+                    if let Some(n) = last.strip_prefix("content-length:") {
+                        length = n.trim().parse().unwrap_or(0);
+                    }
+                }
+                let mut body = vec![0; length];
+                let _ = reader.read_exact(&mut body);
+                let mut reply = "{}\n".to_string();
+                if head.starts_with("POST /api/chat") {
+                    let mut n = count.lock().unwrap();
+                    *n += 1;
+                    if Some(*n) == stop_at {
+                        stop.store(true, Ordering::SeqCst);
+                    }
+                    reply = "{\"message\":{\"role\":\"assistant\",\"content\":\"pong\"},\"done\":true}\n".into();
+                }
+                let _ = write!(
+                    reader.get_mut(),
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                    reply.len()
+                );
+            }
+        });
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let seen = events.clone();
+        let channel = Channel::new(move |body| {
+            if let tauri::ipc::InvokeResponseBody::Json(text) = body {
+                let event: serde_json::Value = serde_json::from_str(&text).unwrap();
+                seen.lock()
+                    .unwrap()
+                    .push(event["event"].as_str().unwrap().to_string());
+            }
+            Ok(())
+        });
+        let session = execute_probes(
+            &state,
+            ids.iter().map(|id| id.to_string()).collect(),
+            vec!["ollama::fake".into()],
+            &channel,
+            cancel,
+        )
+        .await
+        .unwrap();
+        let kept = state
+            .db
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT (SELECT count(*) FROM probe_sessions) + (SELECT count(*) FROM probe_results)
+                      + (SELECT count(*) FROM prompt_tool_results)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        drop(state);
+        let _ = std::fs::remove_dir_all(dir);
+        let (asked, events) = (*asked.lock().unwrap(), events.lock().unwrap().clone());
+        (session, asked, events, kept)
+    }
+
+    #[tokio::test]
+    async fn a_stopped_probe_suite_starts_nothing_more_and_saves_nothing() {
+        let (session, asked, events, kept) = probe_suite(
+            &["instruct.exact", "latency.pong", "reason.product"],
+            Some(2),
+        )
+        .await;
+        assert!(session.is_none());
+        assert_eq!((asked, kept), (2, 0));
+        assert_eq!(
+            events,
+            ["started", "probeStarted", "probeFinished", "probeStarted"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_tool_probe_stopped_in_its_first_run_skips_the_second() {
+        let (session, asked, _, kept) = probe_suite(&["tools.weather"], Some(1)).await;
+        assert!(session.is_none());
+        assert_eq!((asked, kept), (1, 0));
+    }
+
+    #[tokio::test]
+    async fn a_suite_stopped_in_its_last_probe_is_not_saved() {
+        let (session, asked, events, kept) = probe_suite(&["instruct.exact"], Some(1)).await;
+        assert!(session.is_none());
+        assert_eq!((asked, kept), (1, 0));
+        assert!(!events.contains(&"finished".to_string()));
+    }
+
+    #[tokio::test]
+    async fn a_suite_nobody_stops_runs_and_saves_every_probe() {
+        let (session, asked, events, kept) =
+            probe_suite(&["instruct.exact", "tools.weather"], None).await;
+        assert_eq!(session.unwrap().results.len(), 2);
+        // The tool probe is asked twice. One session, two results, one prompt run.
+        assert_eq!((asked, kept), (3, 4));
+        assert_eq!(events.last().unwrap(), "finished");
     }
 }

@@ -83,7 +83,7 @@ export function StudyPanels({
     setError(null);
     try {
       const report = await api.rerunCard(open.id);
-      setComparison(report.comparison);
+      if (report) setComparison(report.comparison);
     } catch (err) {
       setError(String(err));
     } finally {

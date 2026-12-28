@@ -178,18 +178,6 @@ Labels below are suggestions. Create `good first issue` on the repository if it 
 
 ---
 
-## 13. Stop a probe suite from Running now
-
-**Labels:** `good first issue`
-
-**Why:** `run` for probes in `src-tauri/src/lib.rs` lists `Kind::Probes` without `stop_flag`. `src/components/TestView.tsx` shows **Running…** and no Stop. Recall and prove already cancel.
-
-**Do:** add a cancel flag between probes, wire Activity Stop, and add a Stop on the Test screen. Keep a cancelled suite from being saved as a complete scorecard.
-
-**Done when:** Stop ends a probe run, the Test screen is usable again, and a test covers cancel.
-
----
-
 ## Out of scope for a first issue
 
 Signing with an Apple Developer ID, Ratchet internals (`ratchet*.rs` is off limits to the self-improvement loop), and anything that needs a real model download in CI.

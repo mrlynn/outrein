@@ -2120,6 +2120,18 @@ fn pass_rate_gate(results: &[(bool, f64)], min: f64) -> Gate {
     }
 }
 
+/// A flag that Control-C sets, for work that stops cleanly.
+fn stop_on_ctrl_c() -> Arc<std::sync::atomic::AtomicBool> {
+    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = cancel.clone();
+    tokio::spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            flag.store(true, Ordering::SeqCst);
+        }
+    });
+    cancel
+}
+
 async fn run_probes(state: &AppState, cmd: ProbesCmd, out: Out) -> AppResult<Outcome> {
     if let Some(min) = cmd.min_pass_rate
         && !(0.0..=1.0).contains(&min)
@@ -2130,7 +2142,12 @@ async fn run_probes(state: &AppState, cmd: ProbesCmd, out: Out) -> AppResult<Out
     }
     let origins = crate::probe_origins(state)?;
     let ids = pick_probes(&origins, &cmd.probes, &cmd.packs, cmd.all)?;
-    let session = crate::execute_probes(state, ids, cmd.models, &out.channel()).await?;
+    let cancel = stop_on_ctrl_c();
+    let Some(session) =
+        crate::execute_probes(state, ids, cmd.models, &out.channel(), cancel).await?
+    else {
+        return Outcome::plain(json!({ "session": null, "card": null, "cancelled": true }));
+    };
     let card = if cmd.save_card {
         let card = cards::from_probe_session(&session);
         cards::insert_card(&state.db.lock().unwrap(), &card)?;
@@ -2147,7 +2164,7 @@ async fn run_probes(state: &AppState, cmd: ProbesCmd, out: Out) -> AppResult<Out
         pass_rate_gate(&scores, min)
     });
     Ok(Outcome {
-        result: json!({ "session": session, "card": card }),
+        result: json!({ "session": session, "card": card, "cancelled": false }),
         gate,
     })
 }
@@ -2176,7 +2193,13 @@ async fn run_card(state: &AppState, cmd: CardCmd, out: Out) -> AppResult<Outcome
             id,
             fail_on_difference,
         } => {
-            let report = crate::rerun_card_with(state, &id, &out.channel(), &out.channel()).await?;
+            // Set by Stop in Running now. Control-C still ends the command at once.
+            let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let Some(report) =
+                crate::rerun_card_with(state, &id, &out.channel(), &out.channel(), cancel).await?
+            else {
+                return Outcome::plain(json!({ "cancelled": true }));
+            };
             let gate = fail_on_difference.then(|| difference_gate(&report.comparison));
             Ok(Outcome {
                 result: to_value(&report)?,

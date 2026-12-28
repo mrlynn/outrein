@@ -128,6 +128,9 @@ export function TestView({
   const [history, setHistory] = useState<ProbeSession[]>(fixtureSession ? [fixtureSession] : []);
   const [running, setRunning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The run's id in Running now, once it has started. */
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [stopped, setStopped] = useState(false);
   const [openResult, setOpenResult] = useState<string | null>(fixtureSession?.results[0]?.id ?? null);
   const [predictOn, setPredictOn] = useState(predictOpen);
   const [guesses, setGuesses] = useState<Record<string, string>>({});
@@ -187,12 +190,15 @@ export function TestView({
     if (pickedModels.length < 1 || pickedProbes.length < 1 || fixtureSession) return;
     setRunning("Starting…");
     setError(null);
+    setStopped(false);
+    setJobId(null);
     setSession(null);
     setPartial([]);
     setSkipped([]);
     setActiveCell(null);
     api
       .runProbes(pickedProbes, pickedModels, (event) => {
+        if (event.event === "started") setJobId(event.data.jobId);
         if (event.event === "probeStarted") {
           setActiveCell(`${event.data.probeId}::${event.data.model}`);
           setRunning(`${event.data.index + 1} of ${event.data.total}`);
@@ -216,11 +222,26 @@ export function TestView({
           }
         }
       })
+      .then((saved) => {
+        if (saved) return;
+        // Stopped, here or in Running now: back to the picker, with the same picks.
+        setRunning(null);
+        setActiveCell(null);
+        setPartial([]);
+        setSkipped([]);
+        setStopped(true);
+      })
       .catch((e: unknown) => {
         setRunning(null);
         setActiveCell(null);
         setError(String(e));
       });
+  };
+
+  const stop = () => {
+    if (!jobId) return;
+    setRunning("Stopping…");
+    api.activityStop(jobId).catch((e: unknown) => setError(String(e)));
   };
 
   const modelMarks = marksInOrder(models.map((model) => model.key));
@@ -252,6 +273,11 @@ export function TestView({
             <Typography sx={{ flex: 1, fontSize: 15, color: "var(--oh-label-2)" }}>
               {pickedProbes.length} probes · {pickedModels.length} models · {estimate}
             </Typography>
+            {running && (
+              <Button variant="text" disabled={!jobId || running === "Stopping…"} onClick={stop}>
+                Stop
+              </Button>
+            )}
             <Button variant="contained" disabled={!!running || !!fixtureSession || pickedModels.length < 1 || pickedProbes.length < 1 || !guessesReady} onClick={run}>
               {running ? "Running…" : "Run"}
             </Button>
@@ -285,6 +311,11 @@ export function TestView({
       >
         <Box sx={{ maxWidth: 1040, width: "100%", mx: "auto", px: 5, pb: 6 }}>
           {error && <ErrorNote>{error}</ErrorNote>}
+          {stopped && (
+            <Typography role="status" sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1.5 }}>
+              Stopped. Nothing was saved.
+            </Typography>
+          )}
           {live && skipped.length > 0 && <SkippedNote skipped={skipped} />}
           {!live && (
             <>

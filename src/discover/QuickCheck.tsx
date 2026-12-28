@@ -65,6 +65,10 @@ export function QuickCheck({
       const session = await api.runProbes(probes, models, (event: ProbeEvent) => {
         if (event.event === "probeStarted") setPhase({ kind: "running", done: event.data.index, total: event.data.total });
       });
+      if (!session) {
+        setPhase({ kind: "idle" });
+        return;
+      }
       setPhase({ kind: "done", result: verdict(session, newKey, mine, shortKey) });
       onChecked?.();
     } catch (e) {
