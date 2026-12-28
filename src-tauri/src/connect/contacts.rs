@@ -8,6 +8,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use block2::RcBlock;
+use objc2::AnyThread;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{Bool, ProtocolObject};
 use objc2_contacts::{
@@ -15,8 +16,7 @@ use objc2_contacts::{
     CNContactFamilyNameKey, CNContactFetchRequest, CNContactGivenNameKey, CNContactIdentifierKey,
     CNContactMiddleNameKey, CNContactNamePrefixKey, CNContactNameSuffixKey, CNContactNicknameKey,
     CNContactOrganizationNameKey, CNContactPhoneNumbersKey, CNContactPostalAddressesKey,
-    CNContactStore, CNContainer, CNEntityType, CNKeyDescriptor, CNLabeledValue, CNPhoneNumber,
-    CNPostalAddress,
+    CNContactStore, CNContainer, CNEntityType, CNKeyDescriptor, CNLabeledValue, CNPostalAddress,
 };
 use objc2_foundation::{NSArray, NSDateComponents, NSError, NSInteger, NSString};
 
@@ -264,6 +264,7 @@ pub fn contacts() -> Result<Vec<Contact>, String> {
                 .map(|e| format!("Contacts didn't answer: {}", why(e)))
                 .unwrap_or_else(|| "Contacts didn't answer.".into()));
         }
+        drop(block);
         Ok(collected.into_inner().unwrap())
     })
 }
