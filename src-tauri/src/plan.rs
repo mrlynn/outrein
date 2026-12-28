@@ -54,6 +54,26 @@ pub fn nudge(steps_left: usize) -> Option<String> {
     }
 }
 
+/// Sent as the last message when the model was asked for its plan and gave
+/// none. At the end of a long run of reads, a model often answers with yet
+/// another read, whatever the system prompt says.
+pub const ASK_AGAIN: &str = "Stop reading now: no tool can be called in this reply. \
+Write the plan from what you have read so far, as a numbered list of concrete steps, and nothing else. \
+If something is still unclear, make checking it the first step.";
+
+/// True when the text has at least one list item, so it can be a plan and
+/// not a remark like "Let me check one more file".
+pub fn has_steps(text: &str) -> bool {
+    text.lines().any(|line| {
+        let line = line.trim_start().trim_start_matches(['#', '*', ' ']);
+        let line = line.strip_prefix("Step ").unwrap_or(line);
+        let digits = line.len() - line.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        (digits > 0 && line[digits..].starts_with(['.', ')', ':']))
+            || line.starts_with("- ")
+            || line.starts_with("• ")
+    }) || text.lines().any(|line| line.trim_start().starts_with("* "))
+}
+
 /// Chat override wins. With no override, the profile decides. The default is off.
 pub fn enabled(profile: Option<&Profile>, chat_override: Option<bool>) -> bool {
     match chat_override {
@@ -251,6 +271,28 @@ mod tests {
         );
         assert!(!allowed_while_planning("run_shell"));
         assert!(locked_message("write_file").contains("locked in plan mode"));
+    }
+
+    #[test]
+    fn a_plan_has_steps_and_a_remark_has_none() {
+        for plan in [
+            "1. Fix a.txt",
+            "Plan:\n\n**1. Fix a.txt**",
+            "### Step 1: read",
+            "2) Test",
+            "- Fix a.txt",
+            "* Fix a.txt",
+        ] {
+            assert!(has_steps(plan), "{plan}");
+        }
+        for remark in [
+            "",
+            "Let me quickly confirm the test.",
+            "**Next** I read a.txt",
+            "3 files use it.",
+        ] {
+            assert!(!has_steps(remark), "{remark}");
+        }
     }
 
     #[test]

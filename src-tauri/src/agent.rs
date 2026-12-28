@@ -1835,6 +1835,7 @@ async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> 
                     review_note,
                     planning: false,
                     nudge: nudge.as_deref(),
+                    ask: None,
                     profile: profile.as_ref(),
                     tool_defs: if last || handoff_reason.is_some() { &[] } else { &tool_defs },
                     may_narrow,
@@ -2491,6 +2492,8 @@ struct StepEnv<'a> {
     /// A reminder at the end of the system prompt, such as how many steps
     /// are left before the turn has to stop and answer.
     nudge: Option<&'a str>,
+    /// A last user message for this step alone, never saved in the chat.
+    ask: Option<&'a str>,
     profile: Option<&'a crate::profiles::Profile>,
     tool_defs: &'a [Value],
     /// Nobody picked these tools by name, so tuning may offer fewer.
@@ -2870,15 +2873,23 @@ async fn stream_once(
     }
     // Added after the fitting, which keeps the last user message whole: that
     // has to be the person's, not this one.
-    let reply_now = wire
-        .last()
-        .is_some_and(|m| m.role == "assistant")
-        .then(|| ChatMessage::text("user", REPLY_NOW));
+    let answered = wire.last().is_some_and(|m| m.role == "assistant");
+    let reply_now = env
+        .ask
+        .or(answered.then_some(REPLY_NOW))
+        .map(|text| ChatMessage::text("user", text));
     let reply_tokens = context::estimate_messages(reply_now.as_slice());
     let before_fit = wire.clone();
     let used_messages = context::fit_messages(&mut wire, budget.saturating_sub(reply_tokens))
         .saturating_add(reply_tokens);
-    wire.extend(reply_now);
+    match (wire.last_mut(), reply_now) {
+        // Some chat templates refuse two user messages in a row.
+        (Some(last), Some(now)) if last.role == "user" => {
+            last.content.push_str("\n\n");
+            last.content.push_str(&now.content);
+        }
+        (_, now) => wire.extend(now),
+    }
     // Ollama's messages leave thinking out, so there is nothing to count.
     let thought_tokens = if native_tools.is_some() && matches!(client, backend::Client::OpenAi(_)) {
         let room = budget.saturating_sub(used_messages);
@@ -3639,10 +3650,13 @@ async fn plan_phase(
         round += 1;
         let mut proposed: Option<String> = None;
         let mut guard = crate::guard::Guard::default();
+        // Set when a step without tools, or a reply without calls, held no
+        // plan. The model is then asked once more, for the plan alone.
+        let mut asked = false;
         // Read steps, then one last step with no tools, so a model that keeps
         // exploring still has to answer with a plan.
-        for step_no in 0..=max_steps {
-            let last = step_no == max_steps || guard.stuck().is_some();
+        for step_no in 0..=max_steps + 1 {
+            let last = asked || step_no >= max_steps || guard.stuck().is_some();
             let nudge = plan::nudge(if last { 0 } else { max_steps - step_no });
             guard.begin_step();
             let step = complete_step(&mut StepEnv {
@@ -3657,11 +3671,12 @@ async fn plan_phase(
                 review_note: None,
                 planning: true,
                 nudge: nudge.as_deref(),
+                ask: asked.then_some(plan::ASK_AGAIN),
                 profile: p.profile,
                 tool_defs: if last { &[] } else { &defs },
                 may_narrow: false,
                 output_ceiling: None,
-                no_think: false,
+                no_think: asked,
                 prior,
                 thoughts: &thoughts,
                 on_event: p.on_event,
@@ -3706,8 +3721,17 @@ async fn plan_phase(
             attach_seen(p.state, p.conv, &message.id, p.pending_seen);
             send(p.on_event, ChatEvent::Assistant { message })?;
             if stored.is_empty() {
-                proposed = Some(plan::clean_plan(&step.answer));
-                break;
+                let text = plan::clean_plan(&step.answer);
+                // A person can judge a reply that isn't a list, such as a
+                // question back. A goal would start work on it.
+                let usable =
+                    !text.is_empty() && (asked || goal_guard().is_none() || plan::has_steps(&text));
+                if usable || asked {
+                    proposed = Some(text);
+                    break;
+                }
+                asked = true;
+                continue;
             }
             for call in stored {
                 let clock = ToolClock::new();
@@ -3776,7 +3800,7 @@ async fn plan_phase(
                 p.on_event,
                 ChatEvent::Notice {
                     text: format!(
-                        "Plan mode stopped: the model did not write a plan, even after {} and a last step with no tools. Nothing was changed.",
+                        "Plan mode stopped: the model did not write a plan, even after {} and being asked for it again. Nothing was changed.",
                         if guard.stuck().is_some() {
                             "it got stuck reading".to_string()
                         } else {
@@ -7467,6 +7491,117 @@ pub(crate) mod tests {
             tools[1].content
         );
         crate::goal::discard(&state, &done.id).unwrap();
+    }
+
+    /// Runs a plan-first goal on these replies, with nobody there to approve
+    /// the plan. Returns the goal and what the model was sent.
+    async fn planned_goal(replies: Vec<String>) -> Option<(crate::goal::Goal, Vec<Value>)> {
+        let repo = crate::git::tests::repo()?;
+        let (url, seen) = fake_ollama(replies).await;
+        let state = state_for(&url);
+        crate::steplimit::save(
+            &state.db.lock().unwrap(),
+            crate::steplimit::StepLimitSettings { max_steps: 5 },
+        )
+        .unwrap();
+        let conv = db::create_conversation(
+            &state.db.lock().unwrap(),
+            None,
+            Some(repo.display().to_string()),
+        )
+        .unwrap();
+        let mut spec = goal_spec("grep -q fixed a.txt", 4);
+        spec.plan_first = true;
+        let goal = crate::goal::create(&state, &conv.id, spec).unwrap();
+        let (emit, _) = goal_emit();
+        let done = crate::goal::run(
+            &state,
+            &goal.id,
+            crate::goal::RunOptions {
+                model: "m".into(),
+                plan_by_person: false,
+                more_turns: None,
+            },
+            emit,
+        )
+        .await
+        .unwrap();
+        crate::goal::discard(&state, &done.id).unwrap();
+        let sent = seen.lock().unwrap();
+        let sent = sent
+            .iter()
+            .map(|r| serde_json::from_str(r).unwrap())
+            .collect();
+        Some((done, sent))
+    }
+
+    fn says(text: &str) -> String {
+        format!(
+            "{}\n",
+            serde_json::json!({"message": {"role": "assistant", "content": text}, "done": true})
+        )
+    }
+
+    #[tokio::test]
+    async fn a_goal_that_reads_to_the_end_is_asked_once_more_for_its_plan() {
+        // Five read steps, and a sixth call on the step that offers no tools.
+        let mut replies: Vec<String> = (1..7)
+            .map(|i| {
+                tool_reply(
+                    "read_file",
+                    serde_json::json!({"path": "a.txt", "offset": i}),
+                )
+            })
+            .collect();
+        replies.push(says("1. Write fixed into a.txt"));
+        replies.push(tool_reply(
+            "write_file",
+            serde_json::json!({"path": "a.txt", "content": "fixed"}),
+        ));
+        replies.push(says("Done."));
+        let Some((done, sent)) = planned_goal(replies).await else {
+            return;
+        };
+        assert_eq!(done.plan.as_deref(), Some("1. Write fixed into a.txt"));
+        let again = &sent[6];
+        assert!(again.get("tools").is_none());
+        let last = again["messages"].as_array().unwrap().last().unwrap();
+        assert_eq!(last["role"], "user");
+        assert!(last["content"].as_str().unwrap().ends_with(plan::ASK_AGAIN));
+        // The plan and the work on it share the first turn.
+        assert_eq!(done.progress[1].files_changed, 1);
+    }
+
+    #[tokio::test]
+    async fn a_goal_does_not_take_a_passing_remark_for_its_plan() {
+        let Some((done, _)) = planned_goal(vec![
+            says("Let me quickly confirm how a.txt is used."),
+            says("1. Write fixed into a.txt"),
+            says("Done."),
+            says("Done."),
+            says("Done."),
+            says("Done."),
+        ])
+        .await
+        else {
+            return;
+        };
+        assert_eq!(done.plan.as_deref(), Some("1. Write fixed into a.txt"));
+    }
+
+    #[tokio::test]
+    async fn a_goal_never_starts_work_without_a_plan() {
+        let Some((done, sent)) = planned_goal(vec![says(""); 6]).await else {
+            return;
+        };
+        assert_eq!(done.status, crate::goal::GoalStatus::Stuck);
+        assert!(done.reason.unwrap().contains("did not write a plan"));
+        assert_eq!((done.turns, done.plan), (2, None));
+        // Two planning turns, two asks each, and no step with the edit tools.
+        assert_eq!(sent.len(), 4);
+        for request in &sent {
+            assert!(!request.to_string().contains("\"name\":\"write_file\""));
+        }
     }
 
     #[tokio::test]
