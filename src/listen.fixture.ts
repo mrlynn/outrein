@@ -1,5 +1,5 @@
 /** A made-up call, for the preview and the tests. */
-import type { Listening, ListenModels, ListenSources, Meeting, MeetingLine } from "./api";
+import type { Listening, ListenModels, ListenSources, Meeting, MeetingFound, MeetingLine, MeetingRow } from "./api";
 
 /** "you", or the number of a voice on the other side. */
 const say = (start: number, who: "you" | number, text: string): MeetingLine => ({ start, end: start + 5, who: who === "you" ? "you" : "them", speaker: who === "you" ? null : who, text });
@@ -76,3 +76,49 @@ export const NOTES = `The call was about when to open the beta and what the down
 - [ ] You: record the video on Thursday. [23:44]
 - [ ] Theo: write the video script by Wednesday night. [23:52]
 - [ ] No owner named: tell people the new date this week. [19:26]`;
+
+/** Days before now, at an hour, so the headings stay true. */
+const ago = (days: number, hour: number, minute = 0) => {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  d.setHours(hour, minute, 0, 0);
+  return d.toISOString();
+};
+const met = (conversationId: string, title: string, startedAt: string, minutes: number, over: Partial<MeetingRow> = {}): MeetingRow => ({
+  conversationId,
+  title,
+  app: "Zoom",
+  live: false,
+  startedAt,
+  seconds: minutes * 60,
+  projectId: null,
+  people: [],
+  unnamed: 0,
+  ...over,
+});
+
+export const MEETINGS: MeetingRow[] = [
+  met("call-4", "Zoom call, 10:30 AM", ago(1, 10, 30), 94, { people: ["Priya"], unnamed: 1 }),
+  met("call-1", "Launch planning", ago(5, 14, 2), 47, { people: ["Dana", "Theo"], projectId: "pp1" }),
+  met("call-2", "Contract check-in", ago(6, 9), 28, { app: "Google Meet", people: ["Priya"] }),
+  met("call-3", "Google Meet call", ago(48, 16, 15), 36, { app: "Google Meet", unnamed: 2 }),
+];
+
+/** Searches the made-up calls the way the app does: the first few lines with the word in them. */
+export function findSaid(query: string): MeetingFound[] {
+  const word = query.toLowerCase();
+  const said: [string, number, string, string][] = [
+    ...CALL.lines.map((l): [string, number, string, string] => ["call-1", l.start, l.who === "you" ? "You" : NAMES[l.speaker as 1 | 2], l.text]),
+    ["call-2", 712, "Priya", "We can sign before the beta if the scope stays as it is."],
+  ];
+  const out: MeetingFound[] = [];
+  for (const [conversationId, start, who, text] of said) {
+    const i = text.toLowerCase().indexOf(word);
+    if (i < 0) continue;
+    const line = { start, who, snippet: `${text.slice(0, i)}\u0002${text.slice(i, i + word.length)}\u0003${text.slice(i + word.length)}` };
+    const f = out.find((o) => o.conversationId === conversationId);
+    if (f) f.lines.push(line);
+    else out.push({ conversationId, lines: [line], more: 0 });
+  }
+  return out;
+}

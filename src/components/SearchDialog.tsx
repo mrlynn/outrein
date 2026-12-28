@@ -5,7 +5,9 @@ import SearchIcon from "@mui/icons-material/SearchRounded";
 import ChatIcon from "@mui/icons-material/ChatBubbleOutlineRounded";
 import ArchiveIcon from "@mui/icons-material/Inventory2Outlined";
 import PinIcon from "@mui/icons-material/PushPinOutlined";
-import { api, type Conversation, type SearchHit } from "../api";
+import WaveIcon from "@mui/icons-material/GraphicEqRounded";
+import { api, type Conversation, type MeetingFound, type SearchHit } from "../api";
+import { stamp } from "../ui/listen";
 import { Snippet } from "./Snippet";
 
 interface Props {
@@ -16,6 +18,9 @@ interface Props {
   onOpen: (conversationId: string, messageId?: string) => void;
   /** Searches messages. The app's search by default; tests and the preview pass their own. */
   searchMessages?: (query: string) => Promise<SearchHit[]>;
+  /** Opens a call at the moment the words were said. Without it calls aren't searched. */
+  onOpenMeeting?: (conversationId: string, at: number) => void;
+  searchMeetings?: (query: string) => Promise<MeetingFound[]>;
 }
 
 interface Result {
@@ -24,6 +29,8 @@ interface Result {
   messageId?: string;
   role?: string;
   snippet?: string;
+  /** In a call: when the words were said, and by whom. */
+  said?: { at: number; who: string };
 }
 
 function when(iso: string): string {
@@ -33,9 +40,11 @@ function when(iso: string): string {
 }
 
 /** ⇧⌘F: search every chat, archived ones too, by title and by what was written. */
-export function SearchDialog({ open, onClose, conversations, onOpen, searchMessages = api.searchChats }: Props) {
+export function SearchDialog({ open, onClose, conversations, onOpen, searchMessages = api.searchChats, onOpenMeeting, searchMeetings = api.searchMeetings }: Props) {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
+  const [calls, setCalls] = useState<MeetingFound[]>([]);
+  const inCalls = !!onOpenMeeting;
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -43,6 +52,7 @@ export function SearchDialog({ open, onClose, conversations, onOpen, searchMessa
     if (open) {
       setQ("");
       setHits([]);
+      setCalls([]);
       setActive(0);
     }
   }, [open]);
@@ -51,6 +61,7 @@ export function SearchDialog({ open, onClose, conversations, onOpen, searchMessa
     const query = q.trim();
     if (!query) {
       setHits([]);
+      setCalls([]);
       return;
     }
     let live = true;
@@ -58,12 +69,16 @@ export function SearchDialog({ open, onClose, conversations, onOpen, searchMessa
       searchMessages(query)
         .then((h) => live && setHits(h))
         .catch(() => live && setHits([]));
+      if (!inCalls) return;
+      searchMeetings(query)
+        .then((c) => live && setCalls(c))
+        .catch(() => live && setCalls([]));
     }, 120);
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [q, searchMessages]);
+  }, [q, searchMessages, searchMeetings, inCalls]);
 
   const byId = useMemo(() => new Map(conversations.map((c) => [c.id, c])), [conversations]);
 
@@ -76,6 +91,7 @@ export function SearchDialog({ open, onClose, conversations, onOpen, searchMessa
       return {
         titles: [...pinned, ...recent].map((c) => ({ key: c.id, conv: c })),
         messages: [] as Result[],
+        said: [] as Result[],
       };
     }
     const titles: Result[] = conversations
@@ -88,10 +104,15 @@ export function SearchDialog({ open, onClose, conversations, onOpen, searchMessa
       if (!conv) continue;
       messages.push({ key: `${h.conversationId}:${h.messageId}`, conv, messageId: h.messageId, role: h.role, snippet: h.snippet });
     }
-    return { titles, messages };
-  }, [q, hits, conversations, byId]);
+    const said: Result[] = calls.flatMap((f) => {
+      const conv = byId.get(f.conversationId);
+      const line = f.lines[0];
+      return conv && line ? [{ key: `said:${f.conversationId}`, conv, snippet: line.snippet, said: { at: line.start, who: line.who } }] : [];
+    });
+    return { titles, messages, said };
+  }, [q, hits, calls, conversations, byId]);
 
-  const flat = [...results.titles, ...results.messages];
+  const flat = [...results.titles, ...results.messages, ...results.said];
 
   useEffect(() => {
     listRef.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView?.({ block: "nearest" });
@@ -100,7 +121,7 @@ export function SearchDialog({ open, onClose, conversations, onOpen, searchMessa
   const choose = (r: Result | undefined) => {
     if (!r) return;
     onClose();
-    setTimeout(() => onOpen(r.conv.id, r.messageId), 0);
+    setTimeout(() => (r.said && onOpenMeeting ? onOpenMeeting(r.conv.id, r.said.at) : onOpen(r.conv.id, r.messageId)), 0);
   };
 
   const section = (label: string) => (
@@ -109,7 +130,7 @@ export function SearchDialog({ open, onClose, conversations, onOpen, searchMessa
 
   const row = (r: Result, i: number) => {
     const on = i === active;
-    const Icon = r.conv.archivedAt ? ArchiveIcon : r.conv.pinnedAt ? PinIcon : ChatIcon;
+    const Icon = r.conv.archivedAt ? ArchiveIcon : r.conv.pinnedAt ? PinIcon : r.conv.meeting ? WaveIcon : ChatIcon;
     return (
       <Box
         key={r.key}
@@ -156,7 +177,7 @@ export function SearchDialog({ open, onClose, conversations, onOpen, searchMessa
               }}
             >
               <Box component="span" sx={{ fontWeight: 600 }}>
-                {r.role === "user" ? "You: " : ""}
+                {r.said ? `${stamp(r.said.at)} ${r.said.who}: ` : r.role === "user" ? "You: " : ""}
               </Box>
               <Snippet snippet={r.snippet} />
             </Typography>
@@ -224,6 +245,8 @@ export function SearchDialog({ open, onClose, conversations, onOpen, searchMessa
           {results.titles.map((r, i) => row(r, i))}
           {results.messages.length > 0 && section("Messages")}
           {results.messages.map((r, i) => row(r, results.titles.length + i))}
+          {results.said.length > 0 && section("Said in meetings")}
+          {results.said.map((r, i) => row(r, results.titles.length + results.messages.length + i))}
         </Box>
       )}
       {flat.length === 0 && query && (

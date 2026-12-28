@@ -618,6 +618,30 @@ export interface Meeting {
   names: Record<number, string>;
 }
 
+/** A call as the Meetings page lists it. */
+export interface MeetingRow {
+  conversationId: string;
+  title: string;
+  app: string;
+  live: boolean;
+  startedAt: string;
+  seconds: number;
+  projectId: string | null;
+  /** Everyone the person has named. */
+  people: string[];
+  /** Voices nobody has named yet. */
+  unnamed: number;
+}
+
+/** Where words were said in one call. */
+export interface MeetingFound {
+  conversationId: string;
+  /** The best few lines, in the order they were said. Matches in a snippet sit between U+0002 and U+0003. */
+  lines: { start: number; who: string; snippet: string }[];
+  /** How many more lines match. */
+  more: number;
+}
+
 /** The call Pip is listening to now. */
 /** One thing Outrein is doing (activity.rs). */
 export interface Job {
@@ -752,6 +776,8 @@ export interface Conversation {
   projectId?: string | null;
   /** `chatgpt` or `claude` when the chat came from an export. */
   importSource?: string | null;
+  /** A call was written down in this chat, so it is listed under Meetings. */
+  meeting?: boolean;
   /** When the chat was pinned to the top of the sidebar, or null. */
   pinnedAt?: string | null;
   /** When the chat was archived out of the sidebar, or null. */
@@ -3873,6 +3899,10 @@ export const api = {
   listenStopModels: () => invoke<void>("listen_stop_models"),
   listenNameSpeaker: (conversation: string, speaker: number, name: string) => invoke<void>("listen_name_speaker", { conversation, speaker, name }),
   getMeeting: (conversation: string) => invoke<Meeting | null>("get_meeting", { conversation }),
+  /** Every call that was written down, newest first. */
+  listMeetings: () => invoke<MeetingRow[]>("list_meetings"),
+  /** The calls where these words were said, best first. */
+  searchMeetings: (query: string) => invoke<MeetingFound[]>("search_meetings", { query }),
   createComparison: (models: string[], workspace: string | null, profileId: string | null) =>
     invoke<Conversation[]>("create_comparison", { models, workspace, profileId }),
   setWorkspace: (id: string, workspace: string | null) =>

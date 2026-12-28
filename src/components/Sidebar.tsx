@@ -22,10 +22,12 @@ import ConnectIcon from "@mui/icons-material/CableOutlined";
 import SleepIcon from "@mui/icons-material/NightsStayOutlined";
 import RecipesIcon from "@mui/icons-material/AutoStoriesOutlined";
 import ActivityIcon from "@mui/icons-material/ChecklistRounded";
+import WaveIcon from "@mui/icons-material/GraphicEqRounded";
 import LibraryIcon from "@mui/icons-material/LocalLibraryOutlined";
 import { api, modelName, type Conversation, type Profile, type Project, type SearchHit } from "../api";
 import { sourceMark } from "../import/types";
 import { ListeningCard } from "./Listening";
+import { useListening } from "../ui/listen";
 import { DownloadCard, ListenModelsCard } from "./DownloadCard";
 import { ModelTestCard } from "./ModelTestCard";
 import { Snippet } from "./Snippet";
@@ -93,7 +95,7 @@ function Eyebrow({ children, action }: { children: React.ReactNode; action?: Rea
 }
 
 
-export type Section = "explore" | "compare" | "test" | "runs" | "chat" | "recipes" | "activity";
+export type Section = "explore" | "compare" | "test" | "runs" | "chat" | "recipes" | "activity" | "meetings";
 
 /** Lab and learning sections, shown when Settings › General › Show Lab and learning is on. */
 const LAB_NAV: { id: Section; label: string; hint: string; Icon: typeof ChatIcon }[] = [
@@ -274,6 +276,8 @@ interface Props {
   /** Opens the Connect apps page. */
   onOpenConnect?: () => void;
   connectActive?: boolean;
+  /** A finished call is open, so Meetings is where the person is. */
+  meetingOpen?: boolean;
   /** Unseen finished items plus anything waiting, for the Activity row. */
   activityBadge?: number;
   /** Memory changes waiting in Morning review. */
@@ -368,7 +372,7 @@ function SidebarRow({
   renaming: boolean;
   onRenameDone: (title: string | null) => void;
 }) {
-  const Icon = row.compare ? CompareArrowsIcon : row.conv.archivedAt ? ArchiveIcon : ChatIcon;
+  const Icon = row.compare ? CompareArrowsIcon : row.conv.archivedAt ? ArchiveIcon : row.conv.meeting ? WaveIcon : ChatIcon;
   return (
     <Box
       role="button"
@@ -517,6 +521,7 @@ export function Sidebar({
   memoryActive = false,
   onOpenConnect,
   connectActive = false,
+  meetingOpen = false,
   activityBadge = 0,
   journalBadge = 0,
   dreamExcluded = [],
@@ -546,6 +551,7 @@ export function Sidebar({
   const inChat = section === "chat" && !learnActive;
 
   const [showArchived, setShowArchived] = useState(false);
+  const hearing = useListening()?.conversationId;
   const [hits, setHits] = useState<SearchHit[]>([]);
 
   const q = search.trim().toLowerCase();
@@ -604,7 +610,10 @@ export function Sidebar({
       .filter((r) => r.conv.pinnedAt)
       .sort((a, b) => (b.conv.pinnedAt ?? "").localeCompare(a.conv.pinnedAt ?? ""))
       .forEach((r) => add("Pinned", r));
-    live.filter((r) => !r.conv.pinnedAt).forEach((r) => add("Recents", r));
+    // A finished call is under Meetings.
+    live
+      .filter((r) => !r.conv.pinnedAt && (!r.conv.meeting || r.conv.id === hearing))
+      .forEach((r) => add("Recents", r));
   }
   const rowCount = groups.reduce((n, g) => n + g.rows.length, 0);
   const chatCount = (id: string) => conversations.filter((c) => c.projectId === id && !c.archivedAt).length;
@@ -637,9 +646,10 @@ export function Sidebar({
   // Library opens by itself on one of its screens, including a Lab screen
   // when Lab is on, and folds away after. Only opening it by hand keeps it open.
   const librarySection =
-    (!learnActive && (section === "explore" || section === "recipes" || section === "activity")) ||
+    (!learnActive && (section === "explore" || section === "recipes" || section === "activity" || section === "meetings")) ||
     memoryActive ||
     connectActive ||
+    meetingOpen ||
     (lab && labSection);
   const [libraryKept, setLibraryKept] = useState(() => localStorage.getItem(LIBRARY_OPEN_KEY) === "1");
   const [libraryFolded, setLibraryFolded] = useState(false);
@@ -772,6 +782,7 @@ export function Sidebar({
               />
               <Collapse in={libraryOpen} timeout={reducedMotion ? 0 : 160} unmountOnExit>
                 <Box id={LIBRARY_GROUP_ID} sx={{ display: "flex", flexDirection: "column", gap: "1px" }}>
+                  <NavRow nested label="Meetings" Icon={WaveIcon} active={!learnActive && (section === "meetings" || meetingOpen)} onClick={() => onSection("meetings")} />
                   <NavRow nested label="Recipes" Icon={RecipesIcon} active={section === "recipes"} onClick={() => onSection("recipes")} />
                   <NavRow
                     nested

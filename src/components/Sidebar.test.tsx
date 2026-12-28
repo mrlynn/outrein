@@ -1,8 +1,11 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LIBRARY_OPEN_KEY, Sidebar, type Section } from "./Sidebar";
 import { StaticFeatures } from "../features";
+import type { Conversation } from "../api";
+import { LISTENING } from "../listen.fixture";
+import { listening } from "../ui/listen";
 import { activity } from "../ui/activity";
 import { RUNNING_JOBS } from "../ui/activityFixture";
 
@@ -55,6 +58,34 @@ describe("Sidebar", () => {
     screen.getByRole("button", { name: "Compare" }).focus();
     await user.keyboard(" ");
     expect(onSection).toHaveBeenCalledWith("compare");
+  });
+
+  it("keeps finished calls under Meetings, and the one that is on in Recents", () => {
+    const chat = (id: string, over: Partial<Conversation> = {}) => ({ id, title: id, meeting: true, createdAt: "", updatedAt: "", ...over }) as Conversation;
+    const sidebar = (
+      <Sidebar
+        conversations={[chat("Over"), chat("On"), chat("Kept", { pinnedAt: "2026-12-28" }), chat("Plain", { meeting: false })]}
+        selectedId="Over"
+        meetingOpen
+        search=""
+        onSearch={() => {}}
+        onSelect={() => {}}
+        onDelete={() => {}}
+        onRename={() => {}}
+        onOpenSettings={() => {}}
+        status={status}
+        section="chat"
+        onSection={() => {}}
+      />
+    );
+    listening.set({ ...LISTENING, conversationId: "On" });
+    render(sidebar);
+    const chats = within(screen.getByRole("navigation", { name: "Chats" }));
+    expect(chats.queryByText("Over")).toBeNull();
+    for (const title of ["On", "Kept", "Plain"]) expect(chats.getByText(title)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Meetings" }).getAttribute("aria-current")).toBe("page");
+    act(() => listening.set(null));
+    expect(chats.queryByText("On")).toBeNull();
   });
 
   it("keeps Chats as a sibling landmark, not a wrapper around Library", () => {

@@ -150,6 +150,7 @@ pub fn start(
         chat.title = title(&name, chrono::Local::now());
         crate::db::rename_conversation(&conn, &chat.id, &chat.title)?;
         meeting::create(&conn, &chat.id, &name)?;
+        chat.meeting = true;
         // Other people's words stay out of Sleep and what it remembers.
         crate::night::set_chat_excluded(&conn, &chat.id, true)?;
         chat

@@ -39,9 +39,9 @@ import { FooterColumn, ScreenFrame, useChromeState } from "./components/frame";
 import { InspectorView } from "./components/InspectorView";
 import { READ_BAKEOFFS, READ_MODEL_AT, READ_PROBES, READ_RUNS, READ_TRACE, READ_TRACES } from "./runs/fixture";
 import { MessageList } from "./components/MessageList";
-import { CallIntro, TranscriptPane } from "./components/Listening";
+import { CallIntro, MeetingsLink, TranscriptPane } from "./components/Listening";
 import { ListenDialog } from "./components/ListenDialog";
-import { CALL, coming, HERE, LISTENING, MISSING, NAMES, NOTES, SOURCES } from "./listen.fixture";
+import { CALL, coming, findSaid, HERE, LISTENING, MEETINGS, MISSING, NAMES, NOTES, SOURCES } from "./listen.fixture";
 import { listening, NOTES_PROMPT } from "./ui/listen";
 import { ArtifactPanel, FilesPane } from "./components/ArtifactPanel";
 import { chatFiles, projectFiles, type ArtifactRef } from "./ui/artifacts";
@@ -94,6 +94,7 @@ import { RecallMap } from "./components/RecallMap";
 import { TokenView, divergenceFrom } from "./components/TokenView";
 import { capitalLens, SYDNEY_INDEX } from "./tokens/fixture";
 import { firstDivergence } from "./tokens/lens";
+import { MeetingsView } from "./components/MeetingsView";
 import { Sidebar, type Section } from "./components/Sidebar";
 import { RunningNow } from "./components/RunningNow";
 import { ActivityView } from "./components/ActivityView";
@@ -1614,6 +1615,8 @@ const FILES_LIBRARY: LibraryItem[] = [
   { kind: "image", name: "receipt-scan.png", path: "receipt-scan.png", chatId: "other-chat-2", chatTitle: "Scan a receipt", when: null, pinned: false, size: 90000, summary: "", edits: 1 },
 ];
 
+const LAUNCH_MOMENT = { start: 1166 };
+
 type ListenScreen = "listen-start" | "listen-first" | "listen-getting" | "listen-one-more" | "listen-live" | "listen-ask" | "listen-denied" | "listen-after" | "listen-notes";
 
 /** A call's chat: `listen-first` asks for the models and `listen-getting` has them on their way, `listen-denied` has a microphone macOS keeps shut. */
@@ -1656,13 +1659,14 @@ function ListenPreview({ screen }: { screen: ListenScreen }) {
       <ScreenFrame
         title="Zoom call, Wed Dec 23, 2:02 PM"
         active
+        above={!now && !start && <MeetingsLink onClick={() => {}} />}
         column
         footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Ask about the call" modelControl={<ComposerModelButton name="Gemma 3 12B" onClick={() => {}} />} />}
       >
         {messages.length === 0 && <CallIntro meeting={meeting} now={now} onNotes={() => {}} canWrite />}
         <MessageList messages={messages} streamingText={null} streamingModel="ollama::gemma3:12b" awaiting={new Set()} notices={[]} onDecide={() => {}} />
       </ScreenFrame>
-      <TranscriptPane meeting={meeting} now={now} onStop={() => {}} onAllow={() => {}} onName={() => {}} onClose={() => {}} onNotes={messages.length ? () => {} : undefined} />
+      <TranscriptPane meeting={meeting} moment={screen === "listen-after" ? LAUNCH_MOMENT : null} now={now} onStop={() => {}} onAllow={() => {}} onName={() => {}} onClose={() => {}} onNotes={messages.length ? () => {} : undefined} />
       <ListenDialog open={start} load={async () => ({ ...SOURCES, models })} projects={PREVIEW_PROJECTS} projectId={null} onClose={() => {}} onStart={async () => {}} />
     </Box>
   );
@@ -2215,6 +2219,9 @@ type Screen =
   | "running"
   | "running-one"
   | "running-none"
+  | "meetings"
+  | "meetings-search"
+  | "meetings-empty"
   | "activity"
   | "activity-failed"
   | "activity-quit"
@@ -2557,6 +2564,9 @@ function screenFromHash(): Screen {
     case "running":
     case "running-one":
     case "running-none":
+    case "meetings":
+    case "meetings-search":
+    case "meetings-empty":
     case "activity":
     case "activity-failed":
     case "activity-quit":
@@ -2946,6 +2956,10 @@ function sectionFor(screen: Screen): Section {
     case "import-error":
     case "palette":
       return "chat";
+    case "meetings":
+    case "meetings-search":
+    case "meetings-empty":
+      return "meetings";
     case "activity":
     case "activity-failed":
     case "activity-quit":
@@ -3623,6 +3637,7 @@ function PreviewScreens() {
           memoryActive={screen === "memory-view" || screen === "memory-scope" || screen === "memory-dreams" || screen === "journal" || screen === "journal-empty" || screen === "journal-logbook"}
           onOpenConnect={() => setScreen("connect")}
           connectActive={screen === "connect" || screen === "connect-on" || screen === "connect-code"}
+          meetingOpen={screen === "listen-after" || screen === "listen-notes"}
           activityBadge={screen === "activity" || screen === "activity-failed" ? ACTIVITY_FEED.badge : 0}
           journalBadge={screen === "journal-empty" ? 0 : 3}
           onChatDreams={() => {}}
@@ -3976,6 +3991,19 @@ function PreviewScreens() {
             }}
             onOpenTraces={() => setScreen("runs")}
             onChooseWorkspace={() => {}}
+          />
+        )}
+        {screen.startsWith("meetings") && (
+          <MeetingsView
+            key={screen}
+            fixture={{ rows: screen === "meetings-empty" ? [] : MEETINGS, find: findSaid }}
+            initialQuery={screen === "meetings-search" ? "beta" : ""}
+            projects={PREVIEW_PROJECTS}
+            onOpen={() => setScreen("listen-after")}
+            onListen={() => setScreen("listen-start")}
+            onRename={() => {}}
+            onMove={() => {}}
+            onDelete={() => {}}
           />
         )}
         {(screen === "activity" || screen === "activity-failed") && (
