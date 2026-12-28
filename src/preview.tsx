@@ -41,8 +41,8 @@ import { READ_BAKEOFFS, READ_MODEL_AT, READ_PROBES, READ_RUNS, READ_TRACE, READ_
 import { MessageList } from "./components/MessageList";
 import { CallIntro, MeetingsLink, TranscriptPane } from "./components/Listening";
 import { ListenDialog } from "./components/ListenDialog";
-import { CALL, coming, findSaid, HERE, LISTENING, MEETINGS, MISSING, NAMES, NOTES, SOURCES } from "./listen.fixture";
-import { listening, NOTES_PROMPT } from "./ui/listen";
+import { CALL, coming, findSaid, HERE, LISTENING, MEETINGS, MISSING, NAMES, NOTES, SOURCES, FOLLOW_UPS } from "./listen.fixture";
+import { listening } from "./ui/listen";
 import { ArtifactPanel, FilesPane } from "./components/ArtifactPanel";
 import { chatFiles, projectFiles, type ArtifactRef } from "./ui/artifacts";
 import GraphicEqRounded from "@mui/icons-material/GraphicEqRounded";
@@ -94,6 +94,7 @@ import { RecallMap } from "./components/RecallMap";
 import { TokenView, divergenceFrom } from "./components/TokenView";
 import { capitalLens, SYDNEY_INDEX } from "./tokens/fixture";
 import { firstDivergence } from "./tokens/lens";
+import { MeetingNotes } from "./components/MeetingNotes";
 import { MeetingsView } from "./components/MeetingsView";
 import { Sidebar, type Section } from "./components/Sidebar";
 import { RunningNow } from "./components/RunningNow";
@@ -1651,19 +1652,18 @@ function ListenPreview({ screen }: { screen: ListenScreen }) {
   const messages =
     screen === "listen-ask"
       ? chat("What date did we land on for the beta?", "January 20. It was the 13th first, and then you gave it an extra week because notarizing took so long. [19:17] [19:26]")
-      : screen === "listen-notes"
-        ? chat(NOTES_PROMPT, NOTES)
-        : [];
+      : [];
   return (
     <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex" }}>
       <ScreenFrame
-        title="Zoom call, Wed Dec 23, 2:02 PM"
+        title={screen === "listen-notes" ? "Launch planning" : "Zoom call, Wed Dec 23, 2:02 PM"}
         active
         above={!now && !start && <MeetingsLink onClick={() => {}} />}
         column
-        footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Ask about the call" modelControl={<ComposerModelButton name="Gemma 3 12B" onClick={() => {}} />} />}
+        footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Ask about this meeting" modelControl={<ComposerModelButton name="Gemma 3 12B" onClick={() => {}} />} />}
       >
-        {messages.length === 0 && <CallIntro meeting={meeting} now={now} onNotes={() => {}} canWrite />}
+        {screen === "listen-notes" && <MeetingNotes meeting={meeting} notes={NOTES} onMoment={() => {}} onTick={() => {}} onSave={() => {}} onWrite={() => {}} />}
+        {messages.length === 0 && screen !== "listen-notes" && <CallIntro meeting={meeting} now={now} onNotes={() => {}} canWrite />}
         <MessageList messages={messages} streamingText={null} streamingModel="ollama::gemma3:12b" awaiting={new Set()} notices={[]} onDecide={() => {}} />
       </ScreenFrame>
       <TranscriptPane meeting={meeting} moment={screen === "listen-after" ? LAUNCH_MOMENT : null} now={now} onStop={() => {}} onAllow={() => {}} onName={() => {}} onClose={() => {}} onNotes={messages.length ? () => {} : undefined} />
@@ -3996,7 +3996,7 @@ function PreviewScreens() {
         {screen.startsWith("meetings") && (
           <MeetingsView
             key={screen}
-            fixture={{ rows: screen === "meetings-empty" ? [] : MEETINGS, find: findSaid }}
+            fixture={{ rows: screen === "meetings-empty" ? [] : MEETINGS, find: findSaid, followUps: screen === "meetings-empty" ? [] : FOLLOW_UPS }}
             initialQuery={screen === "meetings-search" ? "beta" : ""}
             projects={PREVIEW_PROJECTS}
             onOpen={() => setScreen("listen-after")}
@@ -4004,6 +4004,8 @@ function PreviewScreens() {
             onRename={() => {}}
             onMove={() => {}}
             onDelete={() => {}}
+            onWrite={() => {}}
+            onTick={() => {}}
           />
         )}
         {(screen === "activity" || screen === "activity-failed") && (

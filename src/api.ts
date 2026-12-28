@@ -631,6 +631,51 @@ export interface MeetingRow {
   people: string[];
   /** Voices nobody has named yet. */
   unnamed: number;
+  /** How far the notes are; null when nobody asked for any. */
+  notes: NotesState | null;
+  problem: string | null;
+  partsDone: number;
+  partsTotal: number;
+  summary: string | null;
+  /** Follow-ups that aren't ticked off, whoever they are for. */
+  followUps: number;
+}
+
+/** "held" waits for a yes, because the model isn't on this Mac (listen/notes.rs). */
+export type NotesState = "waiting" | "writing" | "done" | "failed" | "stopped" | "held";
+export type MeetingItemKind = "summary" | "decided" | "todo" | "open";
+
+/** One line of a call's notes. */
+export interface MeetingItem {
+  id: number;
+  kind: MeetingItemKind;
+  text: string;
+  /** Who does it: "You", a name, or null when nobody was named. */
+  owner: string | null;
+  /** By when, in the words that were used. */
+  due: string | null;
+  /** The start of the line it comes from; null when that couldn't be found. */
+  at: number | null;
+  done: boolean;
+}
+
+export interface MeetingNotes {
+  state: NotesState;
+  /** What went wrong, or where the model runs when it is "held". */
+  problem: string | null;
+  model: string | null;
+  partsDone: number;
+  partsTotal: number;
+  edited: boolean;
+  writtenAt: string | null;
+  items: MeetingItem[];
+}
+
+/** Something the person said they would do, and the call it was in. */
+export interface FollowUp extends MeetingItem {
+  conversationId: string;
+  title: string;
+  startedAt: string;
 }
 
 /** Where words were said in one call. */
@@ -640,6 +685,8 @@ export interface MeetingFound {
   lines: { start: number; who: string; snippet: string }[];
   /** How many more lines match. */
   more: number;
+  /** What the notes say about it. */
+  notes: { kind: MeetingItemKind; snippet: string; at: number | null }[];
 }
 
 /** The call Pip is listening to now. */
@@ -650,7 +697,7 @@ export interface Job {
     | "chat" | "recipe" | "goal" | "ratchet" | "sleep" | "call"
     | "download" | "imageDownload" | "listenDownload"
     | "kits" | "probes" | "lab" | "bakeoff" | "recall" | "prove" | "fitness"
-    | "index" | "measure" | "project" | "quickAsk" | "replay" | "backup" | "import" | "assistant";
+    | "index" | "measure" | "project" | "quickAsk" | "replay" | "backup" | "import" | "assistant" | "notes";
   title: string;
   /** What it is on at the moment. */
   detail: string;
@@ -3903,6 +3950,14 @@ export const api = {
   listMeetings: () => invoke<MeetingRow[]>("list_meetings"),
   /** The calls where these words were said, best first. */
   searchMeetings: (query: string) => invoke<MeetingFound[]>("search_meetings", { query }),
+  getMeetingNotes: (conversation: string) => invoke<MeetingNotes | null>("get_meeting_notes", { conversation }),
+  /** Puts a call in line for its notes. `anywhere` is a yes to a model that isn't on this Mac. */
+  writeMeetingNotes: (conversation: string, model: string | null, anywhere = false) =>
+    invoke<void>("write_meeting_notes", { conversation, model, anywhere }),
+  saveMeetingNotes: (conversation: string, items: MeetingItem[]) => invoke<void>("save_meeting_notes", { conversation, items }),
+  /** What the person still has to do, from every call. */
+  listFollowUps: () => invoke<FollowUp[]>("list_follow_ups"),
+  tickFollowUp: (conversation: string, item: number, done: boolean) => invoke<void>("tick_follow_up", { conversation, item, done }),
   createComparison: (models: string[], workspace: string | null, profileId: string | null) =>
     invoke<Conversation[]>("create_comparison", { models, workspace, profileId }),
   setWorkspace: (id: string, workspace: string | null) =>

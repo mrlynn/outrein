@@ -10,6 +10,8 @@ pub mod library;
 mod macos;
 pub mod meeting;
 pub mod models;
+pub mod notes;
+pub mod scribe;
 pub mod session;
 mod sound;
 mod voices;

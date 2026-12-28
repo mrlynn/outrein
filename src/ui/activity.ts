@@ -109,6 +109,7 @@ export function opens(job: Job): boolean {
     case "recipe":
     case "goal":
     case "call":
+    case "notes":
       return !!job.chatId;
     case "ratchet":
     case "measure":

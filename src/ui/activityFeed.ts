@@ -4,7 +4,7 @@ export const EMPTY_FEED: ActivityFeed = { running: [], needs: [], done: [], badg
 
 export type KindFilter = "all" | "chats" | "recipes" | "models" | "dreams" | "other";
 
-const CHAT_KINDS = new Set(["chat", "goal", "call", "project", "quickAsk"]);
+const CHAT_KINDS = new Set(["chat", "goal", "call", "project", "quickAsk", "notes"]);
 const RECIPE_KINDS = new Set(["recipe"]);
 const MODEL_KINDS = new Set(["download", "imageDownload", "listenDownload", "kits", "probes", "lab", "bakeoff", "recall", "prove", "fitness"]);
 const DREAM_KINDS = new Set(["sleep"]);

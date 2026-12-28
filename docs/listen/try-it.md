@@ -9,7 +9,7 @@ You need macOS 14.4 or later and about 1.1 GB for two models: one for the words,
 3. macOS asks two questions the first time, for the microphone and for recording sound. Allow both.
 4. Lines appear a second or two after somebody pauses. Ask about the call in the chat whenever you like.
 5. With several people on the other side, lines say Speaker 1, Speaker 2 and so on. Click one to give it a name; it changes on every line and in the notes.
-6. Press **Stop**, then **Write the notes**. Leaving the call stops it too, after a minute.
+6. Press **Stop**. Pip writes the [notes](../meetings.md#the-notes) by itself. Leaving the call stops it too, after a minute.
 
 A copy of Outrein you built yourself is a new app to macOS after each build, so it can ask again. In `npm run tauri dev` the questions may come in the terminal's name.
 
