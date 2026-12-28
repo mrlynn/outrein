@@ -286,6 +286,7 @@ mod tests {
             plan_first: None,
             project_id: None,
             import_source: None,
+            meeting: false,
             created_at: "2026-12-12T10:00:00Z".into(),
             updated_at: "2026-12-12T10:05:00Z".into(),
         }

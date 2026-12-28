@@ -995,6 +995,30 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         state           TEXT NOT NULL
     );
     "#,
+    // v55: a full-text index over what was said in calls (listen/library.rs).
+    // The words stay in meeting_lines; the index only points at them.
+    r#"
+    CREATE VIRTUAL TABLE meeting_lines_fts USING fts5(
+        text,
+        content = 'meeting_lines',
+        content_rowid = 'id',
+        tokenize = 'unicode61 remove_diacritics 2'
+    );
+    INSERT INTO meeting_lines_fts (meeting_lines_fts) VALUES ('rebuild');
+    CREATE TRIGGER meeting_lines_fts_insert AFTER INSERT ON meeting_lines
+    BEGIN
+        INSERT INTO meeting_lines_fts (rowid, text) VALUES (new.id, new.text);
+    END;
+    CREATE TRIGGER meeting_lines_fts_delete AFTER DELETE ON meeting_lines
+    BEGIN
+        INSERT INTO meeting_lines_fts (meeting_lines_fts, rowid, text) VALUES ('delete', old.id, old.text);
+    END;
+    CREATE TRIGGER meeting_lines_fts_update AFTER UPDATE OF text ON meeting_lines
+    BEGIN
+        INSERT INTO meeting_lines_fts (meeting_lines_fts, rowid, text) VALUES ('delete', old.id, old.text);
+        INSERT INTO meeting_lines_fts (rowid, text) VALUES (new.id, new.text);
+    END;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -1082,6 +1106,9 @@ pub struct Conversation {
     /// `chatgpt` or `claude` when the chat came from an export.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub import_source: Option<String>,
+    /// A call was written down in this chat, so it is listed under Meetings.
+    #[serde(default)]
+    pub meeting: bool,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -1157,7 +1184,7 @@ pub struct MessageExtras {
 
 pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
     let mut stmt = conn.prepare(
-        "SELECT id, title, model, workspace, created_at, updated_at, profile_id, compare_group, review_edits, plan_first, pinned_at, archived_at, project_id, import_source, auto_model FROM conversations WHERE id NOT LIKE 'kit-%' ORDER BY updated_at DESC",
+        "SELECT id, title, model, workspace, created_at, updated_at, profile_id, compare_group, review_edits, plan_first, pinned_at, archived_at, project_id, import_source, auto_model, EXISTS (SELECT 1 FROM meetings m WHERE m.conversation_id = conversations.id) FROM conversations WHERE id NOT LIKE 'kit-%' ORDER BY updated_at DESC",
     )?;
     let rows = stmt.query_map([], |r| {
         let review: Option<i64> = r.get(8)?;
@@ -1178,6 +1205,7 @@ pub fn list_conversations(conn: &Connection) -> AppResult<Vec<Conversation>> {
             project_id: r.get(12)?,
             import_source: r.get(13)?,
             auto_model: r.get(14)?,
+            meeting: r.get(15)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -1243,6 +1271,7 @@ pub fn create_conversation_as(
         plan_first: None,
         project_id: None,
         import_source: None,
+        meeting: false,
         created_at: ts.clone(),
         updated_at: ts,
     };

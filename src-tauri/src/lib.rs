@@ -4815,6 +4815,21 @@ fn get_meeting(
     listen::meeting::get(&state.db.lock().unwrap(), &conversation)
 }
 
+/// Every call that was written down, newest first.
+#[tauri::command]
+fn list_meetings(state: State<'_, AppState>) -> AppResult<Vec<listen::library::Row>> {
+    listen::library::list(&state.db.lock().unwrap())
+}
+
+/// The calls where these words were said, and when.
+#[tauri::command]
+fn search_meetings(
+    state: State<'_, AppState>,
+    query: String,
+) -> AppResult<Vec<listen::library::Found>> {
+    listen::library::search(&state.db.lock().unwrap(), &query)
+}
+
 /// Starts a chat in a project: its folder and its model, unless it has none.
 #[tauri::command]
 fn new_project_chat(
@@ -7786,6 +7801,8 @@ pub fn run() {
             listen_stop,
             listen_allow,
             get_meeting,
+            list_meetings,
+            search_meetings,
             list_models,
             get_runtime_settings,
             set_runtime_settings,

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Box, Button, CircularProgress, IconButton, InputBase, LinearProgress, Tooltip, Typography } from "@mui/material";
+import BackIcon from "@mui/icons-material/ChevronLeftRounded";
 import CloseIcon from "@mui/icons-material/CloseRounded";
 import CopyIcon from "@mui/icons-material/ContentCopyOutlined";
 import CheckIcon from "@mui/icons-material/Check";
@@ -158,10 +159,12 @@ interface PaneProps {
   onClose: () => void;
   /** Asks for the notes from here, once the chat has begun. */
   onNotes?: () => void;
+  /** A moment to show, in seconds. A new object goes there again. */
+  moment?: { start: number } | null;
 }
 
 /** What was said, beside the call's chat, line by line as it is said. */
-export function TranscriptPane({ meeting, now, onStop, onAllow, onName, onClose, onNotes }: PaneProps) {
+export function TranscriptPane({ meeting, now, onStop, onAllow, onName, onClose, onNotes, moment }: PaneProps) {
   const [copied, setCopied] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   // Follows the newest line, unless the person scrolled up to read.
@@ -172,6 +175,14 @@ export function TranscriptPane({ meeting, now, onStop, onAllow, onName, onClose,
   useEffect(() => {
     if (now && following.current && box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [count, now]);
+  const spot = useRef<HTMLLIElement>(null);
+  const here = moment ? meeting.lines.findIndex((l) => l.start === moment.start) : -1;
+  const found = here >= 0;
+  useEffect(() => {
+    if (!found) return;
+    following.current = false;
+    spot.current?.scrollIntoView?.({ block: "center" });
+  }, [moment, found]);
 
   const copy = async () => {
     await navigator.clipboard.writeText(transcriptText(meeting));
@@ -226,7 +237,13 @@ export function TranscriptPane({ meeting, now, onStop, onAllow, onName, onClose,
             const who = label(l);
             const same = i > 0 && label(meeting.lines[i - 1]) === who;
             return (
-              <Box component="li" key={`${l.who}${l.start}`} sx={{ display: "grid", gridTemplateColumns: "52px 1fr", columnGap: 1, mt: i === 0 ? 0 : same ? 0.75 : 2 }}>
+              <Box
+                component="li"
+                key={`${l.who}${l.start}`}
+                ref={i === here ? spot : undefined}
+                aria-current={i === here || undefined}
+                sx={{ display: "grid", gridTemplateColumns: "52px 1fr", columnGap: 1, mt: i === 0 ? 0 : same ? 0.75 : 2, ...(i === here && { bgcolor: "var(--oh-accent-soft)", borderRadius: "6px", boxShadow: "0 0 0 6px var(--oh-accent-soft)" }) }}
+              >
                 <Typography component="time" sx={{ fontSize: 12.5, lineHeight: "22px", color: "var(--oh-label-2)", fontVariantNumeric: "tabular-nums" }}>
                   {stamp(l.start)}
                 </Typography>
@@ -258,6 +275,15 @@ export function TranscriptPane({ meeting, now, onStop, onAllow, onName, onClose,
         )}
       </Box>
     </SidePane>
+  );
+}
+
+/** The way back to every meeting, above a finished call. */
+export function MeetingsLink({ onClick }: { onClick: () => void }) {
+  return (
+    <Button size="small" startIcon={<BackIcon />} onClick={onClick} sx={{ ml: -1, mb: 0.5 }}>
+      Meetings
+    </Button>
   );
 }
 

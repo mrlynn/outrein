@@ -101,6 +101,8 @@ interface FrameProps {
    */
   column?: boolean;
   footer?: ReactNode;
+  /** A line above the title, such as the way back to a list. */
+  above?: ReactNode;
   scrollRef?: React.Ref<HTMLDivElement>;
   children: ReactNode;
 }
@@ -120,6 +122,7 @@ export function ScreenFrame({
   hideTitle = false,
   column = false,
   footer,
+  above,
   scrollRef,
   children,
 }: FrameProps) {
@@ -214,6 +217,7 @@ export function ScreenFrame({
                 : { maxWidth: width, mx: "auto", px: 5, pt: 4.5, pb: footer ? 3 : 8 }
           }
         >
+          {above}
           {header}
           {children}
         </Box>

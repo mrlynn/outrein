@@ -5,6 +5,7 @@
 //! when the terminal is asked to, and nothing leaves the Mac.
 
 mod ears;
+pub mod library;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod meeting;

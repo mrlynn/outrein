@@ -98,7 +98,8 @@ import type { ContextChip, ContextRecord } from "./api";
 import { nightNotice, overviewLine, useRatchetChanged } from "./ratchet/cycles";
 import { SleepScreen } from "./components/SleepScreen";
 import { ListenDialog } from "./components/ListenDialog";
-import { CallIntro, TranscriptPane } from "./components/Listening";
+import { CallIntro, MeetingsLink, TranscriptPane } from "./components/Listening";
+import { MeetingsView } from "./components/MeetingsView";
 import { listening, NOTES_PROMPT, nameSpeaker, useListenEvents, useListening, useMeeting, type ListenEnd } from "./ui/listen";
 import { GoToSleepDialog } from "./components/GoToSleepDialog";
 import { useSleep } from "./sleep/useSleep";
@@ -456,6 +457,8 @@ export default function App() {
   useEffect(() => localStorage.setItem(FILES_PANE_KEY, String(filesOpen)), [filesOpen]);
   // A call's transcript takes the pane's place until it is hidden or a file opens.
   const [transcriptOpen, setTranscriptOpen] = useState(true);
+  /** The moment of a call a search found. */
+  const [moment, setMoment] = useState<{ chat: string; start: number } | null>(null);
   const meeting = useMeeting(selectedId);
   const call = useListening();
   const [listenDialog, setListenDialog] = useState(false);
@@ -1199,6 +1202,8 @@ export default function App() {
               ? "Recipes"
             : section === "activity"
               ? "Activity"
+            : section === "meetings"
+              ? "Meetings"
             : view === "compare"
               ? (current?.title ?? "New Comparison")
               : view === "bakeoff"
@@ -1807,8 +1812,9 @@ export default function App() {
     if (on) showCall(on.conversationId);
     else setListenDialog(true);
   };
-  const showCall = (id: string) => {
+  const showCall = (id: string, at?: number) => {
     selectChat(id);
+    setMoment(at === undefined ? null : { chat: id, start: at });
     setTranscriptOpen(true);
   };
   const startListening = async (how: { target: string | null; mic: string | null; project: string | null }) => {
@@ -1891,6 +1897,13 @@ export default function App() {
     for (const x of ids) await api.deleteConversation(x);
     if (selectedId && ids.includes(selectedId)) newChat();
     loadConversations();
+  };
+
+  /** Leaves the screen where it is, unlike deleting the chat that is open. */
+  const deleteMeeting = async (id: string) => {
+    await api.deleteConversation(id);
+    if (selectedIdRef.current === id) setSelectedId(null);
+    void loadConversations();
   };
 
   const groupIds = (id: string) => {
@@ -2567,6 +2580,14 @@ export default function App() {
         run: () => go("activity"),
       },
       {
+        id: "go-meetings",
+        section: "Go",
+        title: "Meetings",
+        icon: <WaveIcon />,
+        keywords: "calls transcripts notes zoom google meet library",
+        run: () => go("meetings"),
+      },
+      {
         id: "a-welcome",
         section: "Actions",
         title: "Show Welcome…",
@@ -2834,6 +2855,8 @@ export default function App() {
   }, [empty, sleep.pending, projects, threadsVersion]);
   // Shown on first run, or when asked for from ⌘K; never over an open chat.
   const pageProject = projectPage ? projects.find((p) => p.id === projectPage) : undefined;
+  /** A call that is over is on screen. While Pip still listens, it is a chat like any other. */
+  const onMeeting = section === "chat" && view === "chat" && !!current?.meeting && call?.conversationId !== selectedId && !pageProject && !memoryOpen && !connectOpen;
   const draftProject = !selectedId && draftProjectId ? projects.find((p) => p.id === draftProjectId) : undefined;
   const welcome = section === "chat" && !learning && !selectedId && !pageProject && !busy && chatsLoaded && (welcomeAsked || (!onboarded && conversations.length === 0));
 
@@ -3203,6 +3226,7 @@ export default function App() {
             memoryActive={section === "chat" && memoryOpen}
             onOpenConnect={openConnect}
             connectActive={section === "chat" && connectOpen}
+            meetingOpen={onMeeting}
             activityBadge={activityBadge}
             journalBadge={sleep.pending}
             dreamExcluded={sleepSettings?.excludedChats}
@@ -3519,6 +3543,19 @@ export default function App() {
         {seen.includes("activity") && (
           <SectionHost active={!learning && section === "activity"}>
             <ActivityView onOpenJob={openJob} onOpenNeed={openNeed} onOpenDone={openDone} onRetry={retryDone} />
+          </SectionHost>
+        )}
+        {seen.includes("meetings") && (
+          <SectionHost active={!learning && section === "meetings"}>
+            <MeetingsView
+              projects={projects}
+              version={conversations}
+              onOpen={showCall}
+              onListen={openListen}
+              onRename={renameChat}
+              onMove={moveToProject}
+              onDelete={deleteMeeting}
+            />
           </SectionHost>
         )}
         {seen.includes("recipes") && (
@@ -3930,6 +3967,7 @@ export default function App() {
             <ScreenFrame
               title={current?.title ?? (draftProject ? `New Chat in ${draftProject.name}` : "New Chat")}
               active={section === "chat" && view === "chat"}
+              above={onMeeting && <MeetingsLink onClick={() => go("meetings")} />}
               column={!recipeView}
               fill={!!recipeView}
               hideTitle={!!recipeView}
@@ -4109,6 +4147,7 @@ export default function App() {
               <TranscriptPane
                 key={meeting.conversationId}
                 meeting={meeting}
+                moment={moment?.chat === meeting.conversationId ? moment : null}
                 now={call?.conversationId === meeting.conversationId ? call : null}
                 onStop={() => void api.listenStop()}
                 onAllow={(who) => void api.listenAllow(who).catch((e: unknown) => setError(String(e)))}
@@ -4387,7 +4426,7 @@ export default function App() {
         }}
       />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={visibleCommands} />
-      <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} conversations={conversations} onOpen={selectChat} />
+      <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} conversations={conversations} onOpen={selectChat} onOpenMeeting={showCall} />
       <NewProjectDialog
         open={creatingProject}
         onClose={() => setCreatingProject(false)}
