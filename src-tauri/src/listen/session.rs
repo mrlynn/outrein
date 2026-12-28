@@ -8,7 +8,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Notify;
 
-use super::models::{self, Kind, Models};
+use super::models::{self, Models};
 use super::seat::{self, Invite, Patience, Seat};
 use super::{CallApp, Line, Mic, Microphone, Options, Target, Update, Who, meeting};
 use crate::AppState;
@@ -38,6 +38,8 @@ pub struct Listening {
     pub note: Option<String>,
     /// Sides that give only silence, probably for want of permission.
     pub silent: Vec<Who>,
+    /// Why nobody is told apart on this call, when that failed.
+    pub mixed_up: Option<String>,
     /// Pip has a seat of its own, and goes by this name there.
     pub seat: Option<&'static str>,
 }
@@ -141,9 +143,9 @@ pub fn start(
         _ => "call".into(),
     };
     let state = app.state::<AppState>();
-    if !Kind::Words.is_here(&state.data_dir) {
+    if !models::state(&state.data_dir).ready() {
         return Err(AppError::Other(
-            "Pip needs the speech model first. Open Listen to a Call to get it.".into(),
+            "Pip needs its models for calls first. Open Listen to a Call to get them.".into(),
         ));
     }
     let stop = Arc::new(Notify::new());
@@ -183,6 +185,7 @@ pub fn start(
         since: None,
         note: None,
         silent: Vec::new(),
+        mixed_up: None,
         seat: invite.is_some().then_some(seat::NAME),
     };
     *slot = Some(Session {
@@ -251,6 +254,7 @@ async fn work(app: AppHandle, id: String, options: Options, mut seat: Option<Sea
     let _awake = seat.as_ref().map(|_| Awake::hold(When::Always));
     let tell = |update: Update| match update {
         Update::Note(n) => change(&app, |s| s.note = Some(n.to_string())),
+        Update::MixedUp(why) => change(&app, |s| s.mixed_up = Some(why.to_string())),
         // The app gets the models before a call, not during one.
         Update::Download(_) => {}
         Update::Started => change(&app, |s| {

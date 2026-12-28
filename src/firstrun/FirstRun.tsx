@@ -5,12 +5,13 @@ import { Panorama } from "../art/Panorama";
 import type { Landmark } from "../art/land";
 import { Pip, type PipState } from "../art/pip/Pip";
 import { downloadSettled, engineDownload, startEngineDownload, useEngineDownload } from "../ui/engineDownload";
+import { allHere, listenModels, toCome, useListenModels } from "../ui/listenModels";
 import { formatGB, recommendModels } from "../ui/recommend";
 import { offer as makeOffer, type Choice } from "./choices";
 import { classifyFailure, type Failure } from "./failures";
 import { markFirstChat } from "./setupItems";
 import type { Starter } from "./starters";
-import { ReadyStep, WelcomeStep, type Prepared } from "./steps";
+import { CallsStatus, MeetingsAsk, ReadyStep, WelcomeStep, type Prepared } from "./steps";
 import { Trail } from "./Trail";
 
 export const ONBOARDED_KEY = "outrein.onboarded";
@@ -30,6 +31,9 @@ export type FirstRunApi = Pick<
   | "engineRestart"
   | "quickAsk"
   | "cancelQuickAsk"
+  | "listenSources"
+  | "listenGetModels"
+  | "listenStopModels"
 >;
 
 interface Props {
@@ -132,6 +136,12 @@ export function FirstRun({
   );
   const [usingExisting, setUsingExisting] = useState(false);
   const download = useEngineDownload();
+  /** Whether Pip sits in on meetings. Null until the person says. */
+  const [meetings, setMeetings] = useState<boolean | null>(null);
+  const [meetingsProblem, setMeetingsProblem] = useState<string | null>(null);
+  /** Older systems can't, and then nothing is asked. */
+  const [canListen, setCanListen] = useState(false);
+  const callModels = useListenModels();
   const turn = useRef(0);
 
   useEffect(() => {
@@ -146,10 +156,25 @@ export function FirstRun({
     io.detectLocalServers()
       .then((s) => live && setServers(s))
       .catch(() => live && setServers([]));
+    io.listenSources()
+      .then((s) => {
+        if (!live) return;
+        listenModels.set(s.models);
+        setCanListen(!s.problem);
+        // Said yes the last time, or got them from the start panel.
+        if (s.models.running || toCome(s.models).done > 0) setMeetings(true);
+      })
+      .catch(() => {});
     return () => {
       live = false;
     };
   }, [io]);
+
+  const getCallModels = () => {
+    setMeetings(true);
+    setMeetingsProblem(null);
+    io.listenGetModels().catch((e) => setMeetingsProblem(plain(e)));
+  };
 
   const facts = machine === "failed" ? null : machine;
   const found = scan === "failed" ? null : scan;
@@ -400,6 +425,12 @@ export function FirstRun({
                 else downloadPick();
               }}
             />
+          )}
+          {canListen && callModels && meetings === null && !allHere(callModels) && <MeetingsAsk bytes={toCome(callModels).total} onYes={getCallModels} onNo={() => setMeetings(false)} />}
+          {canListen && callModels && meetings && (
+            <Box sx={{ mt: 3 }}>
+              <CallsStatus models={callModels} problem={meetingsProblem} alone onGet={getCallModels} onStop={() => void io.listenStopModels()} />
+            </Box>
           )}
           {step === WELCOME && data}
           {step === READY && (

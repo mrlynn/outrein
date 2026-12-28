@@ -133,6 +133,17 @@ pub struct Models {
     pub bytes_per_sec: u64,
     /// Why the last try stopped, when it wasn't on purpose.
     pub error: Option<String>,
+    /// This build has the program that tells voices apart. One built from
+    /// source without `npm run voices:build` doesn't.
+    pub tells_apart: bool,
+}
+
+impl Models {
+    /// Everything a call needs is here. Without the voices nobody could say
+    /// who said what, so a call doesn't start on the words alone.
+    pub fn ready(&self) -> bool {
+        self.models.iter().all(|m| m.ready)
+    }
 }
 
 /// The download under way, or how the last one ended.
@@ -187,6 +198,7 @@ fn describe(data_dir: &Path, wanted: &[Kind], fetch: &Fetch) -> Models {
         running: fetch.cancel.is_some(),
         bytes_per_sec: fetch.at.as_ref().map_or(0, |(_, p)| p.bytes_per_sec),
         error: fetch.error.clone(),
+        tells_apart: wanted.contains(&Kind::Voices),
     }
 }
 
@@ -253,7 +265,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("models-{}", uuid::Uuid::new_v4()));
         let m = describe(&dir, &ALL, &Fetch::default());
         assert!(m.models.iter().all(|m| !m.ready && m.done == 0));
-        assert!(!m.running);
+        assert!(!m.running && m.tells_apart);
 
         // Words are in place, and the voices stopped halfway in an earlier run.
         std::fs::create_dir_all(Kind::Words.path(&dir)).unwrap();
@@ -262,7 +274,12 @@ mod tests {
             .join(".downloads/Nemotron-3-Diarization");
         std::fs::create_dir_all(&part).unwrap();
         std::fs::write(part.join("x.part"), [0; 500]).unwrap();
-        let m = describe(&dir, &ALL, &Fetch::default()).models;
+        let m = describe(&dir, &ALL, &Fetch::default());
+        assert!(!m.ready(), "the words alone don't say who spoke");
+        // A build that has no use for the voices doesn't wait for them.
+        let plain = describe(&dir, &[Kind::Words], &Fetch::default());
+        assert!(plain.ready() && !plain.tells_apart);
+        let m = m.models;
         assert!(m[0].ready && m[0].done == m[0].total);
         assert!(!m[1].ready);
         assert_eq!(m[1].done, 500);
