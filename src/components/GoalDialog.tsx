@@ -100,6 +100,7 @@ export function GoalDialog({
   const [minutes, setMinutes] = useState(String(DEFAULTS.maxMinutes));
   const [tokens, setTokens] = useState("");
   const [planFirst, setPlanFirst] = useState(true);
+  const [selfReview, setSelfReview] = useState(true);
   const [worktree, setWorktree] = useState(true);
   const [allowAsk, setAllowAsk] = useState(false);
   const [hints, setHints] = useState<GoalSuggestions | null>(null);
@@ -198,6 +199,7 @@ export function GoalDialog({
       stuckTurns: DEFAULTS.stuckTurns,
       checkTimeoutSecs: DEFAULTS.checkTimeoutSecs,
       planFirst,
+      selfReview: isRepo && worktree && selfReview,
       allowAsk,
       worktree: isRepo && worktree,
       folder: folder && folder !== workspace ? folder : null,
@@ -368,6 +370,17 @@ export function GoalDialog({
                 label={<Typography sx={{ fontSize: 15 }}>Plan first, and approve the plan once</Typography>}
               />
               <FormControlLabel
+                control={
+                  <Switch
+                    size="small"
+                    checked={isRepo && worktree && selfReview}
+                    disabled={!isRepo || !worktree}
+                    onChange={(e) => setSelfReview(e.target.checked)}
+                  />
+                }
+                label={<Typography sx={{ fontSize: 15 }}>Review its own change before it finishes</Typography>}
+              />
+              <FormControlLabel
                 control={<Switch size="small" checked={allowAsk} onChange={(e) => setAllowAsk(e.target.checked)} />}
                 label={<Typography sx={{ fontSize: 15 }}>Run other tools set to Ask without asking</Typography>}
               />
@@ -375,7 +388,7 @@ export function GoalDialog({
             <Typography sx={{ fontSize: 12.5, color: "var(--oh-label-2)" }}>
               Pushes, branch switches, merges, <code>rm -rf</code> and <code>sudo</code> are blocked. File edits, cargo,
               npm and <code>git commit</code> run without asking. Your own command rules and hooks still apply. The goal
-              stops when the check passes, the budget runs out, or {DEFAULTS.stuckTurns} turns in a row make no progress.
+              stops when the check passes and its review is done, the budget runs out, or {DEFAULTS.stuckTurns} turns in a row make no progress.
             </Typography>
           </Stack>
         )}

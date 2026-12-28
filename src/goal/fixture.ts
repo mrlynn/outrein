@@ -56,6 +56,7 @@ const BASE: Goal = {
     stuckTurns: 3,
     checkTimeoutSecs: 1200,
     planFirst: true,
+    selfReview: true,
     allowAsk: false,
     worktree: true,
   },
@@ -100,6 +101,26 @@ export const GOAL_PASSED: Goal = {
       tokens: 8_794,
       seconds: 73,
       traceId: "trace-goal-3",
+    }),
+  ],
+};
+
+/** The same goal, with the turn in which it reviewed its own change. */
+export const GOAL_REVIEWED: Goal = {
+  ...GOAL_PASSED,
+  reason: "The check passed after 4 turns. In the last one it reviewed its own change.",
+  turns: 4,
+  progress: [
+    ...GOAL_PASSED.progress,
+    entry(4, {
+      checkPassed: true,
+      checkCode: "0",
+      checkTail: "test result: ok. 413 passed; 0 failed\n\n Test Files  62 passed (62)\n      Tests  611 passed (611)",
+      note: "Read the whole change again. `outrein list` without the flag prints what it did before. Nothing to fix.",
+      tokens: 6_210,
+      seconds: 48,
+      traceId: "trace-goal-4",
+      review: true,
     }),
   ],
 };

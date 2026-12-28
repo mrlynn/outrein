@@ -1973,6 +1973,8 @@ export interface GoalSpec {
   stuckTurns: number;
   checkTimeoutSecs: number;
   planFirst: boolean;
+  /** Once the check passes, take one more turn to review the change. */
+  selfReview?: boolean;
   /** Tool calls set to Ask run as if approved. */
   allowAsk: boolean;
   worktree: boolean;
@@ -1995,6 +1997,8 @@ export interface GoalProgress {
   tokens: number;
   seconds: number;
   traceId?: string;
+  /** The turn in which the model reviewed its own change. */
+  review?: boolean;
   error?: string;
 }
 
@@ -2004,7 +2008,7 @@ export interface Goal {
   spec: GoalSpec;
   status: GoalStatus;
   reason?: string;
-  /** `setup`, `working` or `checking` while running. */
+  /** `setup`, `working`, `reviewing` or `checking` while running. */
   phase?: string;
   workspace: string;
   repoRoot?: string;

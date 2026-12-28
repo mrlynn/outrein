@@ -54,7 +54,7 @@ import { runState } from "./runState";
 import { PlanReview } from "./components/PlanReview";
 import { GoalPanel } from "./components/GoalPanel";
 import { GoalDialog } from "./components/GoalDialog";
-import { GOAL_CHAT, GOAL_PASSED, GOAL_RUNNING, GOAL_SUGGESTIONS } from "./goal/fixture";
+import { GOAL_CHAT, GOAL_PASSED, GOAL_REVIEWED, GOAL_RUNNING, GOAL_SUGGESTIONS } from "./goal/fixture";
 import { HooksSection } from "./components/HooksSection";
 import { FoldersSection } from "./components/FoldersSection";
 import { CloudSection } from "./components/CloudSection";
@@ -2145,6 +2145,7 @@ type Screen =
   | "plan"
   | "goal"
   | "goal-passed"
+  | "goal-reviewed"
   | "goal-dialog"
   | "images"
   | "images-none"
@@ -2464,6 +2465,7 @@ function screenFromHash(): Screen {
     case "plan":
     case "goal":
     case "goal-passed":
+    case "goal-reviewed":
     case "goal-dialog":
     case "images":
     case "images-none":
@@ -2757,6 +2759,7 @@ function sectionFor(screen: Screen): Section {
     case "plan":
     case "goal":
     case "goal-passed":
+    case "goal-reviewed":
     case "goal-dialog":
     case "images":
     case "images-none":
@@ -5125,7 +5128,7 @@ function PreviewScreens() {
             </Box>
           </ScreenFrame>
         )}
-        {(screen === "goal" || screen === "goal-passed" || screen === "goal-dialog") && (
+        {(screen === "goal" || screen === "goal-passed" || screen === "goal-reviewed" || screen === "goal-dialog") && (
           <ScreenFrame
             title="Goal: Add a --json flag to outrein list"
             active
@@ -5134,7 +5137,7 @@ function PreviewScreens() {
               <>
                 <FooterColumn>
                   <GoalPanel
-                    goal={screen === "goal-passed" ? GOAL_PASSED : GOAL_RUNNING}
+                    goal={screen === "goal-passed" ? GOAL_PASSED : screen === "goal-reviewed" ? GOAL_REVIEWED : GOAL_RUNNING}
                     onStop={() => {}}
                     onContinue={() => {}}
                     onDiff={async () => ({ stat: "", patch: "", truncated: false })}
