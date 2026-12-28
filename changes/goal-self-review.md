@@ -1,0 +1,1 @@
+- **Goals review their own change.** Once the check passes, a goal takes one more turn to read its whole change again and fix what the check can't see. You can turn it off in the Goal dialog, or with `--self-review off`.

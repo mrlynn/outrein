@@ -174,4 +174,13 @@ describe("GoalDialog", () => {
     expect(buildOnly("npm run build && npm test")).toBe(false);
     expect(buildOnly("cargo test")).toBe(false);
   });
+
+  it("asks for a self-review unless it is turned off", async () => {
+    const onStart = vi.fn();
+    render(<GoalDialog {...props} onStart={onStart} suggestionsFixture={GOAL_SUGGESTIONS} />);
+    await waitFor(() => expect((screen.getByRole("switch", { name: /Review its own change/ }) as HTMLInputElement).checked).toBe(true));
+    await userEvent.click(screen.getByRole("switch", { name: /Review its own change/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Start Goal" }));
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ selfReview: false }));
+  });
 });

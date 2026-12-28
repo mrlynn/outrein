@@ -44,6 +44,7 @@ const STATUS: Record<GoalStatus, { label: string; tone: string }> = {
 const PHASE: Record<string, string> = {
   setup: "running setup",
   working: "working",
+  reviewing: "reviewing its change",
   checking: "running the check",
 };
 
@@ -119,7 +120,7 @@ function ProgressRow({ entry, onOpenTrace }: { entry: GoalProgress; onOpenTrace:
           <CrossIcon sx={{ fontSize: 17, color: "var(--oh-red)" }} aria-label="check failed" />
         )}
         <Typography sx={{ fontSize: 13, fontWeight: 600, width: 58, flexShrink: 0 }}>
-          {entry.turn === 0 ? "Baseline" : `Turn ${entry.turn}`}
+          {entry.turn === 0 ? "Baseline" : entry.review ? "Review" : `Turn ${entry.turn}`}
         </Typography>
         <Typography
           sx={{
