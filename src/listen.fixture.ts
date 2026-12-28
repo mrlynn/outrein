@@ -1,5 +1,5 @@
 /** A made-up call, for the preview and the tests. */
-import type { Listening, ListenModels, ListenSources, Meeting, MeetingFound, MeetingLine, MeetingRow } from "./api";
+import type { Listening, ListenModels, ListenSources, Meeting, MeetingFound, MeetingItem, MeetingItemKind, MeetingLine, MeetingNotes, MeetingRow, FollowUp } from "./api";
 
 /** "you", or the number of a voice on the other side. */
 const say = (start: number, who: "you" | number, text: string): MeetingLine => ({ start, end: start + 5, who: who === "you" ? "you" : "them", speaker: who === "you" ? null : who, text });
@@ -64,18 +64,26 @@ export const SOURCES: ListenSources = {
   models: HERE,
 };
 
-export const NOTES = `The call was about when to open the beta and what the download page still needs.
+const note = (id: number, kind: MeetingItemKind, text: string, at: number | null = null, over: Partial<MeetingItem> = {}): MeetingItem => ({ id, kind, text, owner: null, due: null, at, done: false, ...over });
 
-**Decided**
-
-- The beta opens January 20, a week later than planned. [19:26]
-- The page gets a video of a minute at most. [23:31]
-
-**To do**
-
-- [ ] You: record the video on Thursday. [23:44]
-- [ ] Theo: write the video script by Wednesday night. [23:52]
-- [ ] No owner named: tell people the new date this week. [19:26]`;
+export const NOTES: MeetingNotes = {
+  state: "done",
+  problem: null,
+  model: "ollama::gemma3:12b",
+  partsDone: 1,
+  partsTotal: 1,
+  edited: false,
+  writtenAt: "2026-12-23T14:52:00Z",
+  items: [
+    note(1, "summary", "The beta moves back a week so notarizing has time, and the download page gets a short video."),
+    note(2, "decided", "The beta opens January 20.", 1166),
+    note(3, "decided", "The page gets a video of a minute at most.", 1411),
+    note(4, "todo", "Record the launch video.", 1424, { owner: "You", due: "Thursday" }),
+    note(5, "todo", "Write the script for the video.", 1432, { owner: "Theo", due: "by Wednesday night" }),
+    note(6, "todo", "Tell people the new date.", 1166, { due: "this week" }),
+    note(7, "open", "Who pays when the signing certificate renews?"),
+  ],
+};
 
 /** Days before now, at an hour, so the headings stay true. */
 const ago = (days: number, hour: number, minute = 0) => {
@@ -94,14 +102,25 @@ const met = (conversationId: string, title: string, startedAt: string, minutes: 
   projectId: null,
   people: [],
   unnamed: 0,
+  notes: null,
+  problem: null,
+  partsDone: 0,
+  partsTotal: 0,
+  summary: null,
+  followUps: 0,
   ...over,
 });
 
 export const MEETINGS: MeetingRow[] = [
-  met("call-4", "Zoom call, 10:30 AM", ago(1, 10, 30), 94, { people: ["Priya"], unnamed: 1 }),
-  met("call-1", "Launch planning", ago(5, 14, 2), 47, { people: ["Dana", "Theo"], projectId: "pp1" }),
-  met("call-2", "Contract check-in", ago(6, 9), 28, { app: "Google Meet", people: ["Priya"] }),
+  met("call-4", "Zoom call, 10:30 AM", ago(1, 10, 30), 94, { people: ["Priya"], unnamed: 1, notes: "writing", partsDone: 2, partsTotal: 5 }),
+  met("call-1", "Launch planning", ago(5, 14, 2), 47, { people: ["Dana", "Theo"], projectId: "pp1", notes: "done", summary: NOTES.items[0].text, followUps: 3 }),
+  met("call-2", "Contract check-in", ago(6, 9), 28, { app: "Google Meet", people: ["Priya"], notes: "done", summary: "Priya agreed the scope. The end date is still open.", followUps: 1 }),
   met("call-3", "Google Meet call", ago(48, 16, 15), 36, { app: "Google Meet", unnamed: 2 }),
+];
+
+export const FOLLOW_UPS: FollowUp[] = [
+  { ...NOTES.items[3], conversationId: "call-1", title: "Launch planning", startedAt: MEETINGS[1].startedAt },
+  { ...note(21, "todo", "Send Priya the signed contract.", 712, { owner: "You" }), conversationId: "call-2", title: "Contract check-in", startedAt: MEETINGS[2].startedAt },
 ];
 
 /** Searches the made-up calls the way the app does: the first few lines with the word in them. */
@@ -118,7 +137,12 @@ export function findSaid(query: string): MeetingFound[] {
     const line = { start, who, snippet: `${text.slice(0, i)}\u0002${text.slice(i, i + word.length)}\u0003${text.slice(i + word.length)}` };
     const f = out.find((o) => o.conversationId === conversationId);
     if (f) f.lines.push(line);
-    else out.push({ conversationId, lines: [line], more: 0 });
+    else out.push({ conversationId, lines: [line], more: 0, notes: [] });
+  }
+  for (const i of NOTES.items) {
+    const at = i.text.toLowerCase().indexOf(word);
+    const f = out.find((o) => o.conversationId === "call-1");
+    if (at >= 0 && f && f.notes.length < 2) f.notes.push({ kind: i.kind, at: i.at, snippet: `${i.text.slice(0, at)}\u0002${i.text.slice(at, at + word.length)}\u0003${i.text.slice(at + word.length)}` });
   }
   return out;
 }

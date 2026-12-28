@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Conversation, MeetingRow, Project } from "../api";
-import { CALL, findSaid, MEETINGS, NAMES } from "../listen.fixture";
+import { CALL, findSaid, FOLLOW_UPS, MEETINGS, NAMES } from "../listen.fixture";
 import { TranscriptPane } from "./Listening";
 import { MeetingsView, type MeetingsProps } from "./MeetingsView";
 import { SearchDialog } from "./SearchDialog";
@@ -10,8 +10,8 @@ import { SearchDialog } from "./SearchDialog";
 const PROJECTS = [{ id: "pp1", name: "Outrein launch" }] as Project[];
 
 function page(over: Partial<MeetingsProps> = {}, rows: MeetingRow[] = MEETINGS) {
-  const on = { onOpen: vi.fn(), onListen: vi.fn(), onRename: vi.fn(), onMove: vi.fn(), onDelete: vi.fn() };
-  render(<MeetingsView fixture={{ rows, find: findSaid }} projects={PROJECTS} {...on} {...over} />);
+  const on = { onOpen: vi.fn(), onListen: vi.fn(), onRename: vi.fn(), onMove: vi.fn(), onDelete: vi.fn(), onWrite: vi.fn(), onTick: vi.fn() };
+  render(<MeetingsView fixture={{ rows, find: findSaid, followUps: FOLLOW_UPS }} projects={PROJECTS} {...on} {...over} />);
   return on;
 }
 const titles = () => screen.queryAllByRole("heading", { level: 3 }).map((h) => h.textContent);
@@ -63,6 +63,35 @@ describe("MeetingsView", () => {
     expect(screen.getByText("Pip is listening")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^More/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Show the call" })).toBeTruthy();
+  });
+
+  it("ticks off a follow-up and lets a slip be taken back", async () => {
+    const { onTick, onOpen } = page();
+    const mine = within(screen.getByRole("region", { name: "Your follow-ups" }));
+    const box = mine.getByRole("checkbox", { name: "Record the launch video." });
+    await userEvent.click(box);
+    expect(onTick).toHaveBeenLastCalledWith("call-1", 4, true);
+    await userEvent.click(mine.getByRole("checkbox", { name: "Record the launch video.", checked: true }));
+    expect(onTick).toHaveBeenLastCalledWith("call-1", 4, false);
+    await userEvent.click(mine.getByRole("button", { name: "Open Launch planning" }));
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith("call-1", 1424);
+  });
+
+  it("unticks a follow-up that couldn't be saved", async () => {
+    page({ onTick: () => Promise.reject(new Error("The disk is full")) });
+    await userEvent.click(screen.getByRole("checkbox", { name: "Record the launch video." }));
+    expect(await screen.findByText(/The disk is full/)).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Record the launch video.", checked: false })).toBeTruthy();
+  });
+
+  it("shows how far the notes are and offers them for older calls", async () => {
+    const { onWrite, onOpen } = page({}, [...MEETINGS, { ...MEETINGS[3], conversationId: "call-5", title: "Old call" }]);
+    expect(screen.getByText("Pip is writing the notes, part 3 of 5")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Write the notes for Old call" }));
+    expect(onWrite).toHaveBeenCalledExactlyOnceWith("call-5");
+    await userEvent.click(screen.getByRole("button", { name: "Write them all" }));
+    expect(onWrite.mock.calls.map(([id]) => id)).toEqual(["call-5", "call-3", "call-5"]);
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it("starts with an offer to listen", () => {

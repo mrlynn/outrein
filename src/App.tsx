@@ -99,8 +99,10 @@ import { nightNotice, overviewLine, useRatchetChanged } from "./ratchet/cycles";
 import { SleepScreen } from "./components/SleepScreen";
 import { ListenDialog } from "./components/ListenDialog";
 import { CallIntro, MeetingsLink, TranscriptPane } from "./components/Listening";
+import { MeetingNotes } from "./components/MeetingNotes";
 import { MeetingsView } from "./components/MeetingsView";
-import { listening, NOTES_PROMPT, nameSpeaker, useListenEvents, useListening, useMeeting, type ListenEnd } from "./ui/listen";
+import { onNotesChange, useNotes } from "./ui/meetingNotes";
+import { listening, nameSpeaker, useListenEvents, useListening, useMeeting, type ListenEnd } from "./ui/listen";
 import { GoToSleepDialog } from "./components/GoToSleepDialog";
 import { useSleep } from "./sleep/useSleep";
 import WaveIcon from "@mui/icons-material/GraphicEqRounded";
@@ -460,6 +462,7 @@ export default function App() {
   /** The moment of a call a search found. */
   const [moment, setMoment] = useState<{ chat: string; start: number } | null>(null);
   const meeting = useMeeting(selectedId);
+  const notes = useNotes(meeting && !meeting.live ? selectedId : null, meeting?.names);
   const call = useListening();
   const [listenDialog, setListenDialog] = useState(false);
   const showFile = useCallback((ref: ArtifactRef) => {
@@ -757,6 +760,8 @@ export default function App() {
   useEffect(() => {
     if (!isTauri()) return;
     const unlistenQuit = listen<Job[]>("quit-confirm", (e) => setQuitJobs(e.payload));
+    // The notes may have given their call a title.
+    const unlistenNotes = onNotesChange(() => void loadConversations());
     const unlistenDone = listen<ActivityRecord[]>("activity-finished", (e) => {
       if (document.hasFocus()) return;
       if (!notifyEnabled()) return;
@@ -777,6 +782,7 @@ export default function App() {
     return () => {
       unlistenQuit.then((f) => f()).catch(() => {});
       unlistenDone.then((f) => f()).catch(() => {});
+      unlistenNotes();
       void stopNotice.then((f) => f());
     };
   }, [go, loadConversations]);
@@ -1450,6 +1456,7 @@ export default function App() {
       case "recipe":
       case "goal":
       case "call":
+      case "notes":
         // A chat from a terminal may be newer than the list.
         void loadConversations().then(() => setOpenRequest(job.chatId));
         return;
@@ -2174,12 +2181,11 @@ export default function App() {
       .catch((e) => setError(String(e)))
       .finally(loadConversations);
   };
-  /** Notes come from the transcript alone, so no tools. */
-  const writeNotes = () => {
-    if (!model || busy || !selectedId) return;
+  /** Pip writes them on its own time, so the chat stays free. */
+  const writeNotes = (anywhere = false) => {
+    if (!model || !selectedId) return;
     setError(null);
-    scroll.pin();
-    run.send(model, NOTES_PROMPT, false).catch((e) => setError(String(e))).finally(loadConversations);
+    void api.writeMeetingNotes(selectedId, model, anywhere).catch((e: unknown) => setError(String(e)));
   };
   const continueRun = () => {
     // A turn that went to someone else is carried on by them.
@@ -2956,7 +2962,7 @@ export default function App() {
             : goalMode
               ? "Describe the goal and how to check it's done. Send opens the Goal dialog."
               : meeting
-                ? "Ask about the call"
+                ? "Ask about this meeting"
                 : empty
                 ? draftProject
                   ? `Ask ${profile ? `${profile.name} ` : ""}about ${draftProject.name}…`
@@ -3555,6 +3561,8 @@ export default function App() {
               onRename={renameChat}
               onMove={moveToProject}
               onDelete={deleteMeeting}
+              onWrite={(id) => api.writeMeetingNotes(id, conversations.find((c) => c.id === id)?.model || model || null)}
+              onTick={(id, item, done) => api.tickFollowUp(id, item, done)}
             />
           </SectionHost>
         )}
@@ -4012,8 +4020,24 @@ export default function App() {
                   {error}
                 </InlineNote>
               )}
-              {meeting && run.messages.length === 0 && !busy && (
-                <CallIntro meeting={meeting} now={call?.conversationId === meeting.conversationId ? call : null} onNotes={writeNotes} canWrite={!!model} />
+              {meeting && notes && call?.conversationId !== meeting.conversationId && (
+                <MeetingNotes
+                  key={meeting.conversationId}
+                  meeting={meeting}
+                  notes={notes}
+                  onMoment={(at) => showCall(meeting.conversationId, at)}
+                  onTick={(item, done) => void api.tickFollowUp(meeting.conversationId, item.id, done).catch((e: unknown) => setError(String(e)))}
+                  onSave={(items) =>
+                    api.saveMeetingNotes(meeting.conversationId, items).catch((e: unknown) => {
+                      setError(String(e));
+                      throw e;
+                    })
+                  }
+                  onWrite={writeNotes}
+                />
+              )}
+              {meeting && !notes && (meeting.live || notes === null) && run.messages.length === 0 && !busy && (
+                <CallIntro meeting={meeting} now={call?.conversationId === meeting.conversationId ? call : null} onNotes={() => writeNotes()} canWrite={!!model} />
               )}
               {(
                 <ArtifactContext.Provider value={openCodeArtifact}>
@@ -4153,7 +4177,7 @@ export default function App() {
                 onAllow={(who) => void api.listenAllow(who).catch((e: unknown) => setError(String(e)))}
                 onName={(speaker, name) => void nameSpeaker(meeting.conversationId, speaker, name).catch((e: unknown) => setError(String(e)))}
                 onClose={() => setTranscriptOpen(false)}
-                onNotes={run.messages.length > 0 && !busy ? writeNotes : undefined}
+                onNotes={run.messages.length > 0 && notes === null && model ? () => writeNotes() : undefined}
               />
             )}
             {!openPanel && filesShown && !empty && !recipeView && (

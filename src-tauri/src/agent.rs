@@ -2734,7 +2734,11 @@ async fn stream_once(
         let conn = env.state.db.lock().unwrap();
         let mut history = db::list_messages(&conn, env.conv)?;
         crate::connect::hold_back(&conn, env.conv, model_key, &mut history)?;
-        (history, crate::listen::meeting::get(&conn, env.conv)?)
+        let notes = crate::listen::notes::get(&conn, env.conv)?;
+        (
+            history,
+            crate::listen::meeting::get(&conn, env.conv)?.map(|call| (call, notes)),
+        )
     };
     let fewer = (tuned.fewer_tools && env.may_narrow).then(|| {
         let has_images = history
@@ -2806,8 +2810,13 @@ async fn stream_once(
         .max(128);
     // In a call's chat the model reads what was said, so a question during the
     // call works too. Half the room, so the chat itself still fits.
-    let call =
-        call.and_then(|c| crate::listen::meeting::quoted(&c, context::chars_for(budget / 2)));
+    let call = call.and_then(|(call, notes)| {
+        let room = context::chars_for(budget / 2);
+        let notes = notes.and_then(|n| crate::listen::notes::quoted(&n, room / 4));
+        let notes = notes.unwrap_or_default();
+        let call = crate::listen::meeting::quoted(&call, room - notes.len())?;
+        Some(call + &notes)
+    });
     let call_tokens = call.as_deref().map_or(0, context::estimate_tokens);
     // Older history is summarized before it would have to be cut, so the
     // model keeps the task and what it learned.

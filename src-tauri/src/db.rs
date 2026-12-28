@@ -1019,6 +1019,54 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         INSERT INTO meeting_lines_fts (rowid, text) VALUES (new.id, new.text);
     END;
     "#,
+    // v56: a call's notes, how far the writing is, and an index over them
+    // (listen/notes.rs). `parts` holds what was read of a long call so far.
+    r#"
+    CREATE TABLE meeting_notes (
+        conversation_id TEXT PRIMARY KEY REFERENCES meetings(conversation_id) ON DELETE CASCADE,
+        state           TEXT NOT NULL,
+        problem         TEXT,
+        model           TEXT,
+        anywhere        INTEGER NOT NULL DEFAULT 0,
+        parts           TEXT NOT NULL DEFAULT '[]',
+        parts_done      INTEGER NOT NULL DEFAULT 0,
+        parts_total     INTEGER NOT NULL DEFAULT 0,
+        edited          INTEGER NOT NULL DEFAULT 0,
+        asked_at        TEXT NOT NULL,
+        written_at      TEXT
+    );
+    CREATE TABLE meeting_items (
+        id              INTEGER PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES meeting_notes(conversation_id) ON DELETE CASCADE,
+        kind            TEXT NOT NULL,
+        text            TEXT NOT NULL,
+        owner           TEXT,
+        due             TEXT,
+        at              REAL,
+        done            INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX idx_meeting_items ON meeting_items(conversation_id, id);
+    CREATE VIRTUAL TABLE meeting_items_fts USING fts5(
+        text,
+        owner,
+        content = 'meeting_items',
+        content_rowid = 'id',
+        tokenize = 'unicode61 remove_diacritics 2'
+    );
+    CREATE TRIGGER meeting_items_fts_insert AFTER INSERT ON meeting_items
+    BEGIN
+        INSERT INTO meeting_items_fts (rowid, text, owner) VALUES (new.id, new.text, new.owner);
+    END;
+    CREATE TRIGGER meeting_items_fts_delete AFTER DELETE ON meeting_items
+    BEGIN
+        INSERT INTO meeting_items_fts (meeting_items_fts, rowid, text, owner) VALUES ('delete', old.id, old.text, old.owner);
+    END;
+    CREATE TRIGGER meeting_items_fts_update AFTER UPDATE OF text, owner ON meeting_items
+    BEGIN
+        INSERT INTO meeting_items_fts (meeting_items_fts, rowid, text, owner) VALUES ('delete', old.id, old.text, old.owner);
+        INSERT INTO meeting_items_fts (rowid, text, owner) VALUES (new.id, new.text, new.owner);
+    END;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

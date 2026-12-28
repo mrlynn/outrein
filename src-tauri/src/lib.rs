@@ -1594,6 +1594,7 @@ fn delete_conversation(state: State<'_, AppState>, id: String) -> AppResult<()> 
     if listen::session::current().is_some_and(|s| s.conversation_id == id) {
         listen::session::stop();
     }
+    listen::scribe::stop(&id);
     db::delete_conversation(&state.db.lock().unwrap(), &id)?;
     scratch::remove(&state.data_dir, &id);
     Ok(())
@@ -4766,7 +4767,7 @@ fn listen_name_speaker(
     speaker: u8,
     name: String,
 ) -> AppResult<()> {
-    listen::meeting::name_speaker(&state.db.lock().unwrap(), &conversation, speaker, &name)
+    listen::notes::name_speaker(&state.db.lock().unwrap(), &conversation, speaker, &name)
 }
 
 /// Starts writing down a call, in a chat of its own. `target` is a call app's
@@ -4828,6 +4829,66 @@ fn search_meetings(
     query: String,
 ) -> AppResult<Vec<listen::library::Found>> {
     listen::library::search(&state.db.lock().unwrap(), &query)
+}
+
+#[tauri::command]
+fn get_meeting_notes(
+    state: State<'_, AppState>,
+    conversation: String,
+) -> AppResult<Option<listen::notes::Notes>> {
+    listen::notes::get(&state.db.lock().unwrap(), &conversation)
+}
+
+/// Puts calls in line for their notes. `anywhere` is a yes to a model that
+/// isn't on this Mac.
+#[tauri::command]
+fn write_meeting_notes(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    conversation: String,
+    model: Option<String>,
+    anywhere: bool,
+) -> AppResult<()> {
+    listen::notes::ask(
+        &state.db.lock().unwrap(),
+        &conversation,
+        model.as_deref().filter(|m| !m.is_empty()),
+        anywhere,
+    )?;
+    listen::scribe::told(&app, &conversation);
+    listen::scribe::wake();
+    Ok(())
+}
+
+/// Saves the notes as the person changed them.
+#[tauri::command]
+fn save_meeting_notes(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    conversation: String,
+    items: Vec<listen::notes::Item>,
+) -> AppResult<()> {
+    listen::notes::edit(&mut state.db.lock().unwrap(), &conversation, &items)?;
+    listen::scribe::told(&app, &conversation);
+    Ok(())
+}
+
+#[tauri::command]
+fn list_follow_ups(state: State<'_, AppState>) -> AppResult<Vec<listen::notes::FollowUp>> {
+    listen::notes::follow_ups(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn tick_follow_up(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    conversation: String,
+    item: i64,
+    done: bool,
+) -> AppResult<()> {
+    listen::notes::tick(&state.db.lock().unwrap(), item, done)?;
+    listen::scribe::told(&app, &conversation);
+    Ok(())
 }
 
 /// Starts a chat in a project: its folder and its model, unless it has none.
@@ -7648,7 +7709,7 @@ pub fn run() {
             let db_path = dir.join(rename::DB_FILE);
             let data_dir = dir.clone();
             let state = AppState::open(dir)?;
-            listen::meeting::close_leftovers(&state.db.lock().unwrap())?;
+            listen::notes::after_quitting(&state.db.lock().unwrap())?;
             {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || loop {
@@ -7667,6 +7728,7 @@ pub fn run() {
             let lab = db::ui_lab(&state.db.lock().unwrap()).unwrap_or(false);
             let quick = quickask::load(&state.db.lock().unwrap()).unwrap_or_default();
             app.manage(state);
+            tauri::async_runtime::spawn(listen::scribe::work(app.handle().clone()));
             app.manage(OpenedRecipeFiles(Mutex::new(Vec::new())));
             app.manage(updater::PendingUpdate::default());
             updater::start_background(app.handle().clone());
@@ -7803,6 +7865,11 @@ pub fn run() {
             get_meeting,
             list_meetings,
             search_meetings,
+            get_meeting_notes,
+            write_meeting_notes,
+            save_meeting_notes,
+            list_follow_ups,
+            tick_follow_up,
             list_models,
             get_runtime_settings,
             set_runtime_settings,

@@ -271,7 +271,11 @@ async fn work(app: AppHandle, id: String, options: Options) {
         let empty = seconds == 0.0
             && meeting::get(&conn, &id).is_ok_and(|m| m.is_none_or(|m| m.lines.is_empty()))
             && crate::db::list_messages(&conn, &id).is_ok_and(|m| m.is_empty());
-        empty && crate::db::delete_conversation(&conn, &id).is_ok()
+        let removed = empty && crate::db::delete_conversation(&conn, &id).is_ok();
+        if !removed {
+            let _ = super::notes::ask_after_call(&conn, &id);
+        }
+        removed
     };
     *SESSION.lock().unwrap() = None;
     let _ = app.emit("listen-state", None::<Listening>);
@@ -284,6 +288,7 @@ async fn work(app: AppHandle, id: String, options: Options) {
         },
     );
     crate::menubar::changed();
+    super::scribe::wake();
 }
 
 fn current_silent(who: Who) -> bool {

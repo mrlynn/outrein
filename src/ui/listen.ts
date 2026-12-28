@@ -166,6 +166,3 @@ export function transcriptText(m: Meeting): string {
   const label = labels(m);
   return m.lines.map((l) => `[${stamp(l.start)}] ${label(l)}: ${l.text}`).join("\n");
 }
-
-/** Asks for the notes. How they are laid out goes along with the transcript (listen/meeting.rs), so asking in other words works too. */
-export const NOTES_PROMPT = "Write the notes for this call.";

@@ -67,6 +67,8 @@ pub enum Kind {
     Import,
     /// An assistant clearing the inbox (jobs.rs).
     Assistant,
+    /// Writing the notes of a call (listen/scribe.rs).
+    Notes,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

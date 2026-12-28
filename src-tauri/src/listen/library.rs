@@ -5,13 +5,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use rusqlite::{Connection, params};
 use serde::Serialize;
 
-use super::{Labels, meeting};
+use super::{Labels, meeting, notes};
 use crate::error::AppResult;
 use crate::search::{MARK_END, MARK_START, fts_query};
 
 /// Meetings one search shows, and lines of each.
 const MEETINGS: usize = 30;
 const LINES: usize = 3;
+/// Lines of its notes.
+const NOTES: usize = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,6 +29,14 @@ pub struct Row {
     pub people: Vec<String>,
     /// Voices nobody has named yet.
     pub unnamed: usize,
+    /// How far the notes are. `None` when nobody asked for any yet.
+    pub notes: Option<notes::State>,
+    pub problem: Option<String>,
+    pub parts_done: u32,
+    pub parts_total: u32,
+    pub summary: Option<String>,
+    /// Follow-ups that aren't ticked off, whoever they are for.
+    pub follow_ups: u32,
 }
 
 /// What was said that matches a search, in one meeting.
@@ -38,6 +48,16 @@ pub struct Found {
     pub lines: Vec<FoundLine>,
     /// How many more lines match.
     pub more: usize,
+    /// What the notes say about it.
+    pub notes: Vec<FoundNote>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundNote {
+    pub kind: notes::Kind,
+    pub snippet: String,
+    pub at: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -54,6 +74,7 @@ struct Group {
     chat: String,
     lines: Vec<(i64, String)>,
     more: usize,
+    notes: Vec<FoundNote>,
 }
 
 /// Newest first.
@@ -76,8 +97,12 @@ pub fn list(conn: &Connection) -> AppResult<Vec<Row>> {
         voices.entry(r.get(0)?).or_default().insert(r.get(1)?);
     }
     let mut stmt = conn.prepare(
-        "SELECT m.conversation_id, c.title, m.app, m.live, m.started_at, m.seconds, c.project_id
+        "SELECT m.conversation_id, c.title, m.app, m.live, m.started_at, m.seconds, c.project_id,
+                n.state, n.problem, COALESCE(n.parts_done, 0), COALESCE(n.parts_total, 0),
+                (SELECT text FROM meeting_items i WHERE i.conversation_id = c.id AND i.kind = 'summary'),
+                (SELECT COUNT(*) FROM meeting_items i WHERE i.conversation_id = c.id AND i.kind = 'todo' AND i.done = 0)
          FROM meetings m JOIN conversations c ON c.id = m.conversation_id
+         LEFT JOIN meeting_notes n ON n.conversation_id = m.conversation_id
          ORDER BY m.started_at DESC, m.rowid DESC",
     )?;
     let rows = stmt.query_map([], |r| {
@@ -102,12 +127,57 @@ pub fn list(conn: &Connection) -> AppResult<Vec<Row>> {
             project_id: r.get(6)?,
             people,
             unnamed,
+            notes: r.get::<_, Option<String>>(7)?.map(|s| notes::State::of(&s)),
+            problem: r.get(8)?,
+            parts_done: r.get(9)?,
+            parts_total: r.get(10)?,
+            summary: r.get(11)?,
+            follow_ups: r.get(12)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Meetings where the words were said, best match first.
+/// What the notes of any call say that matches, best first.
+fn in_notes(conn: &Connection, query: &str) -> AppResult<Vec<Group>> {
+    let mut stmt = conn.prepare(
+        "SELECT i.conversation_id, i.kind, i.at, snippet(meeting_items_fts, 0, ?2, ?3, '…', 24)
+         FROM meeting_items_fts f
+         JOIN meeting_items i ON i.id = f.rowid
+         WHERE meeting_items_fts MATCH ?1
+         ORDER BY bm25(meeting_items_fts), i.id",
+    )?;
+    let hits = stmt.query_map(
+        params![query, MARK_START.to_string(), MARK_END.to_string()],
+        |r| {
+            let note = FoundNote {
+                kind: notes::Kind::of(&r.get::<_, String>(1)?),
+                at: r.get(2)?,
+                snippet: r.get(3)?,
+            };
+            Ok((r.get::<_, String>(0)?, note))
+        },
+    )?;
+    let mut found: Vec<Group> = Vec::new();
+    for hit in hits {
+        let (chat, note) = hit?;
+        match found.iter().position(|g| g.chat == chat) {
+            Some(i) if found[i].notes.len() < NOTES => found[i].notes.push(note),
+            Some(_) => {}
+            None if found.len() < MEETINGS => found.push(Group {
+                chat,
+                lines: Vec::new(),
+                more: 0,
+                notes: vec![note],
+            }),
+            None => {}
+        }
+    }
+    Ok(found)
+}
+
+/// Meetings where the words are in the notes, then those where they were only
+/// said, best match first.
 pub fn search(conn: &Connection, text: &str) -> AppResult<Vec<Found>> {
     let Some(query) = fts_query(text) else {
         return Ok(Vec::new());
@@ -129,7 +199,7 @@ pub fn search(conn: &Connection, text: &str) -> AppResult<Vec<Found>> {
             ))
         },
     )?;
-    let mut found: Vec<Group> = Vec::new();
+    let mut found = in_notes(conn, &query)?;
     for hit in hits {
         let (chat, line, snippet) = hit?;
         match found.iter().position(|g| g.chat == chat) {
@@ -139,6 +209,7 @@ pub fn search(conn: &Connection, text: &str) -> AppResult<Vec<Found>> {
                 chat,
                 lines: vec![(line, snippet)],
                 more: 0,
+                notes: Vec::new(),
             }),
             None => {}
         }
@@ -170,6 +241,7 @@ pub fn search(conn: &Connection, text: &str) -> AppResult<Vec<Found>> {
             conversation_id: group.chat,
             lines,
             more: group.more,
+            notes: group.notes,
         });
     }
     Ok(out)
@@ -282,5 +354,38 @@ mod tests {
         say(&conn, &id, None, 7.0, "We said tomatoes.");
         crate::db::migrate(&conn).unwrap();
         assert_eq!(search(&conn, "tomatoes").unwrap()[0].lines[0].start, 7.0);
+    }
+
+    #[test]
+    fn a_search_reads_the_notes_and_a_row_sums_them_up() {
+        let mut conn = crate::db::open_in_memory().unwrap();
+        let item = |kind, text: &str| notes::Item {
+            id: 0,
+            kind,
+            text: text.into(),
+            owner: Some("Theo".into()),
+            due: None,
+            at: Some(4.0),
+            done: false,
+        };
+        let said = notes::tests::call(&conn, &[(None, 4.0, "The invoice is late.")]);
+        let noted = notes::tests::call(&conn, &[(None, 4.0, "It is late.")]);
+        notes::ask(&conn, &noted, Some("ollama::m"), false).unwrap();
+        let items = [
+            item(notes::Kind::Summary, "About money."),
+            item(notes::Kind::Todo, "Send the invoice"),
+        ];
+        notes::finish(&mut conn, &noted, &items).unwrap();
+        let found = search(&conn, "invoice").unwrap();
+        let ids: Vec<&str> = found.iter().map(|f| f.conversation_id.as_str()).collect();
+        assert_eq!(ids, [&noted, &said]);
+        assert_eq!(found[0].notes[0].kind, notes::Kind::Todo);
+        assert!(found[0].lines.is_empty() && found[1].notes.is_empty());
+        assert_eq!(search(&conn, "theo").unwrap().len(), 1);
+        let row = list(&conn).unwrap();
+        let row = row.iter().find(|r| r.conversation_id == noted).unwrap();
+        assert_eq!(row.notes, Some(notes::State::Done));
+        assert_eq!(row.summary.as_deref(), Some("About money."));
+        assert_eq!(row.follow_ups, 1);
     }
 }
