@@ -2508,7 +2508,7 @@ export default function App() {
         section: "Go",
         title: "Connect Apps",
         icon: <ConnectIcon />,
-        keywords: "calendar reminders connectors integrations events todo google icloud",
+        keywords: "calendar reminders contacts connectors integrations events todo google icloud",
         run: openConnect,
       },
       {

@@ -31,6 +31,7 @@ fn kind(app: App) -> EKEntityType {
     match app {
         App::Calendar => EKEntityType::Event,
         App::Reminders => EKEntityType::Reminder,
+        App::Contacts => unreachable!("Contacts uses CNContactStore, not EventKit"),
     }
 }
 
@@ -236,6 +237,9 @@ impl Organizer for Mac {
     }
 
     fn access(&self, app: App) -> Access {
+        if app == App::Contacts {
+            return super::contacts::access();
+        }
         // SAFETY: a class method that only reads the current state.
         match unsafe { EKEventStore::authorizationStatusForEntityType(kind(app)) } {
             EKAuthorizationStatus::NotDetermined => Access::NotAsked,
@@ -245,6 +249,9 @@ impl Organizer for Mac {
     }
 
     fn request(&self, app: App) -> Result<Access, String> {
+        if app == App::Contacts {
+            return super::contacts::request();
+        }
         if self.access(app) != Access::NotAsked {
             return Ok(self.access(app));
         }
@@ -265,6 +272,7 @@ impl Organizer for Mac {
                     App::Reminders => {
                         s.requestFullAccessToRemindersWithCompletion(RcBlock::as_ptr(&done))
                     }
+                    App::Contacts => unreachable!("Contacts asks through CNContactStore"),
                 }
             } else {
                 #[allow(deprecated)]
@@ -279,6 +287,9 @@ impl Organizer for Mac {
     }
 
     fn places(&self, app: App) -> Result<Vec<Place>, String> {
+        if app == App::Contacts {
+            return super::contacts::places();
+        }
         autoreleasepool(|_| {
             let s = store();
             // SAFETY: getters on calendars of a live store.
@@ -457,12 +468,21 @@ impl Organizer for Mac {
             save_reminder(&s, &r)
         })
     }
+
+    fn contacts(&self) -> Result<Vec<super::Contact>, String> {
+        super::contacts::contacts()
+    }
+
+    fn contact(&self, id: &str) -> Result<super::Contact, String> {
+        super::contacts::contact(id)
+    }
 }
 
 pub fn open_privacy(app: App) {
     let pane = match app {
         App::Calendar => "Privacy_Calendars",
         App::Reminders => "Privacy_Reminders",
+        App::Contacts => "Privacy_Contacts",
     };
     let _ = std::process::Command::new("/usr/bin/open")
         .arg(format!(

@@ -25,6 +25,7 @@ const state = (calendar: Partial<ConnectedApps["apps"][0]> = {}, notion: WebApp 
   apps: [
     { app: "calendar", on: false, access: "notAsked", places: [], ...calendar },
     { app: "reminders", on: false, access: "notAsked", places: [] },
+    { app: "contacts", on: false, access: "notAsked", places: [] },
   ],
   web: [notion],
 });
@@ -67,6 +68,54 @@ describe("ConnectView", () => {
     render(<ConnectView onTry={() => {}} onOpenPlugins={() => {}} />);
     await userEvent.click(await screen.findByRole("button", { name: "Connect Calendar" }));
     expect((await screen.findByRole("alert")).textContent).toContain("macOS didn't get an answer.");
+  });
+
+  it("connects Contacts, says what it found, and offers something to ask", async () => {
+    const accounts = [
+      { name: "iCloud", account: "iCloud", writable: false },
+      { name: "Google", account: "Google", writable: false },
+    ];
+    const connected: ConnectedApps = {
+      ...state(),
+      apps: [
+        { app: "calendar", on: false, access: "notAsked", places: [] },
+        { app: "reminders", on: false, access: "notAsked", places: [] },
+        { app: "contacts", on: true, access: "granted", places: accounts },
+      ],
+    };
+    vi.spyOn(api, "getConnectedApps").mockResolvedValue(state());
+    const connect = vi.spyOn(api, "connectApp").mockResolvedValue(connected);
+    const onTry = vi.fn();
+    render(<ConnectView onTry={onTry} onOpenPlugins={() => {}} />);
+    expect(await screen.findByRole("group", { name: "Contacts" })).toBeTruthy();
+    expect(screen.getByText("Look up a name, email, phone or birthday.")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Connect Contacts" }));
+    expect(connect).toHaveBeenCalledWith("contacts");
+    const card = screen.getByRole("group", { name: "Contacts" });
+    expect(await within(card).findByText("2 accounts from iCloud and Google.")).toBeTruthy();
+    await userEvent.click(within(card).getByRole("button", { name: "What's Sam's email?" }));
+    expect(onTry).toHaveBeenCalledWith("What's Sam's email?");
+    expect(within(card).getByRole("button", { name: "Whose birthday is this month?" })).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Disconnect Contacts" })).toBeTruthy();
+  });
+
+  it("points to Privacy settings when macOS keeps Contacts out", async () => {
+    const open = vi.spyOn(api, "openAppPrivacy").mockResolvedValue();
+    const denied: ConnectedApps = {
+      ...state(),
+      apps: [
+        { app: "calendar", on: false, access: "notAsked", places: [] },
+        { app: "reminders", on: false, access: "notAsked", places: [] },
+        { app: "contacts", on: true, access: "denied", places: [] },
+      ],
+    };
+    render(<ConnectView fixture={denied} onTry={() => {}} onOpenPlugins={() => {}} />);
+    const card = screen.getByRole("group", { name: "Contacts" });
+    expect(within(card).queryByRole("button", { name: "Connect Contacts" })).toBeNull();
+    expect(within(card).queryByText("Connected")).toBeNull();
+    expect(within(card).getByText(/macOS is keeping Outrein out of Contacts/)).toBeTruthy();
+    await userEvent.click(within(card).getByRole("button", { name: "Open Privacy Settings" }));
+    expect(open).toHaveBeenCalledWith("contacts");
   });
 });
 

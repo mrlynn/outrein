@@ -448,6 +448,8 @@ const AFTER_READING: &[&str] = &[
     "find_tools",
     "calendar_read",
     "reminders_read",
+    "contacts_search",
+    "contacts_get",
 ];
 
 fn unattended() -> Option<Unattended> {

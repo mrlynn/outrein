@@ -182,6 +182,7 @@ export interface ToolGroup {
 const MAC_APPS: [string, string][] = [
   ["Calendar", "calendar_"],
   ["Reminders", "reminders_"],
+  ["Contacts", "contacts_"],
 ];
 
 function plainly(tool: string): string {

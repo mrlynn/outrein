@@ -1,4 +1,4 @@
-//! A calendar and reminders in memory, for tests.
+//! A calendar, reminders and contacts in memory, for tests.
 
 use std::sync::Mutex;
 
@@ -10,6 +10,7 @@ pub struct Fake {
     pub access: Access,
     pub events: Mutex<Vec<Event>>,
     pub reminders: Mutex<Vec<Reminder>>,
+    pub contacts: Mutex<Vec<Contact>>,
 }
 
 pub fn at(text: &str) -> NaiveDateTime {
@@ -52,6 +53,51 @@ impl Default for Fake {
             repeats: false,
         };
         let due = |t: &str, timed| Some(When { at: at(t), timed });
+        let labeled = |label: &str, value: &str| Labeled {
+            label: label.into(),
+            value: value.into(),
+        };
+        let sam = Contact {
+            id: "sam".into(),
+            name: "Sam Rivera".into(),
+            given: "Sam".into(),
+            family: "Rivera".into(),
+            organization: Some("Garden Club".into()),
+            emails: vec![labeled("home", "sam@example.com")],
+            phones: vec![labeled("mobile", "555-0101")],
+            addresses: vec![labeled("home", "12 High St, Town")],
+            birthday: Some(Birthday {
+                month: 12,
+                day: 14,
+                year: Some(1990),
+            }),
+        };
+        let ada = Contact {
+            id: "ada".into(),
+            name: "Ada Moss".into(),
+            given: "Ada".into(),
+            family: "Moss".into(),
+            organization: None,
+            emails: vec![labeled("work", "ada@example.com")],
+            phones: vec![labeled("mobile", "555-0142")],
+            addresses: Vec::new(),
+            birthday: Some(Birthday {
+                month: 3,
+                day: 2,
+                year: None,
+            }),
+        };
+        let bo = Contact {
+            id: "bo".into(),
+            name: "Bo Chen".into(),
+            given: "Bo".into(),
+            family: "Chen".into(),
+            organization: Some("Library".into()),
+            emails: Vec::new(),
+            phones: vec![labeled("home", "555-0199")],
+            addresses: Vec::new(),
+            birthday: None,
+        };
         Fake {
             access: Access::Granted,
             events: Mutex::new(vec![dentist, standup, trip]),
@@ -60,6 +106,7 @@ impl Default for Fake {
                 reminder("p", "Pay rent", "Home", due("2026-12-24 00:00", false)),
                 reminder("c", "Call Ada", "Home", due("2026-12-25 17:00", true)),
             ]),
+            contacts: Mutex::new(vec![sam, ada, bo]),
         }
     }
 }
@@ -78,12 +125,17 @@ impl Organizer for Fake {
         let names: &[(&str, bool)] = match app {
             App::Calendar => &[("Home", true), ("Work", true), ("Holidays", false)],
             App::Reminders => &[("Home", true), ("Shopping", true)],
+            App::Contacts => &[("iCloud", false), ("Google", false)],
         };
         Ok(names
             .iter()
             .map(|(name, writable)| Place {
                 name: (*name).into(),
-                account: "iCloud".into(),
+                account: if app == App::Contacts {
+                    (*name).into()
+                } else {
+                    "iCloud".into()
+                },
                 writable: *writable,
             })
             .collect())
@@ -188,5 +240,17 @@ impl Organizer for Fake {
             r.done = done;
         }
         Ok(r.clone())
+    }
+    fn contacts(&self) -> Result<Vec<Contact>, String> {
+        Ok(self.contacts.lock().unwrap().clone())
+    }
+    fn contact(&self, id: &str) -> Result<Contact, String> {
+        self.contacts
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|c| c.id == id)
+            .cloned()
+            .ok_or_else(|| "gone".into())
     }
 }

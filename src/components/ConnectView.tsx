@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import ChecklistIcon from "@mui/icons-material/ChecklistRounded";
+import PersonIcon from "@mui/icons-material/PersonRounded";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import CheckIcon from "@mui/icons-material/CheckRounded";
@@ -33,6 +34,13 @@ const ABOUT: Record<ConnectedAppId, { name: string; line: string; covers: string
     covers: "Includes every list in the Reminders app.",
     place: ["list", "lists"],
     tries: ["What do I need to do today?", "Which reminders are overdue?"],
+  },
+  contacts: {
+    name: "Contacts",
+    line: "Look up a name, email, phone or birthday.",
+    covers: "Includes contacts from any iCloud, Google or Exchange account you've added to Contacts on this Mac.",
+    place: ["account", "accounts"],
+    tries: ["What's Sam's email?", "Whose birthday is this month?"],
   },
 };
 
@@ -78,25 +86,38 @@ const SQUARE = {
   justifyContent: "center",
 } as const;
 
-/** A small calendar page with today's date, or a checklist. */
+/** A small calendar page with today's date, a checklist, or a person. */
 function AppMark({ app }: { app: ConnectedAppId }) {
   const now = new Date();
-  return (
-    <Box aria-hidden sx={SQUARE}>
-      {app === "calendar" ? (
-        <>
+  switch (app) {
+    case "calendar":
+      return (
+        <Box aria-hidden sx={SQUARE}>
           <Typography component="span" sx={{ fontSize: 11, lineHeight: 1.2, fontWeight: 600 }}>
             {now.toLocaleDateString("en-US", { month: "short" })}
           </Typography>
           <Typography component="span" className="oh-display" sx={{ fontSize: 22, lineHeight: 1.1, color: "var(--oh-label)" }}>
             {now.getDate()}
           </Typography>
-        </>
-      ) : (
-        <ChecklistIcon sx={{ fontSize: 26 }} />
-      )}
-    </Box>
-  );
+        </Box>
+      );
+    case "reminders":
+      return (
+        <Box aria-hidden sx={SQUARE}>
+          <ChecklistIcon sx={{ fontSize: 26 }} />
+        </Box>
+      );
+    case "contacts":
+      return (
+        <Box aria-hidden sx={SQUARE}>
+          <PersonIcon sx={{ fontSize: 26 }} />
+        </Box>
+      );
+    default: {
+      const _exhaustive: never = app;
+      return _exhaustive;
+    }
+  }
 }
 
 /** "3 calendars from iCloud and Google" */
@@ -419,7 +440,7 @@ export function ConnectView({ onTry, onOpenPlugins, fixture, fixtureCode }: Prop
               <FinePrint>There is no account to sign in to. macOS asks you once.</FinePrint>
             </>
           ) : (
-            <Typography sx={{ color: "var(--oh-label-2)" }}>Calendar and Reminders can only be connected on a Mac.</Typography>
+            <Typography sx={{ color: "var(--oh-label-2)" }}>Calendar, Reminders and Contacts can only be connected on a Mac.</Typography>
           )}
           <Box sx={{ mt: `${space[6]}px` }}>
             <SectionHeader>On the web</SectionHeader>
