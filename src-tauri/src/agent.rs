@@ -3275,7 +3275,7 @@ async fn run_verify(
     );
     use crate::completion::{Verification, VerificationStatus};
     let blocked = !ok
-        && (output == HEADLESS_REFUSAL
+        && (output.starts_with(HEADLESS_REFUSAL)
             || output.contains("has blocked")
             || output.contains("denied this tool call"));
     let status = if blocked {
@@ -4214,13 +4214,20 @@ async fn run_one(
     let shell_command = (perm_name == "run_shell")
         .then(|| call.arguments.get("command").and_then(Value::as_str))
         .flatten();
+    // In a goal, the parts of a command that no rule allows.
+    let mut without_a_rule = Vec::new();
     let rule_match = match shell_command {
         Some(cmd) => {
             let mut rules = crate::rules::list(&state.db.lock().unwrap())?;
-            if let Some(guard) = goal_guard() {
+            let guard = goal_guard();
+            // A goal works in its own folder, so a line may start by moving
+            // to a folder inside it.
+            let folder = ctx.workspace.filter(|_| guard.is_some());
+            if let Some(guard) = &guard {
                 rules.extend(guard.rules.iter().cloned());
+                without_a_rule = crate::rules::without_a_rule(&rules, cmd, folder);
             }
-            crate::rules::evaluate_rules(&rules, cmd)
+            crate::rules::evaluate_rules_in(&rules, cmd, folder)
         }
         None => None,
     };
@@ -4595,7 +4602,14 @@ async fn run_one(
                 "Ask refused (headless)",
                 shell_command.unwrap_or(&call.name),
             );
-            return Ok((false, HEADLESS_REFUSAL.into()));
+            let mut refusal = HEADLESS_REFUSAL.to_string();
+            if !without_a_rule.is_empty() {
+                refusal.push_str(&format!(
+                    " Not allowed here: `{}`. A command without that may run.",
+                    without_a_rule.join("`, `")
+                ));
+            }
+            return Ok((false, refusal));
         }
         Permission::Ask => {
             let (tx, rx) = oneshot::channel();
@@ -7308,6 +7322,56 @@ pub(crate) mod tests {
             db::get_workspace(&state.db.lock().unwrap(), &conv.id).unwrap(),
             Some(repo.display().to_string())
         );
+    }
+
+    #[tokio::test]
+    async fn a_goal_may_start_a_command_in_a_subfolder() {
+        let Some(repo) = crate::git::tests::repo() else {
+            return;
+        };
+        std::fs::create_dir_all(repo.join("web")).unwrap();
+        std::fs::write(repo.join("web/page.txt"), "hello\n").unwrap();
+        crate::git::commit_all(&repo, "Add web").unwrap();
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"run_shell\",\"arguments\":{\"command\":\"cd web && cat page.txt\"}}},{\"function\":{\"name\":\"run_shell\",\"arguments\":{\"command\":\"cd web && cat page.txt | sort -u\"}}},{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"a.txt\",\"content\":\"fixed\\n\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Wrote fixed into a.txt.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = db::create_conversation(
+            &state.db.lock().unwrap(),
+            None,
+            Some(repo.display().to_string()),
+        )
+        .unwrap();
+        let goal =
+            crate::goal::create(&state, &conv.id, goal_spec("grep -q fixed a.txt", 3)).unwrap();
+        let (emit, _) = goal_emit();
+        let done = crate::goal::run(
+            &state,
+            &goal.id,
+            crate::goal::RunOptions {
+                model: "m".into(),
+                plan_by_person: false,
+                more_turns: None,
+            },
+            emit,
+        )
+        .await
+        .unwrap();
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let tools: Vec<_> = msgs.iter().filter(|m| m.role == "tool").collect();
+        assert_eq!(tools[0].tool_ok, Some(true), "{}", tools[0].content);
+        assert!(tools[0].content.contains("hello"), "{}", tools[0].content);
+        // A refusal still reads as one, and names what stopped it.
+        assert_eq!(tools[1].tool_ok, Some(false));
+        assert!(tools[1].content.starts_with(HEADLESS_REFUSAL));
+        assert!(
+            tools[1].content.contains("Not allowed here: `sort -u`."),
+            "{}",
+            tools[1].content
+        );
+        crate::goal::discard(&state, &done.id).unwrap();
     }
 
     #[tokio::test]

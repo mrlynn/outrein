@@ -19,6 +19,8 @@
 //! The rules are stored as JSON in the settings table, so no migration is
 //! needed.
 
+use std::path::Path;
+
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
@@ -107,6 +109,17 @@ pub fn evaluate(conn: &Connection, command: &str) -> AppResult<Option<RuleMatch>
 }
 
 pub fn evaluate_rules(rules: &[CommandRule], command: &str) -> Option<RuleMatch> {
+    evaluate_rules_in(rules, command, None)
+}
+
+/// Like [`evaluate_rules`]. With `folder`, where the command starts, a line may
+/// first `cd` to a folder inside it without a rule for that `cd`. Deny and ask
+/// rules still see every part, and every other part still needs its own allow.
+pub fn evaluate_rules_in(
+    rules: &[CommandRule],
+    command: &str,
+    folder: Option<&Path>,
+) -> Option<RuleMatch> {
     if rules.is_empty() {
         return None;
     }
@@ -153,16 +166,69 @@ pub fn evaluate_rules(rules: &[CommandRule], command: &str) -> Option<RuleMatch>
         return None;
     }
     let mut allowed = Vec::new();
-    for part in &parts {
+    for part in &parts[free_parts(&parts, folder)..] {
         let rule = of(Permission::Allow).find(|r| glob_match(&r.pattern, part))?;
         if !allowed.contains(&rule.pattern) {
             allowed.push(rule.pattern.clone());
         }
     }
+    if allowed.is_empty() {
+        return None;
+    }
     Some(RuleMatch {
         action: Permission::Allow,
         patterns: allowed,
     })
+}
+
+/// The parts of a command that no allow rule covers, for saying what stopped it.
+pub fn without_a_rule(rules: &[CommandRule], command: &str, folder: Option<&Path>) -> Vec<String> {
+    let parts = split_command(command);
+    let free = free_parts(&parts, folder);
+    parts
+        .into_iter()
+        .skip(free)
+        .filter(|part| {
+            !rules
+                .iter()
+                .any(|r| r.action == Permission::Allow && glob_match(&r.pattern, part))
+        })
+        .collect()
+}
+
+/// How many parts at the start need no allow rule: one, for a `cd` that stays
+/// inside `folder`, or none.
+fn free_parts(parts: &[String], folder: Option<&Path>) -> usize {
+    let stays = folder
+        .zip(parts.first())
+        .is_some_and(|(folder, part)| cd_stays_inside(part, folder));
+    usize::from(stays)
+}
+
+/// True for `cd DIR` when DIR is a real folder inside `folder`, links followed.
+/// Anything the shell would expand, and any `..`, is left to the rules.
+fn cd_stays_inside(part: &str, folder: &Path) -> bool {
+    let Some(arg) = part.strip_prefix("cd ") else {
+        return false;
+    };
+    let quoted = ['\'', '"']
+        .iter()
+        .find_map(|q| arg.strip_prefix(*q)?.strip_suffix(*q));
+    let plain = |c: char| c.is_alphanumeric() || "/._-+@".contains(c);
+    let dir = quoted.unwrap_or(arg);
+    if dir.is_empty()
+        || dir.starts_with('-')
+        || !dir
+            .chars()
+            .all(|c| plain(c) || (quoted.is_some() && c == ' '))
+        || dir.split('/').any(|s| s == "..")
+    {
+        return false;
+    }
+    match (folder.canonicalize(), folder.join(dir).canonicalize()) {
+        (Ok(root), Ok(to)) => to.is_dir() && to.starts_with(root),
+        _ => false,
+    }
 }
 
 /// A starting pattern for "save a rule" on the approval card: the program and
@@ -455,5 +521,55 @@ mod tests {
         remove(&conn, &r.id).unwrap();
         assert!(list(&conn).unwrap().is_empty());
         assert_eq!(evaluate(&conn, "npm test").unwrap(), None);
+    }
+
+    #[test]
+    fn a_first_cd_inside_the_folder_needs_no_rule() {
+        let root = std::env::temp_dir().join(format!("oh-rules-{}", uuid::Uuid::new_v4()));
+        let work = root.join("my work");
+        std::fs::create_dir_all(work.join("app/src")).unwrap();
+        std::fs::create_dir_all(root.join("elsewhere")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("elsewhere"), work.join("link")).unwrap();
+        let at = |cmd: &str| evaluate_rules_in(&rules(), cmd, Some(&work)).map(|m| m.action);
+        let full = work.join("app").display().to_string();
+
+        assert_eq!(at("cd app && npm test"), Some(Permission::Allow));
+        assert_eq!(at("cd ./app/src; ls -la"), Some(Permission::Allow));
+        assert_eq!(
+            at(&format!("cd \"{full}\" && npm test")),
+            Some(Permission::Allow)
+        );
+        // Everything after it still needs a rule, and the other rules still win.
+        assert_eq!(at("cd app && node x.js"), None);
+        assert_eq!(at("cd app && npm test && node x.js"), None);
+        assert_eq!(at("cd app && rm -rf src"), Some(Permission::Deny));
+        assert_eq!(at("cd app && git push"), Some(Permission::Ask));
+        // Only the first part, and only a folder that is really inside.
+        for cmd in [
+            "cd app",
+            "npm test && cd app && npm test",
+            "cd .. && npm test",
+            "cd app/../.. && npm test",
+            "cd / && npm test",
+            "cd ~ && npm test",
+            "cd - && npm test",
+            "cd $HOME && npm test",
+            "cd \"$HOME\" && npm test",
+            "cd $(pwd) && npm test",
+            "cd missing && npm test",
+            "cd link && npm test",
+            "cd app > out && npm test",
+            "cd && npm test",
+        ] {
+            assert_eq!(at(cmd), None, "{cmd}");
+        }
+        // Without a folder nothing changes.
+        assert_eq!(action("cd app && npm test"), None);
+        assert_eq!(
+            without_a_rule(&rules(), "cd app && npm test | sort -u", Some(&work)),
+            ["sort -u"]
+        );
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

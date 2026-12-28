@@ -1843,7 +1843,7 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         .map(|m| ToolCallSummary {
             name: m.tool_name.clone().unwrap_or_default(),
             ok: m.tool_ok.unwrap_or(false),
-            refused: m.content == agent::HEADLESS_REFUSAL,
+            refused: m.content.starts_with(agent::HEADLESS_REFUSAL),
         })
         .collect();
     let tokens_per_second = *tps.lock().unwrap();
