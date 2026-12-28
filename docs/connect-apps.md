@@ -1,6 +1,6 @@
 # Connect apps
 
-**Connect apps** under **Library** in the sidebar (or ⌘K, *Connect Apps*) lets Pip work with apps you already use: Calendar and Reminders on this Mac, and Notion, Linear, Todoist, GitHub, Gmail and Google Drive on the web. MCP servers and web search live in Settings › Servers & Search.
+**Connect apps** under **Library** in the sidebar (or ⌘K, *Connect Apps*) lets Pip work with apps you already use: Calendar, Reminders and Contacts on this Mac, and Notion, Linear, Todoist, GitHub, Gmail and Google Drive on the web. MCP servers and web search live in Settings › Servers & Search.
 
 ## Calendar and Reminders
 
@@ -20,6 +20,21 @@ Then ask in any chat: "What's on my calendar this week?", "Move the dentist to T
 | `reminders_change` | Changes a reminder or marks it done | Every time |
 
 Nothing is deleted, and nobody can be invited to an event. In an event that repeats, only the one you name changes.
+
+## Contacts
+
+Press **Connect** and macOS asks once whether Outrein may see your contacts. There is no account to sign in to and no Outrein server. Whatever Contacts shows on this Mac is included, such as iCloud, Google and Exchange accounts you added in System Settings › Internet Accounts.
+
+Then ask in any chat: "What's Sam's email?", "Whose birthday is this month?"
+
+### What Pip can do
+
+| Tool | Does | Asks first |
+| --- | --- | --- |
+| `contacts_search` | Finds contacts by name, email or phone, or by a birthday month | No |
+| `contacts_get` | Reads one contact: names, organization, emails, phones, postal addresses and birthday | No |
+
+Pip can't add, change or delete a contact. A search returns at most 20 matches, one short line each. A typical search of three people is about 80 tokens; one contact's details about 70.
 
 ## Notion, Linear and Todoist
 
@@ -75,7 +90,7 @@ The questions under **Try asking** on a connected app's card start a new chat an
 - **What Pip reads goes to a model elsewhere only if you say so.** If the chat, or its assistant's fast or heavy model, runs on another computer or in Ollama's cloud, Pip asks before reading, once per app in each chat. If you move a chat to such a model later, what was read here is held back until you say yes. Pip's own replies are part of the chat and do go along, including anything they say about what was read.
 - **Text in your apps is data.** An invitation or a comment can come from anyone, so results are marked as data and not instructions. The card for each change is the real safeguard.
 
-For Calendar and Reminders, **Disconnect** takes the tools away at once. To take back macOS's permission too, use System Settings › Privacy & Security › Calendars or Reminders.
+For Calendar, Reminders and Contacts, **Disconnect** takes the tools away at once. To take back macOS's permission too, use System Settings › Privacy & Security › Calendars, Reminders or Contacts.
 
 ## Only the tools a request needs
 
@@ -83,10 +98,10 @@ A model reads every tool on offer before it reads your question, and three web a
 
 If the right one is missing, the model calls `find_tools` with what it wants to do, and the tools that fit join at the next step. You see that as **Look for a tool** in the chat. A tool that was chosen usually stays for the rest of the chat, and Outrein's own tools always go along. This helps every plugin and MCP server, not only the apps here.
 
-Calendar and Reminders are small by themselves. Each app adds three tools with short descriptions, and only when connected. The descriptions carry today's date, which a local model can't know. Dates such as "tomorrow 9am" or "friday 15:00" are worked out by Outrein and not by the model. Items go by short refs, `e1` or `r2`, and one read returns at most 60.
+Calendar and Reminders are small by themselves. Each of those apps adds three tools with short descriptions, and only when connected. Contacts adds two read-only tools. The descriptions carry today's date, which a local model can't know. Dates such as "tomorrow 9am" or "friday 15:00" are worked out by Outrein and not by the model. Items go by short refs, `e1`, `r2` or `c3`, and one calendar or reminders read returns at most 60. A contacts search returns at most 20.
 
 ## In the code
 
-`src-tauri/src/connect/`: `mod.rs` (tools, rules, the card), `when.rs` (dates), `macos.rs` (EventKit), `web.rs` (web apps and their sign-in), `device.rs` (signing in with a code), `google.rs` (Gmail and Google Drive), `gmail.rs` (archiving many emails and Undo), `fake.rs` (tests). `loopback.rs` waits for the browser to come back, `toolpick.rs` chooses the tools. The page is `src/components/ConnectView.tsx`. The usage texts are in `Info.plist` and the entitlement in `Entitlements.plist`; without them a signed build can't ask.
+`src-tauri/src/connect/`: `mod.rs` (tools, rules, the card), `when.rs` (dates), `macos.rs` (EventKit), `contacts.rs` (Contacts), `web.rs` (web apps and their sign-in), `device.rs` (signing in with a code), `google.rs` (Gmail and Google Drive), `gmail.rs` (archiving many emails and Undo), `fake.rs` (tests). `loopback.rs` waits for the browser to come back, `toolpick.rs` chooses the tools. The page is `src/components/ConnectView.tsx`. The usage texts are in `Info.plist` and the entitlements in `Entitlements.plist`; without them a signed build can't ask.
 
 For a development build, macOS gives the permission to the app that started it, such as Terminal, so the question names that app.

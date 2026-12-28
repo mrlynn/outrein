@@ -16,5 +16,7 @@
   <string>So Pip can tell you what you need to do, and add or finish reminders when you say yes.</string>
   <key>NSRemindersUsageDescription</key>
   <string>So Pip can tell you what you need to do, and add or finish reminders when you say yes.</string>
+  <key>NSContactsUsageDescription</key>
+  <string>So Pip can look up a name, email, phone or birthday in Contacts when you ask. Nothing is changed.</string>
 </dict>
 </plist>

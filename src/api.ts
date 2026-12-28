@@ -874,7 +874,7 @@ export interface AppAsk {
   bundleId: string;
 }
 
-export type ConnectedAppId = "calendar" | "reminders";
+export type ConnectedAppId = "calendar" | "reminders" | "contacts";
 
 /** One app on the Connect apps page. */
 export interface ConnectedApp {

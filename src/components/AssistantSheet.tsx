@@ -176,7 +176,7 @@ export function AssistantSheet({ open, models, currentModel, start, startTab, on
     (fixture ? Promise.resolve(fixture.tools) : api.listToolSettings())
       .then((t) => live && setTools(t))
       .catch(() => {});
-    (fixture ? Promise.resolve(fixture.macApps ?? []) : api.getConnectedApps().then((c) => c.apps.filter((a) => a.on).map((a) => (a.app === "calendar" ? "Calendar" : "Reminders"))))
+    (fixture ? Promise.resolve(fixture.macApps ?? []) : api.getConnectedApps().then((c) => c.apps.filter((a) => a.on).map((a) => (a.app === "calendar" ? "Calendar" : a.app === "reminders" ? "Reminders" : "Contacts"))))
       .then((a) => live && setMacApps(a))
       .catch(() => {});
     return () => {

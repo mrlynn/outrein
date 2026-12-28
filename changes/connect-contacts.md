@@ -1,0 +1,1 @@
+- **Connect Contacts.** Connect apps can look up a name, email, phone or birthday in Contacts on this Mac. Pip can search and read; it can't add, change or delete a contact. macOS asks you once. A model that runs somewhere else sees nothing from Contacts until you say so.

@@ -23,6 +23,7 @@ import AppsIcon from "@mui/icons-material/AppsOutlined";
 import TouchAppIcon from "@mui/icons-material/TouchAppOutlined";
 import CalendarIcon from "@mui/icons-material/CalendarMonthOutlined";
 import ChecklistIcon from "@mui/icons-material/ChecklistRounded";
+import PersonIcon from "@mui/icons-material/PersonRounded";
 import PersonAddIcon from "@mui/icons-material/PersonAddAltOutlined";
 import KeyboardIcon from "@mui/icons-material/KeyboardOutlined";
 import {
@@ -199,6 +200,10 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
       return { verb: "Change event", object: [a.title, a.start].filter(Boolean).join(" · "), Icon: CalendarIcon };
     case "reminders_read":
       return { verb: "Read reminders", object: [a.query && `“${a.query}”`, a.list, a.due_by && `due by ${a.due_by}`].filter(Boolean).join(" · "), Icon: ChecklistIcon };
+    case "contacts_search":
+      return { verb: "Search contacts", object: [a.query && `“${a.query}”`, a.birthday].filter(Boolean).join(" · "), Icon: PersonIcon };
+    case "contacts_get":
+      return { verb: "Read contact", object: a.contact ?? "", Icon: PersonIcon };
     case "reminders_add":
       return { verb: "Add reminder", object: [a.title, a.due].filter(Boolean).join(" · "), Icon: ChecklistIcon };
     case "reminders_change":

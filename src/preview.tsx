@@ -1169,6 +1169,7 @@ const CONNECT_OFF: ConnectedApps = {
   apps: [
     { app: "calendar", on: false, access: "notAsked", places: [] },
     { app: "reminders", on: false, access: "notAsked", places: [] },
+    { app: "contacts", on: false, access: "notAsked", places: [] },
   ],
   web: [
     { app: "notion", name: "Notion", on: false, ready: false, signedOut: false },
@@ -1193,6 +1194,15 @@ const CONNECT_ON: ConnectedApps = {
       ],
     },
     { app: "reminders", on: false, access: "denied", places: [] },
+    {
+      app: "contacts",
+      on: true,
+      access: "granted",
+      places: [
+        { name: "iCloud", account: "iCloud", writable: false },
+        { name: "Google", account: "Google", writable: false },
+      ],
+    },
   ],
   web: [
     { app: "notion", name: "Notion", on: true, ready: true, signedOut: false },

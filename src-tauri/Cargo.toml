@@ -73,6 +73,8 @@ objc2 = "0.6"
 block2 = "0.6"
 # Calendar and Reminders (connect/macos.rs).
 objc2-event-kit = { version = "0.3", default-features = false, features = ["std", "block2", "EKAlarm", "EKCalendar", "EKCalendarItem", "EKEvent", "EKEventStore", "EKObject", "EKParticipant", "EKReminder", "EKSource", "EKTypes"] }
+# Contacts (connect/contacts.rs). Same objc2 line as EventKit.
+objc2-contacts = { version = "0.3", default-features = false, features = ["std", "block2", "CNContact", "CNContactFetchRequest", "CNContactStore", "CNContainer", "CNLabeledValue", "CNPhoneNumber", "CNPostalAddress", "CNFetchRequest"] }
 # Hearing a call app's sound (listen/macos.rs).
 dispatch2 = "0.3"
 objc2-core-audio = "0.3"
