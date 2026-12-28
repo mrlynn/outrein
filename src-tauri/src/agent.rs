@@ -3277,7 +3277,7 @@ async fn run_verify(
     );
     use crate::completion::{Verification, VerificationStatus};
     let blocked = !ok
-        && (output == HEADLESS_REFUSAL
+        && (output.starts_with(HEADLESS_REFUSAL)
             || output.contains("has blocked")
             || output.contains("denied this tool call"));
     let status = if blocked {
@@ -4216,13 +4216,20 @@ async fn run_one(
     let shell_command = (perm_name == "run_shell")
         .then(|| call.arguments.get("command").and_then(Value::as_str))
         .flatten();
+    // In a goal, the parts of a command that no rule allows.
+    let mut without_a_rule = Vec::new();
     let rule_match = match shell_command {
         Some(cmd) => {
             let mut rules = crate::rules::list(&state.db.lock().unwrap())?;
-            if let Some(guard) = goal_guard() {
+            let guard = goal_guard();
+            // A goal works in its own folder, so a line may start by moving
+            // to a folder inside it.
+            let folder = ctx.workspace.filter(|_| guard.is_some());
+            if let Some(guard) = &guard {
                 rules.extend(guard.rules.iter().cloned());
+                without_a_rule = crate::rules::without_a_rule(&rules, cmd, folder);
             }
-            crate::rules::evaluate_rules(&rules, cmd)
+            crate::rules::evaluate_rules_in(&rules, cmd, folder)
         }
         None => None,
     };
@@ -4597,7 +4604,14 @@ async fn run_one(
                 "Ask refused (headless)",
                 shell_command.unwrap_or(&call.name),
             );
-            return Ok((false, HEADLESS_REFUSAL.into()));
+            let mut refusal = HEADLESS_REFUSAL.to_string();
+            if !without_a_rule.is_empty() {
+                refusal.push_str(&format!(
+                    " Not allowed here: `{}`. A command without that may run.",
+                    without_a_rule.join("`, `")
+                ));
+            }
+            return Ok((false, refusal));
         }
         Permission::Ask => {
             let (tx, rx) = oneshot::channel();
@@ -6749,6 +6763,7 @@ pub(crate) mod tests {
             stuck_turns: stuck,
             check_timeout_secs: 30,
             plan_first: false,
+            self_review: false,
             allow_ask: false,
             worktree: true,
             folder: None,
@@ -7310,6 +7325,139 @@ pub(crate) mod tests {
             db::get_workspace(&state.db.lock().unwrap(), &conv.id).unwrap(),
             Some(repo.display().to_string())
         );
+    }
+
+    /// Runs a goal that reviews itself, with these edits of a.txt per turn, and
+    /// returns it with what the model was sent.
+    async fn reviewed_goal(
+        turns: &[Option<&str>],
+        change: impl Fn(&mut crate::goal::GoalSpec),
+    ) -> Option<(crate::goal::Goal, Vec<String>)> {
+        let repo = crate::git::tests::repo()?;
+        let mut replies = Vec::new();
+        for text in turns {
+            if let Some(text) = text {
+                let call = serde_json::json!({"message": {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "write_file", "arguments": {"path": "a.txt", "content": text}}}]}, "done": true});
+                replies.push(format!("{call}\n"));
+            }
+            replies.push("{\"message\":{\"role\":\"assistant\",\"content\":\"Looked it over.\"},\"done\":true}\n".into());
+        }
+        let (url, seen) = fake_ollama(replies).await;
+        let state = state_for(&url);
+        let conv = db::create_conversation(
+            &state.db.lock().unwrap(),
+            None,
+            Some(repo.display().to_string()),
+        )
+        .unwrap();
+        let mut spec = goal_spec("grep -q fixed a.txt", 3);
+        spec.self_review = true;
+        change(&mut spec);
+        let goal = crate::goal::create(&state, &conv.id, spec).unwrap();
+        let (emit, _) = goal_emit();
+        let options = crate::goal::RunOptions {
+            model: "m".into(),
+            plan_by_person: false,
+            more_turns: None,
+        };
+        let done = crate::goal::run(&state, &goal.id, options, emit)
+            .await
+            .unwrap();
+        crate::goal::discard(&state, &done.id).unwrap();
+        let seen = seen.lock().unwrap().clone();
+        Some((done, seen))
+    }
+
+    #[tokio::test]
+    async fn a_goal_reviews_its_own_change_once_the_check_passes() {
+        let Some((done, seen)) = reviewed_goal(&[Some("fixed\n"), None], |_| {}).await else {
+            return;
+        };
+        assert_eq!(done.status, crate::goal::GoalStatus::Passed);
+        assert_eq!(done.turns, 2);
+        let review: Vec<bool> = done.progress.iter().map(|e| e.review).collect();
+        assert_eq!(review, [false, false, true]);
+        assert!(done.reason.unwrap().contains("reviewed its own change"));
+        let last = seen.last().unwrap();
+        assert!(last.contains("review your own change") && last.contains("+fixed"));
+    }
+
+    #[tokio::test]
+    async fn a_review_that_breaks_the_check_is_worked_on_and_not_repeated() {
+        let turns = [Some("fixed\n"), Some("oops\n"), Some("fixed again\n")];
+        let Some((done, _)) = reviewed_goal(&turns, |_| {}).await else {
+            return;
+        };
+        assert_eq!(done.status, crate::goal::GoalStatus::Passed);
+        assert_eq!(done.turns, 3);
+        assert_eq!(done.progress.iter().filter(|e| e.review).count(), 1);
+
+        let two = |s: &mut crate::goal::GoalSpec| s.max_turns = 2;
+        let (done, _) = reviewed_goal(&turns[..2], two).await.unwrap();
+        assert_eq!(done.status, crate::goal::GoalStatus::Budget);
+        let reason = done.reason.unwrap();
+        assert!(reason.contains("did pass after turn 1"), "{reason}");
+    }
+
+    #[tokio::test]
+    async fn a_goal_with_no_turn_left_passes_without_a_review() {
+        let one = |s: &mut crate::goal::GoalSpec| s.max_turns = 1;
+        let Some((done, _)) = reviewed_goal(&[Some("fixed\n")], one).await else {
+            return;
+        };
+        assert_eq!(done.status, crate::goal::GoalStatus::Passed);
+        assert_eq!(done.turns, 1);
+        assert!(!done.reason.unwrap().contains("review"));
+    }
+
+    #[tokio::test]
+    async fn a_goal_may_start_a_command_in_a_subfolder() {
+        let Some(repo) = crate::git::tests::repo() else {
+            return;
+        };
+        std::fs::create_dir_all(repo.join("web")).unwrap();
+        std::fs::write(repo.join("web/page.txt"), "hello\n").unwrap();
+        crate::git::commit_all(&repo, "Add web").unwrap();
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"run_shell\",\"arguments\":{\"command\":\"cd web && cat page.txt\"}}},{\"function\":{\"name\":\"run_shell\",\"arguments\":{\"command\":\"cd web && cat page.txt | sort -u\"}}},{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"a.txt\",\"content\":\"fixed\\n\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Wrote fixed into a.txt.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = db::create_conversation(
+            &state.db.lock().unwrap(),
+            None,
+            Some(repo.display().to_string()),
+        )
+        .unwrap();
+        let goal =
+            crate::goal::create(&state, &conv.id, goal_spec("grep -q fixed a.txt", 3)).unwrap();
+        let (emit, _) = goal_emit();
+        let done = crate::goal::run(
+            &state,
+            &goal.id,
+            crate::goal::RunOptions {
+                model: "m".into(),
+                plan_by_person: false,
+                more_turns: None,
+            },
+            emit,
+        )
+        .await
+        .unwrap();
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let tools: Vec<_> = msgs.iter().filter(|m| m.role == "tool").collect();
+        assert_eq!(tools[0].tool_ok, Some(true), "{}", tools[0].content);
+        assert!(tools[0].content.contains("hello"), "{}", tools[0].content);
+        // A refusal still reads as one, and names what stopped it.
+        assert_eq!(tools[1].tool_ok, Some(false));
+        assert!(tools[1].content.starts_with(HEADLESS_REFUSAL));
+        assert!(
+            tools[1].content.contains("Not allowed here: `sort -u`."),
+            "{}",
+            tools[1].content
+        );
+        crate::goal::discard(&state, &done.id).unwrap();
     }
 
     #[tokio::test]

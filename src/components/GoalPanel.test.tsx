@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { formatDuration, formatTokens, GoalPanel, goalStatusLabel, goalTitle } from "./GoalPanel";
-import { GOAL_PASSED, GOAL_RUNNING } from "../goal/fixture";
+import { GOAL_PASSED, GOAL_REVIEWED, GOAL_RUNNING } from "../goal/fixture";
 
 const handlers = () => ({
   onStop: vi.fn(),
@@ -105,5 +105,13 @@ describe("GoalPanel setup output", () => {
     expect(screen.queryByText(/npm error code EPERM/)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Show output" }));
     expect(screen.getByText(/npm error code EPERM/)).toBeTruthy();
+  });
+
+  it("names the turn in which the goal reviewed its own change", () => {
+    const h = handlers();
+    render(<GoalPanel goal={GOAL_REVIEWED} {...h} />);
+    expect(screen.getByText("Review")).toBeTruthy();
+    expect(screen.queryByText("Turn 4")).toBeNull();
+    expect(goalStatusLabel({ ...GOAL_RUNNING, phase: "reviewing" })).toContain("reviewing its change");
   });
 });

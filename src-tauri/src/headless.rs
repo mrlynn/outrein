@@ -1000,6 +1000,9 @@ struct GoalCmd {
     /// Plan with read-only tools first. Headless goals approve the plan as proposed.
     #[arg(long, value_enum, default_value = "on")]
     plan: Toggle,
+    /// Once the check passes, take one more turn to review the change.
+    #[arg(long, value_enum, default_value = "on")]
+    self_review: Toggle,
     /// What other tool calls set to Ask become. File edits in the worktree,
     /// cargo, npm and git add/commit run either way; pushes never do.
     #[arg(long, value_enum, default_value = "deny")]
@@ -1843,7 +1846,7 @@ async fn run_prompt(state: &AppState, cmd: RunCmd, out: Out) -> AppResult<Outcom
         .map(|m| ToolCallSummary {
             name: m.tool_name.clone().unwrap_or_default(),
             ok: m.tool_ok.unwrap_or(false),
-            refused: m.content == agent::HEADLESS_REFUSAL,
+            refused: m.content.starts_with(agent::HEADLESS_REFUSAL),
         })
         .collect();
     let tokens_per_second = *tps.lock().unwrap();
@@ -1955,6 +1958,7 @@ async fn run_goal(state: &AppState, cmd: GoalCmd, out: Out) -> AppResult<Outcome
                     stuck_turns: cmd.stuck_turns,
                     check_timeout_secs: cmd.check_timeout,
                     plan_first: cmd.plan.on(),
+                    self_review: cmd.self_review.on(),
                     allow_ask: cmd.ask == AskArg::Allow,
                     worktree: !cmd.in_place,
                     folder: None,

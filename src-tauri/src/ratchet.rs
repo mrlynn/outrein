@@ -1516,6 +1516,8 @@ async fn code_cycle(
         stuck_turns: 3,
         check_timeout_secs: 30 * 60,
         plan_first: true,
+        // A cycle measures and judges the change itself.
+        self_review: false,
         allow_ask: false,
         worktree: true,
         folder: None,
@@ -1838,6 +1840,8 @@ async fn project_cycle(
         stuck_turns: 3,
         check_timeout_secs: 30 * 60,
         plan_first: true,
+        // A cycle measures and judges the change itself.
+        self_review: false,
         allow_ask: false,
         worktree: true,
         folder: None,

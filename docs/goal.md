@@ -15,22 +15,23 @@ check: cargo test --manifest-path src-tauri/Cargo.toml && npm test
 2. **Baseline.** The check runs before any work. If it already passes, the goal stops there without changing anything, because a check that passes before any work can't show when the goal is met (a build passes with a runtime error in it). Pick a check that fails now, such as a test that reproduces the problem. Otherwise the first turn sees how it fails.
 3. **Plan.** With "Plan first" on, the first turn plans with read-only tools and waits for you to approve, edit or reject the plan, once. Rejecting it stops the goal. Headless goals approve the plan as proposed. Planning gets at most 20 read steps (fewer if the tool step limit is lower); with 3 left the model is reminded, and the last step offers no tools, so it has to answer with a plan.
 4. **Turns.** Each turn is an ordinary agent turn in the chat, so it shows up in Runs with its full trace. After it ends, Outrein commits what changed (`Goal turn 3: …`), runs the check, and writes a progress entry: check result, files changed, commit, tokens, time, and the model's own progress note. The next turn's message carries the check's output and the last few progress entries.
-5. **Stop.** The goal stops when:
-   - the check passes (**passed**),
+5. **Self-review.** Once the check passes, the goal takes one more turn. The model gets its whole change back and looks for what a check can miss: something the goal asked for that isn't there, ordinary use that no longer works, a test that only passes on this computer, leftovers. It fixes what it finds, and the check runs again. If the review breaks the check, the goal keeps working. It happens once, only with a branch, and only when turns, time and tokens are left. Turn it off with **Review its own change before it finishes** (`--self-review off`). It is no substitute for your own review. Ratchet's goals skip it, because each cycle measures the change itself.
+6. **Stop.** The goal stops when:
+   - the check passes, and the review below is done (**passed**),
    - it runs out of turns, minutes or tokens (**out of budget**),
    - several turns in a row (3 by default) change no files or leave the check failing exactly the same way (**stuck**),
    - you press Stop or reject the plan (**stopped**),
    - the model errors twice in a row, or setup fails (**failed**).
-6. **Review.** You get the diff from where the goal started, the progress log, and each turn's trace. **Merge** merges the branch into the checkout it came from (with a merge commit; it refuses if that checkout has uncommitted changes or is on another branch, and undoes a merge that conflicts), then removes the worktree and branch. **Discard** deletes both. A goal that stopped can **Continue** with a fresh budget.
+7. **Review.** You get the diff from where the goal started, the progress log, and each turn's trace. **Merge** merges the branch into the checkout it came from (with a merge commit; it refuses if that checkout has uncommitted changes or is on another branch, and undoes a merge that conflicts), then removes the worktree and branch. **Discard** deletes both. A goal that stopped can **Continue** with a fresh budget.
 
 ## Guard rails
 
 Every goal turn runs unattended under extra command rules, on top of yours:
 
 - **Denied:** `git push`, `git reset --hard`, `git clean`, `git switch`, `git checkout -b`, `git rebase`, `git merge`, `git worktree`, `git branch -d/-D`, `git remote`, `rm -rf`, `sudo`.
-- **Allowed without asking:** `cargo`, `npm`, `npx`, `git status/diff/log/show/add/commit`, `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, and the goal's own check and setup commands.
+- **Allowed without asking:** `cargo`, `npm`, `npx`, `git status/diff/log/show/add/commit`, `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, and the goal's own check and setup commands, also with `2>&1`. A command may start with `cd` to a folder inside the goal's own folder, such as `cd src-tauri && cargo test`.
 - **File edits** (`write_file`, `search_replace`) run without asking, since they stay inside the worktree. A tool you set to Deny stays denied.
-- **Everything else set to Ask** is refused by default, and the model is told to find another way. Turn on "Run other Ask tools" (`--ask allow`) to let them run.
+- **Everything else set to Ask** is refused by default, and the model is told which part wasn't allowed and to find another way. Turn on "Run other Ask tools" (`--ask allow`) to let them run.
 
 Your own command rules and hooks still apply, and a deny from any of them wins. These are tripwires, not a sandbox: a shell command could still reach outside the worktree, so keep the macOS shell sandbox on unless the check needs it off. The check and setup commands run with the same sandbox setting as the agent's shell.
 
@@ -56,6 +57,6 @@ outrein goal "Make the CSV importer accept quoted newlines" \
   --max-turns 20 --max-minutes 60 --jsonl
 ```
 
-Options: `--setup CMD`, `--max-tokens N`, `--stuck-turns N`, `--check-timeout SECS`, `--plan on|off`, `--ask deny|allow`, `--in-place` (work in the folder itself, no branch, nothing committed), `--resume ID` (continue a goal that stopped), `--profile NAME`, `--no-mcp`.
+Options: `--setup CMD`, `--max-tokens N`, `--stuck-turns N`, `--check-timeout SECS`, `--plan on|off`, `--self-review on|off`, `--ask deny|allow`, `--in-place` (work in the folder itself, no branch, nothing committed), `--resume ID` (continue a goal that stopped), `--profile NAME`, `--no-mcp`.
 
 The result is the goal (status, reason, branch, progress log) plus `diffStat`. The exit code is 0 when the check passed and 3 when it didn't. The branch is left for you; merge it with git, or open the chat in the app and use Merge. `outrein list goals` prints every goal.

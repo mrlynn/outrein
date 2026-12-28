@@ -3,7 +3,8 @@
 //!
 //! "Done" is never the model's say-so. After every turn the harness runs the
 //! check command itself, records a progress entry, and stops only when:
-//! - the check passes (`passed`),
+//! - the check passes (`passed`), after one more turn in which the model
+//!   reviews its own change, when the goal asks for that,
 //! - a turn, time or token budget runs out (`budget`),
 //! - several turns in a row change nothing or leave the check failing the
 //!   same way (`stuck`),
@@ -52,6 +53,8 @@ const MAX_ERRORS_IN_A_ROW: u32 = 2;
 const ENTRY_OUTPUT: usize = 2 * 1024;
 /// Check output handed to the model in the next turn's prompt.
 const PROMPT_OUTPUT: usize = 6 * 1024;
+/// The goal's own diff shown to the model when it reviews its change.
+const REVIEW_PATCH: usize = 12 * 1024;
 const NOTE_CHARS: usize = 600;
 /// Progress entries repeated in each prompt; older ones are summarised by count.
 const PROMPT_HISTORY: usize = 8;
@@ -137,6 +140,11 @@ pub struct GoalSpec {
     /// Plan with read-only tools first; the plan is approved once.
     #[serde(default = "yes")]
     pub plan_first: bool,
+    /// Once the check passes, take one more turn in which the model reviews
+    /// its own change, since a check rarely sees everything the goal asks for.
+    /// Needs a branch, and turns and time left.
+    #[serde(default = "yes")]
+    pub self_review: bool,
     /// Tool calls set to Ask run as if approved. Off refuses them, except file
     /// edits in the worktree and the commands in [`GUARD_ALLOW`].
     #[serde(default)]
@@ -268,6 +276,9 @@ pub struct ProgressEntry {
     pub seconds: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace_id: Option<String>,
+    /// True for the turn in which the model reviewed its own change.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub review: bool,
     /// Set when the turn ended with an error instead of a reply.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -283,7 +294,7 @@ pub struct Goal {
     /// Why the goal stopped, in a sentence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// `setup`, `working` or `checking` while running.
+    /// `setup`, `working`, `reviewing` or `checking` while running.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase: Option<String>,
     /// Where the turns work: the worktree, or the folder itself.
@@ -738,6 +749,8 @@ pub fn guard_rules(spec: &GoalSpec) -> Vec<CommandRule> {
     {
         // Each part of a compound command is checked on its own.
         rules.push(rule(n + i, cmd, Permission::Allow));
+        // Models often add this to read the whole output. It writes no file.
+        rules.push(rule(n + 100 + i, &format!("{cmd} 2>&1"), Permission::Allow));
         for (j, part) in cmd.split("&&").enumerate() {
             let part = part.trim();
             if !part.is_empty() {
@@ -1066,6 +1079,31 @@ pub fn continue_prompt(goal: &Goal, last_output: Option<&str>) -> String {
     out
 }
 
+/// The message for the one turn after the check passes, in which the model
+/// reviews its own change. `base` is the commit the goal started from.
+pub fn review_prompt(goal: &Goal, base: &str, stat: &str, patch: &str) -> String {
+    let shown = if patch.len() <= REVIEW_PATCH {
+        patch.trim_end().to_string()
+    } else {
+        let mut cut = REVIEW_PATCH;
+        while !patch.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        format!(
+            "{}\n\n(The rest is cut. Read it with `git diff {base}`.)",
+            &patch[..cut]
+        )
+    };
+    format!(
+        "Goal turn {} of {}. The check passes now, and this is the last turn. A passing check sees only part of the work, so review your own change before it goes to a person.\n\nGoal: {}\n\nEverything you changed:\n```\n{}\n```\n```diff\n{shown}\n```\n\nRead the code around the change again and answer these for yourself:\n1. Does it do everything the goal asks, including any test the goal asks for?\n2. Who else uses the code you changed? Follow one ordinary case, where the problem never came up, through the new code. The result must be the same as before.\n3. Would a new test fail without the change, and pass on another computer and system?\n4. Is anything left over, such as debug output or an unrelated edit?\n\nFix what is wrong, then run the tests for the files you changed. If nothing is wrong, change nothing. {} End with a short note: what you looked at, and what you fixed or are still unsure of.",
+        goal.turns + 1,
+        goal.turn_limit,
+        goal.spec.objective,
+        stat.trim_end(),
+        where_note(goal)
+    )
+}
+
 // ---------------------------------------------------------------- create
 
 /// Starts a goal in a chat: makes its worktree, points the chat at it, and
@@ -1311,14 +1349,35 @@ fn finish(
     goal: &mut Goal,
     emit: &Emit,
     status: GoalStatus,
-    reason: String,
+    mut reason: String,
 ) -> AppResult<()> {
+    // Only a review turn follows a passing check, so say what it undid.
+    if status != GoalStatus::Passed
+        && !goal.spec.keep_passing
+        && let Some(e) = goal.progress.iter().rfind(|e| e.turn > 0 && e.check_passed)
+    {
+        reason.push_str(&format!(
+            " The check did pass after turn {}, before it reviewed its change.",
+            e.turn
+        ));
+    }
     goal.status = status;
     goal.reason = Some(reason.clone());
     goal.phase = None;
     persist(state, goal, emit)?;
     emit_notice(emit, &format!("Goal {}: {reason}", status.label()));
     Ok(())
+}
+
+/// The review turn's message, or None when the goal doesn't want one, has had
+/// it, or has no branch to read a diff from.
+fn review_turn(goal: &Goal) -> Option<String> {
+    if !goal.spec.self_review || !goal.commits || goal.progress.iter().any(|e| e.review) {
+        return None;
+    }
+    let base = goal.base_sha.as_deref()?;
+    let (stat, patch) = git::diff_since(Path::new(&goal.workspace), base).ok()?;
+    (!patch.trim().is_empty()).then(|| review_prompt(goal, base, &stat, &patch))
 }
 
 /// Runs a goal until its check passes or something stops it. Returns the goal
@@ -1411,6 +1470,7 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
             tokens: 0,
             seconds: 0.0,
             trace_id: None,
+            review: false,
             error: None,
         });
         if check.passed && !goal.spec.keep_passing {
@@ -1428,6 +1488,8 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
     // A stuck turn may hand the rest of the goal to a bigger model.
     let mut model = opts.model.clone();
     let may_hand_off = crate::handoff::load(&state.db.lock().unwrap())?.unattended;
+    // The message for the review turn, set once the check has passed.
+    let mut review: Option<String> = None;
     loop {
         goal.elapsed_secs = base_elapsed + run_started.elapsed().as_secs();
         if slot.stopped() {
@@ -1449,13 +1511,17 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
 
         let n = goal.turns + 1;
         let planning = n == 1 && goal.spec.plan_first && goal.plan.is_none();
-        let prompt = if goal.turns == 0 {
+        let review_message = review.take();
+        let reviewing = review_message.is_some();
+        let prompt = if let Some(prompt) = review_message {
+            prompt
+        } else if goal.turns == 0 {
             let baseline = goal.progress.last().cloned();
             first_prompt(&goal, baseline.as_ref().zip(last_output.as_deref()))
         } else {
             continue_prompt(&goal, last_output.as_deref())
         };
-        goal.phase = Some("working".into());
+        goal.phase = Some(if reviewing { "reviewing" } else { "working" }.into());
         persist(state, &mut goal, &emit)?;
 
         let plan_before = {
@@ -1592,6 +1658,7 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
                 tokens,
                 seconds,
                 trace_id: trace.map(|t| t.id),
+                review: reviewing,
                 error,
             });
             finish(
@@ -1627,19 +1694,32 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
             tokens,
             seconds,
             trace_id: trace.map(|t| t.id),
+            review: reviewing,
             error: error.clone(),
         });
         goal.elapsed_secs = base_elapsed + run_started.elapsed().as_secs();
         // Keep-passing goals are done only once they have changed something.
         let changed = !goal.spec.keep_passing || goal.progress.iter().any(|e| e.files_changed > 0);
         if check.passed && changed {
-            finish(
-                state,
-                &mut goal,
-                &emit,
-                GoalStatus::Passed,
-                format!("The check passed after {n} turns."),
-            )?;
+            let left = budget_stop(&goal, run_started.elapsed(), goal.tokens - tokens_at_start);
+            if left.is_none()
+                && let Some(prompt) = review_turn(&goal)
+            {
+                review = Some(prompt);
+                last_output = Some(check.output);
+                errors_in_a_row = 0;
+                persist(state, &mut goal, &emit)?;
+                emit_notice(
+                    &emit,
+                    "The check passes. The goal takes one more turn to review its own change.",
+                );
+                continue;
+            }
+            let mut reason = format!("The check passed after {n} turns.");
+            if reviewing && error.is_none() {
+                reason.push_str(" In the last one it reviewed its own change.");
+            }
+            finish(state, &mut goal, &emit, GoalStatus::Passed, reason)?;
             break;
         }
         if errors_in_a_row >= MAX_ERRORS_IN_A_ROW {
@@ -1796,6 +1876,7 @@ mod tests {
             stuck_turns: 3,
             check_timeout_secs: 60,
             plan_first: true,
+            self_review: true,
             allow_ask: false,
             worktree: true,
             folder: None,
@@ -1819,6 +1900,7 @@ mod tests {
             tokens: 10,
             seconds: 1.0,
             trace_id: None,
+            review: false,
             error: None,
         }
     }
@@ -1875,6 +1957,7 @@ mod tests {
             serde_json::from_value(json!({"objective": "x", "checkCommand": "true"})).unwrap();
         assert_eq!(parsed.max_turns, DEFAULT_MAX_TURNS);
         assert!(parsed.plan_first && parsed.worktree && !parsed.allow_ask);
+        assert!(parsed.self_review);
     }
 
     #[test]
@@ -1952,6 +2035,17 @@ mod tests {
         assert_eq!(eval("curl https://example.com"), None);
         // Deny wins over allow inside one line.
         assert_eq!(eval("git add . && git push"), Some(Permission::Deny));
+        // The check may be read whole, but not sent to a file.
+        let mut own = spec();
+        own.check_command = "python3 /checks/one.py .".into();
+        let rules = guard_rules(&own);
+        let eval = |cmd: &str| crate::rules::evaluate_rules(&rules, cmd).map(|m| m.action);
+        assert_eq!(
+            eval("python3 /checks/one.py . 2>&1 | tail -20"),
+            Some(Permission::Allow)
+        );
+        assert_eq!(eval("python3 /checks/one.py . > out.txt"), None);
+        assert_eq!(eval("python3 /checks/two.py . 2>&1"), None);
     }
 
     #[test]
@@ -1973,6 +2067,19 @@ mod tests {
         assert!(next.contains("- Turn 1: 2 files changed"));
         assert!(next.contains("changed no files"));
         assert!(!next.contains("Turn 0"));
+    }
+
+    #[test]
+    fn review_prompt_shows_the_goal_and_the_change() {
+        let g = goal_with(vec![entry(1, 1, "x")]);
+        let text = review_prompt(&g, "abc", " a.txt | 1 +", "+fixed");
+        assert!(text.starts_with("Goal turn 2 of 5."), "{text}");
+        assert!(text.contains("Make the tests pass") && text.contains("+fixed"));
+        assert!(!text.contains("The rest is cut"));
+        // A long change is cut on a character, and says how to read the rest.
+        let long = "é".repeat(REVIEW_PATCH);
+        let text = review_prompt(&g, "abc", "", &long);
+        assert!(text.contains("git diff abc") && text.len() < REVIEW_PATCH + 3000);
     }
 
     fn temp_project(files: &[(&str, &str)]) -> PathBuf {
