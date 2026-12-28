@@ -242,7 +242,7 @@ Fix, size M, medium risk.
 
 A Stop button on the Test screen is optional.
 
-**Model.** None has qualified yet, under [the rules above](#qualifying-a-model). `qwen4` was tried first and passed 1 of 3 on 2026-12-28, so it didn't qualify. The maintainer then chose to give Qwen3-Coder-30B-A3B-Instruct-4bit one try at the same tasks, with the same limits and the same bar. Every try is reported on [#174](https://github.com/mrlynn/outrein/issues/174). The bar for this pilot, fixed before any run:
+**Model.** None has qualified yet, under [the rules above](#qualifying-a-model). On 2026-12-28 `qwen4` passed 1 of 3 tries. Qwen3-Coder-30B-A3B-Instruct-4bit then got the same tasks, limits and bar, and passed 0 of 2, so its round ended early. The pilot waits for a model that qualifies. Every try is reported on [#174](https://github.com/mrlynn/outrein/issues/174). The bar for this pilot, fixed before any run:
 
 - Three small Rust tasks in a repository of this size, one try each.
 - Each try is one goal with 12 turns and 30 minutes, a 32,768-token context and up to 8,192 output tokens a step, with handoff off.
