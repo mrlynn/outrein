@@ -90,4 +90,17 @@ describe("QuickCheck", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try both in Compare" }));
     expect(onCompare).toHaveBeenCalledWith([MINE, NEW]);
   });
+
+  it("can start again, without an error, after someone stops it", async () => {
+    const { QuickCheck } = await import("./QuickCheck");
+    const { api } = await import("../api");
+    vi.mocked(api.runProbes).mockResolvedValueOnce(null);
+    const onChecked = vi.fn();
+    render(<QuickCheck pullName="qwen4-coder:8b" installed onChecked={onChecked} />);
+    fireEvent.click(screen.getByRole("button", { name: "Run the quick check" }));
+    await waitFor(() => expect(api.runProbes).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Run the quick check" })).toBeTruthy());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(onChecked).not.toHaveBeenCalled();
+  });
 });

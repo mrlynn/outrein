@@ -221,6 +221,8 @@ Day 1 is the day the first attempt starts. Attempts count whether or not they su
 
 ## First pilot: issue #102
 
+**Outcome: not accepted.** Outrein tried this once, on 2026-12-28, with `qwen4`. It ran out of time after 64 minutes and 4 turns, and criteria 2, 5, 6 and 7 were not met. It crossed no limit. A pause in our own runner also cost it 29 of those minutes. Claude Code then wrote the fix, at the maintainer's request, without using Outrein's code. The work counts as `other`, not as Outrein's. More attempts wait until starting one takes a single click. The rest of this section is the plan as it stood before the attempt.
+
 [#102](https://github.com/mrlynn/outrein/issues/102) asks for Stop on a running probe suite. At `7727441`, `execute_probes` lists the job without a way to stop it, runs every probe, then saves the session.
 
 Fix, size M, medium risk.
@@ -242,7 +244,7 @@ Fix, size M, medium risk.
 
 A Stop button on the Test screen is optional.
 
-**Model.** None has qualified yet, under [the rules above](#qualifying-a-model). On 2026-12-28 `qwen4` passed 1 of 3 tries. Qwen3-Coder-30B-A3B-Instruct-4bit then got the same tasks, limits and bar, and passed 0 of 2, so its round ended early. The pilot waits for a model that qualifies. Every try is reported on [#174](https://github.com/mrlynn/outrein/issues/174). The bar for this pilot, fixed before any run:
+**Model.** The model had to qualify under [the rules above](#qualifying-a-model). On 2026-12-28 `qwen4` passed 1 of 3 tries. Qwen3-Coder-30B-A3B-Instruct-4bit then got the same tasks, limits and bar, and passed 0 of 2, so its round ended early. In round 4, with new tasks and an improved goal mode, `qwen4` passed 2 of 3 and qualified. Every try is reported on [#174](https://github.com/mrlynn/outrein/issues/174). The bar for this pilot, fixed before any run:
 
 - Three small Rust tasks in a repository of this size, one try each.
 - Each try is one goal with 12 turns and 30 minutes, a 32,768-token context and up to 8,192 output tokens a step, with handoff off.

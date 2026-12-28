@@ -1,0 +1,1 @@
+- **Stop a test run.** The Test screen has a **Stop** button while probes run, and so do **Running now** and **Activity**. What was under way ends, and nothing half-finished is saved. In the terminal, Control-C ends `outrein probes` cleanly.

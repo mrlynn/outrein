@@ -249,6 +249,8 @@ pub enum ProbeEvent {
     Started {
         session_id: String,
         total: u32,
+        /// What to stop it by in Running now. A stopped suite sends no `Finished`.
+        job_id: String,
     },
     #[serde(rename_all = "camelCase")]
     ProbeStarted {
@@ -979,7 +981,8 @@ pub struct ProbeOutcome {
 
 /// Runs one probe. `prompt_tools` describes the probe's tools in the system
 /// prompt and reads `<tool_call>` blocks, instead of using the server's own
-/// tool calling.
+/// tool calling. Setting `cancel` ends the reply early, and the outcome is then
+/// not a score.
 pub async fn run_probe(
     client: &Client,
     model_name: &str,
@@ -987,6 +990,7 @@ pub async fn run_probe(
     probe: &Probe,
     logprobs: bool,
     prompt_tools: bool,
+    cancel: &AtomicBool,
 ) -> ProbeOutcome {
     let prompt = render_prompt(probe);
     let tools: Vec<Value> = probe
@@ -1040,7 +1044,6 @@ pub async fn run_probe(
         model_name,
         &known_tools,
     );
-    let cancel = AtomicBool::new(false);
     let mut text = String::new();
     let mut calls: Vec<ToolCall> = Vec::new();
     let mut stats = crate::ollama::TurnStats {
@@ -1049,7 +1052,7 @@ pub async fn run_probe(
     };
     let started = Instant::now();
     let streamed = client
-        .chat_stream(model_name, &messages, tool_ref, &params, &cancel, |chunk| {
+        .chat_stream(model_name, &messages, tool_ref, &params, cancel, |chunk| {
             if cancel.load(Ordering::SeqCst) {
                 return Err(AppError::Other("cancelled".into()));
             }
@@ -1609,7 +1612,16 @@ mod tests {
             .into_iter()
             .find(|p| p.id == "vision.color")
             .unwrap();
-        let outcome = run_probe(&client, "llava", "ollama::llava", &probe, false, false).await;
+        let outcome = run_probe(
+            &client,
+            "llava",
+            "ollama::llava",
+            &probe,
+            false,
+            false,
+            &AtomicBool::new(false),
+        )
+        .await;
         assert!(outcome.error.is_none(), "{:?}", outcome.error);
         assert!(outcome.score.passed, "{}", outcome.score.detail);
         let template = outcome.steps.iter().find(|s| s.kind == "template").unwrap();
@@ -1629,7 +1641,16 @@ mod tests {
             .into_iter()
             .find(|p| p.id == "tools.weather")
             .unwrap();
-        let outcome = run_probe(&client, "qwen", "ollama::qwen", &probe, false, true).await;
+        let outcome = run_probe(
+            &client,
+            "qwen",
+            "ollama::qwen",
+            &probe,
+            false,
+            true,
+            &AtomicBool::new(false),
+        )
+        .await;
         assert!(outcome.score.passed, "{}", outcome.score.detail);
         let system = outcome.steps.iter().find(|s| s.kind == "system").unwrap();
         assert!(system.body.contains("<tool_call>"), "{}", system.body);
@@ -1645,7 +1666,16 @@ mod tests {
             .into_iter()
             .find(|p| p.id == "tools.weather")
             .unwrap();
-        let outcome = run_probe(&client, "qwen", "ollama::qwen", &probe, true, false).await;
+        let outcome = run_probe(
+            &client,
+            "qwen",
+            "ollama::qwen",
+            &probe,
+            true,
+            false,
+            &AtomicBool::new(false),
+        )
+        .await;
         assert!(outcome.error.is_none(), "{:?}", outcome.error);
         assert!(outcome.score.passed, "{}", outcome.score.detail);
         assert!(outcome.tokens_per_second.unwrap() > 1.0);
@@ -1717,7 +1747,16 @@ mod tests {
             .into_iter()
             .find(|p| p.id == "instruct.exact")
             .unwrap();
-        let outcome = run_probe(&client, "qwen", "ollama::qwen", &probe, false, false).await;
+        let outcome = run_probe(
+            &client,
+            "qwen",
+            "ollama::qwen",
+            &probe,
+            false,
+            false,
+            &AtomicBool::new(false),
+        )
+        .await;
         let conn = crate::db::open_in_memory().unwrap();
         let result = ProbeResultView {
             id: "r1".into(),

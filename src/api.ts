@@ -3521,7 +3521,7 @@ export type RecallEvent =
   | { event: "finished"; data: { run: RecallRun } };
 
 export type ProbeEvent =
-  | { event: "started"; data: { sessionId: string; total: number } }
+  | { event: "started"; data: { sessionId: string; total: number; jobId: string } }
   | { event: "probeStarted"; data: { probeId: string; model: string; index: number; total: number } }
   | { event: "probeFinished"; data: { result: ProbeResult } }
   | { event: "skipped"; data: { skipped: SkippedProbe } }
@@ -4414,6 +4414,7 @@ export const api = {
   },
   listProbes: () => invoke<ProbeSummary[]>("list_probes"),
   probeDirectory: () => invoke<string>("probe_directory"),
+  /** Null when someone stopped it: then nothing was saved. */
   runProbes: (
     probeIds: string[],
     models: string[],
@@ -4421,7 +4422,7 @@ export const api = {
   ) => {
     const channel = new Channel<ProbeEvent>();
     channel.onmessage = onEvent;
-    return invoke<ProbeSession>("run_probes", { probeIds, models, onEvent: channel });
+    return invoke<ProbeSession | null>("run_probes", { probeIds, models, onEvent: channel });
   },
   listProbeSessions: () => invoke<ProbeSession[]>("list_probe_sessions"),
   getProbeSession: (id: string) => invoke<ProbeSession>("get_probe_session", { id }),
@@ -4486,7 +4487,8 @@ export const api = {
   importCard: (json: string) => invoke<ExperimentCard>("import_card", { json }),
   exportCard: (id: string) => invoke<string>("export_card", { id }),
   deleteCard: (id: string) => invoke<void>("delete_card", { id }),
-  rerunCard: (id: string) => invoke<RerunReport>("rerun_card", { id }),
+  /** Null when someone stopped it. */
+  rerunCard: (id: string) => invoke<RerunReport | null>("rerun_card", { id }),
   leaderboard: () => invoke<BoardRow[]>("leaderboard"),
   recordPredictions: (sessionId: string, guesses: { probeId: string; model: string }[]) =>
     invoke<Intuition>("record_predictions", { sessionId, guesses }),
