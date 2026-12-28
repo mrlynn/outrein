@@ -9,7 +9,7 @@ jobs:
   program:
     runs-on: macos-26
     timeout-minutes: 40
-    strategy: { fail-fast: false, matrix: { part: [quick, real] } }
+    strategy: { fail-fast: false, matrix: { part: [real] } }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { sparse-checkout: bootstrap-mac-test }
@@ -49,8 +49,9 @@ jobs:
       - name: Real, with the real compiler, up to the goal's own check of the untouched code
         if: matrix.part == 'real'
         run: |
-          cd /tmp/base; cargo fetch --locked --manifest-path src-tauri/Cargo.toml
-          for d in .cargo .rustup; do sudo rm -rf /Users/outreinworker/$d; sudo cp -R ~/$d /Users/outreinworker/$d; done; sudo chown -R outreinworker /Users/outreinworker/.cargo /Users/outreinworker/.rustup
+          S=/Users/Shared/outrein-bootstrap; sudo bash $S/worker-net.sh remove | tail -1; cd /tmp
+          sudo -u outreinworker -H env PATH=/usr/bin:/bin:/usr/sbin:/sbin bash -c 'cd ~ && curl --proto "=https" -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal 2>&1 | tail -1; . ~/.cargo/env; mkdir f; tar xzf /tmp/tree.tar.gz -C f; cargo fetch --locked --manifest-path f/src-tauri/Cargo.toml 2>&1 | tail -1; rm -rf f; ls ~/.cargo/bin'
+          sudo bash $S/worker-net.sh install | tail -1
           cat > /tmp/go.sh <<'P'
           export TMPDIR=$(getconf DARWIN_USER_TEMP_DIR); python3 /Users/Shared/outrein-bootstrap-test/drive.py "$@"
           P

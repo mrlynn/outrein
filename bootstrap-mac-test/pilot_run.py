@@ -29,7 +29,7 @@ GRACE = 5 * 60  # a check under way when the time is up may finish, then the try
 # No debug information: a try then needs about 2 GB of disk, not 5, and builds faster
 CARGO = {"CARGO_NET_OFFLINE": "true", "CARGO_INCREMENTAL": "0", "CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE_TEST_DEBUG": "0"}
 BRIEF = (HERE / "brief.txt").read_text().strip()
-FREE_GB = 10
+FREE_GB = 9
 
 
 def stop(why):

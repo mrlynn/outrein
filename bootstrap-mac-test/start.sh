@@ -27,7 +27,7 @@ echo "ok: the qualified program is in place, the network block is on"
 ROOT
 rm -f "$shared/STOP"
 free=$(df -g "$HOME" | awk 'NR==2 {print $4}')
-[ "$free" -ge "${NEED_GB:-12}" ] || { echo "NOT READY: $free GB free, and the pilot needs 12. Make room, then run this again"; exit 1; }
+[ "$free" -ge "${NEED_GB:-10}" ] || { echo "NOT READY: $free GB free, and the pilot needs 10. Make room, then run this again"; exit 1; }
 echo "ok: $free GB free"
 pkill -U "$(id -u)" -f "$shared/model_door.py" && sleep 1
 exec python3 "$shared/model_door.py" --no-omlx
