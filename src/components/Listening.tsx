@@ -71,7 +71,7 @@ export function ListeningCard({ onOpen, onStop }: { onOpen: (chat: string) => vo
           <Status now={now} />
         </Box>
         <Typography noWrap sx={NOTE}>
-          {now.app === "call" ? "Waiting for a call to start" : now.app}
+          {now.app === "call" ? "This Mac's sound" : now.app}
         </Typography>
       </Box>
       <Tooltip title="Stop listening">

@@ -93,6 +93,13 @@ describe("ListeningCard", () => {
     await userEvent.click(screen.getByRole("button", { name: "Stop listening" }));
     expect(onStop).toHaveBeenCalledOnce();
   });
+
+  it("doesn't claim to wait while no call app is found", () => {
+    render(<ListeningCard onOpen={() => {}} onStop={() => {}} />);
+    act(() => listening.set({ ...LISTENING, app: "call" }));
+    expect(screen.getByText("This Mac's sound")).toBeTruthy();
+    expect(screen.queryByText(/Waiting/)).toBeNull();
+  });
 });
 
 describe("ListenDialog", () => {

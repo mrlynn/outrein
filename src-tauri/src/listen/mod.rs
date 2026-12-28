@@ -185,7 +185,7 @@ const BROWSERS: &[&str] = &["Chrome", "Safari", "Arc", "Edge", "Brave", "Firefox
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Target {
-    /// Whichever app is using the microphone.
+    /// Whichever app is using the microphone, and everything until one does.
     Guess,
     App {
         name: String,
@@ -271,6 +271,26 @@ impl Target {
             .map(Self::known)
     }
 
+    /// What to listen to right now. Until a call app is found that is all the
+    /// Mac plays: a recording or a webinar never uses the microphone, and with
+    /// only the microphone left, everybody would be written down as "You".
+    fn for_now(&self, settled: Option<&Target>) -> Target {
+        match (settled, self) {
+            (Some(t), _) => t.clone(),
+            (None, Target::Guess) => Target::Everything,
+            (None, t) => t.clone(),
+        }
+    }
+
+    /// Whether something this listens to is making sound. With nothing
+    /// playing, silence is no sign of a missing permission.
+    fn playing(&self, running: &[Program]) -> bool {
+        let mine = std::process::id();
+        running
+            .iter()
+            .any(|p| p.plays && p.pid != mine && (self.everything() || self.matches(p)))
+    }
+
     fn label(&self) -> String {
         match self {
             Target::Guess => "a call".into(),
@@ -282,7 +302,7 @@ impl Target {
 
     fn waiting(&self) -> String {
         match self {
-            Target::Guess => "Waiting for an app to start a call.".into(),
+            Target::Guess => "Waiting for speakers to listen to.".into(),
             _ => format!("Waiting for {} to open its sound.", self.label()),
         }
     }
@@ -1298,6 +1318,23 @@ mod tests {
         assert_eq!(guess.settle(&all).unwrap().label(), "Chrome");
         all.push(program(9, "us.zoom.xos", true));
         assert_eq!(guess.settle(&all).unwrap().label(), "Zoom");
+    }
+
+    #[test]
+    fn hears_everything_until_a_call_app_is_found() {
+        let guess = Target::parse(None).unwrap();
+        let mut all = vec![program(8, "com.google.Chrome.helper", false)];
+        // A recorded meeting in a tab: it plays, and never uses the microphone.
+        let now = guess.for_now(guess.settle(&all).as_ref());
+        assert!(now.everything());
+        assert!(now.playing(&all));
+        all[0].plays = false;
+        assert!(!now.playing(&all), "silence is fine when nothing plays");
+        all.push(program(9, "us.zoom.xos", true));
+        let now = guess.for_now(guess.settle(&all).as_ref());
+        assert_eq!(now.label(), "Zoom");
+        let zoom = Target::parse(Some("zoom")).unwrap();
+        assert_eq!(zoom.for_now(None), zoom, "a chosen app stays the only one");
     }
 
     #[test]
