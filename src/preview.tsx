@@ -23,7 +23,7 @@ import ChatBubbleOutlineRounded from "@mui/icons-material/ChatBubbleOutlineRound
 import { Box, Typography } from "@mui/material";
 import { Engraving, StoryPlate, Vignette } from "./art/Engraving";
 import { greetingPip, pickGreeting, type GreetingContext } from "./ui/greeting";
-import type { Attachment, ConnectAsk, ConnectedApps, ContextRecord, Conversation, CostEstimate, DownloadedExtra, EngineModel, ExplorePage, FailureRecord, Handoff, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Memory, Message, ModelEntry, ModelProfile, ModelRemoval, ModelTests, ProbeSession, Profile, Project, ProveReport, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView, WebApp } from "./api";
+import type { Attachment, ConnectAsk, ConnectedApps, ContextRecord, Conversation, CostEstimate, DownloadedExtra, EngineModel, ExplorePage, FailureRecord, Handoff, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Memory, Message, ModelEntry, ModelProfile, ModelRemoval, ModelTests, NaturalVoice, ProbeSession, Profile, Project, ProveReport, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView, WebApp } from "./api";
 import { api, modelName } from "./api";
 import { FirstRunPreview } from "./firstrun/preview";
 import { QuickAsk } from "./components/QuickAsk";
@@ -3243,8 +3243,12 @@ function AttachScreen() {
   );
 }
 
+const NATURAL_VOICE: NaturalVoice = { ready: false, running: false, done: 0, total: 270_230_752, bytesPerSec: 0, error: null, unavailable: null, trouble: null };
+
 /** A conversation with Pip, one phase a screen: `#talk-listening`, `#talk-speaking` and so on. */
 function TalkScreen({ phase }: { phase: TalkPhase }) {
+  // `?offer` shows it on a Mac without the natural voice.
+  if (new URLSearchParams(window.location.search).has("offer")) Object.assign(api, { speakNatural: async () => NATURAL_VOICE });
   const ask: Message = {
     ...IMAGE_CHAT[1],
     id: "ta",
@@ -3281,11 +3285,13 @@ function ReadAloudScreen({ settings }: { settings: boolean }) {
   useEffect(() => {
     Object.assign(api, {
       speakVoices: async () => [
+        ...(settings ? [{ id: "kokoro:af_heart", name: "Heart", language: "en-US", quality: "natural" }] : []),
         { id: "zoe", name: "Zoe (Premium)", language: "en-US", quality: "premium" },
         { id: "samantha", name: "Samantha", language: "en-US", quality: "standard" },
       ],
       speakStart: async (id: string) => speaker.set(id),
       speakStop: async () => speaker.set(null),
+      speakNatural: async () => ({ ...NATURAL_VOICE, ...(new URLSearchParams(window.location.search).has("offer") ? {} : { ready: true }) }),
     });
     speaker.set(ATTACH_CHAT[ATTACH_CHAT.length - 1].id);
     setReady(true);

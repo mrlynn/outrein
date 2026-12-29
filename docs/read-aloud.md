@@ -8,13 +8,23 @@ Turn on **Settings › General › Answer aloud when I dictate** to talk back an
 
 ![How Pip sounds, in Settings](read-aloud/settings-dark.webp)
 
-## A better voice
+## A natural voice
 
-Pip uses the voices macOS already has, so nothing is downloaded by Outrein and nothing leaves the Mac. The standard ones sound dated. macOS has much better ones, free:
+Under **Settings › General**, press **Get it** beside **Pip's natural voice**. It is [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), a small open model (Apache 2.0) that sounds like a person. It is one download of about 270 MB from Hugging Face. After that it runs on this Mac, and nothing you hear is sent anywhere.
+
+![The natural voice, offered in Settings](read-aloud/natural-light.webp)
+
+**Best on this Mac** uses it once it is here. Under **Pip's voice** you can pick another: Heart, Bella, Michael, Fenrir and Puck are American; Emma, George and Fable are British. It only speaks English, so it isn't offered when your Mac is set to another language.
+
+It takes about 1 GB of memory while Pip speaks, and gives it back after 10 quiet minutes. The first load can take up to a minute, and happens right after the download. Later, if it isn't loaded within 8 seconds, the Mac's own voice reads that one. If it fails, or takes longer than 20 seconds for a sentence, the Mac's own voice reads on, and Settings says why. **Remove** takes it off the disk.
+
+## The Mac's own voices
+
+Without the natural voice, Pip uses the ones macOS has. The standard ones sound dated. macOS has better ones, free:
 
 1. Open **System Settings › Accessibility › Read & Speak** (**Spoken Content** before macOS 26).
 2. Open the system voice's settings and download a voice marked Premium or Enhanced.
-3. Come back to Outrein. **Best on this Mac** picks it up by itself, or choose it under **Pip's voice**.
+3. Come back to Outrein, and choose it under **Pip's voice**.
 
 Apple keeps the Siri voices for itself, so they aren't in the list.
 
@@ -24,4 +34,4 @@ Apple keeps the Siri voices for itself, so they aren't in the list.
 - Going to another chat, sending a message or starting dictation stops the voice.
 - Pip doesn't read while it takes dictation or writes down a call. It would hear itself.
 
-`src-tauri/src/speak.rs` runs the voice and `src/ui/speak.ts` decides what is said. Previews: `?preview=1#read-aloud` and `#read-aloud-settings`.
+`src-tauri/src/speak.rs` runs the voice and `src/ui/speak.ts` decides what is said. `speak/natural.rs` runs the natural voice in an engine of its own, the same llama.cpp server as chat, and makes each piece while the one before it plays. Previews: `?preview=1#read-aloud` and `#read-aloud-settings`; add `&offer` before the `#` to see it before the download.

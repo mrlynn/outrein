@@ -1,0 +1,1 @@
+- **Pip has a natural voice.** Get it under Settings › General, or while you talk with Pip. It is one free download of about 270 MB, runs on your Mac, and has eight English voices to choose from. Until then, and in other languages, Pip uses the voices macOS has.

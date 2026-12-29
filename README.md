@@ -96,7 +96,7 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 
 **Dictation (early version).** Turn it on in **Settings › General**, press the microphone in the message box or ⇧⌘D, and say what you want. Pip writes it there for you to read, change and send. The sound stays on this Mac and isn't kept. See [docs/dictation.md](docs/dictation.md). Preview: `?preview=1#dictation`.
 
-**Read aloud.** Pip reads any reply to you with the voices on your Mac, and can answer aloud when you ask by voice. See [docs/read-aloud.md](docs/read-aloud.md). Preview: `?preview=1#read-aloud`.
+**Read aloud.** Pip reads any reply to you with a natural voice that runs on your Mac, and can answer aloud when you ask by voice. See [docs/read-aloud.md](docs/read-aloud.md). Preview: `?preview=1#read-aloud`.
 
 **Talk with Pip.** A hands-free conversation on a screen of its own. See [docs/talk.md](docs/talk.md). Preview: `?preview=1#talk-listening`.
 

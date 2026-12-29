@@ -1,19 +1,23 @@
-//! Pip reads a reply aloud, with the voices macOS already has. Nothing is
-//! downloaded and nothing leaves the Mac. One reply at a time, and never while
-//! the microphone is open: Pip would write down its own words.
+//! Pip reads a reply aloud, with the natural voice (natural.rs) or the ones
+//! macOS already has. Nothing leaves the Mac. One reply at a time, and never
+//! while the microphone is open: Pip would write down its own words.
 
 #[cfg(target_os = "macos")]
 #[path = "speak/mac.rs"]
 mod mac;
+pub mod natural;
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
-use tokio::sync::oneshot;
+use tauri::{AppHandle, Emitter, Manager};
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::AbortHandle;
 
 use crate::error::{AppError, AppResult};
+use natural::No;
 
 const LOOK: Duration = Duration::from_millis(100);
 /// A voice that hasn't made a sound by then isn't going to.
@@ -29,6 +33,8 @@ pub enum Quality {
     Standard,
     Enhanced,
     Premium,
+    /// The downloaded one, better than any the Mac has.
+    Natural,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -52,6 +58,9 @@ struct Desk {
     /// Counts readings, so an old one can't end a newer one.
     turn: u64,
 }
+
+/// Sentences being made ahead of their turn.
+static AHEAD: Mutex<Vec<AbortHandle>> = Mutex::new(Vec::new());
 
 static DESK: Mutex<Desk> = Mutex::new(Desk { now: None, turn: 0 });
 
@@ -83,7 +92,49 @@ async fn on_main<T: Send + 'static>(
 }
 
 pub async fn voices(app: &AppHandle) -> Vec<Voice> {
-    sorted(on_main(app, sys::voices).await.unwrap_or_default())
+    let mut all = natural::voices(&data_dir(app));
+    all.extend(sorted(on_main(app, sys::voices).await.unwrap_or_default()));
+    all
+}
+
+fn data_dir(app: &AppHandle) -> PathBuf {
+    app.state::<crate::AppState>().data_dir.clone()
+}
+
+/// Between 0 and 1; macOS calls 0.5 normal.
+fn pace(rate: f32) -> f32 {
+    if rate.is_finite() {
+        rate.clamp(0.3, 0.7)
+    } else {
+        0.5
+    }
+}
+
+/// The natural voice `voice` names, unless it failed a moment ago.
+fn natural_voice(voice: Option<&str>) -> Option<&'static str> {
+    voice
+        .and_then(natural::voice_of)
+        .filter(|_| !natural::resting())
+}
+
+/// Makes the sound of what will be said next, so it follows without a gap.
+/// The Mac's own voices need no such thing.
+pub fn prepare(app: &AppHandle, text: &str, voice: Option<&str>, rate: f32) {
+    let Some(voice) = natural_voice(voice) else {
+        return;
+    };
+    let (dir, speed) = (data_dir(app), natural::speed(pace(rate)));
+    // The rest is made while the first is said.
+    let Some(first) = natural::pieces(&breaths(text)).into_iter().next() else {
+        return;
+    };
+    let task = tokio::spawn(async move {
+        // If it can't, whoever says it finds out.
+        let _ = natural::sound(&dir, &first, voice, speed).await;
+    });
+    let mut ahead = AHEAD.lock().unwrap();
+    ahead.retain(|t| !t.is_finished());
+    ahead.push(task.abort_handle());
 }
 
 /// Reads `text`, instead of whatever was being read. How it goes comes as
@@ -113,18 +164,14 @@ pub async fn start(
         desk.turn
     };
     tell(app);
-    // Between 0 and 1; macOS calls 0.5 normal.
-    let rate = if rate.is_finite() {
-        rate.clamp(0.3, 0.7)
-    } else {
-        0.5
-    };
-    let began = on_main(app, move || {
-        // Stopped or replaced while this waited for its turn.
-        DESK.lock().unwrap().turn != turn || sys::speak(&breaths, voice.as_deref(), rate)
-    })
-    .await;
-    if began != Some(true) {
+    let rate = pace(rate);
+    if let Some(natural) = natural_voice(voice.as_deref()) {
+        tauri::async_runtime::spawn(perform(app.clone(), turn, breaths, natural, rate));
+        return Ok(());
+    }
+    // A natural voice that is resting: the Mac has no voice by that name.
+    let voice = voice.filter(|v| natural::voice_of(v).is_none());
+    if !mac_voice(app, turn, breaths, voice, rate).await {
         over(app, turn);
         return Err(AppError::Other("Reading aloud needs a Mac.".into()));
     }
@@ -132,12 +179,89 @@ pub async fn start(
     Ok(())
 }
 
+fn is_turn(turn: u64) -> bool {
+    DESK.lock().unwrap().turn == turn
+}
+
+async fn mac_voice(
+    app: &AppHandle,
+    turn: u64,
+    breaths: Vec<String>,
+    voice: Option<String>,
+    rate: f32,
+) -> bool {
+    // Stopped or replaced while this waited for its turn is fine too.
+    on_main(app, move || {
+        !is_turn(turn) || sys::speak(&breaths, voice.as_deref(), rate)
+    })
+    .await
+        == Some(true)
+}
+
+/// Says it with the natural voice: each piece is made while the one before it
+/// is said. If one can't be made, the Mac's own voice says the rest.
+async fn perform(app: AppHandle, turn: u64, breaths: Vec<String>, voice: &'static str, rate: f32) {
+    let pieces = natural::pieces(&breaths);
+    let (dir, speed) = (data_dir(&app), natural::speed(rate));
+    let (made, mut ready) = mpsc::channel(1);
+    let to_make = pieces.clone();
+    let maker = tokio::spawn(async move {
+        for piece in to_make {
+            let sound = natural::sound(&dir, &piece, voice, speed).await;
+            let last = sound.is_err();
+            if made.send(sound).await.is_err() || last {
+                return;
+            }
+        }
+    });
+    let mut said = 0;
+    let trouble = loop {
+        let next = tokio::select! {
+            next = ready.recv() => next,
+            () = replaced(turn) => break None,
+        };
+        let wav = match next {
+            None => break None,
+            Some(Err(why)) => break Some(why),
+            Some(Ok(wav)) => wav,
+        };
+        if on_main(&app, move || !is_turn(turn) || sys::play(&wav)).await != Some(true) {
+            break Some(No::Failed("macOS couldn't play it".into()));
+        }
+        said += 1;
+        while is_turn(turn) && on_main(&app, sys::speaking).await == Some(true) {
+            tokio::time::sleep(LOOK / 2).await;
+        }
+    };
+    maker.abort();
+    let Some(why) = trouble.filter(|_| is_turn(turn)) else {
+        return over(&app, turn);
+    };
+    // Still loading is no failure: it will be there for the next one.
+    if let No::Failed(why) = why {
+        natural::failed(why);
+    }
+    let rest = pieces[said..].to_vec();
+    if mac_voice(&app, turn, rest, None, rate).await {
+        follow(app, turn).await;
+    } else {
+        over(&app, turn);
+    }
+}
+
+/// Resolves once `turn` is stopped or something else is being read.
+async fn replaced(turn: u64) {
+    while is_turn(turn) {
+        tokio::time::sleep(LOOK).await;
+    }
+}
+
 /// Says when it is over.
 async fn follow(app: AppHandle, turn: u64) {
     let (asked, mut heard) = (Instant::now(), false);
     loop {
         tokio::time::sleep(LOOK).await;
-        if DESK.lock().unwrap().turn != turn {
+        if !is_turn(turn) {
             return;
         }
         let speaking = on_main(&app, sys::speaking).await.unwrap_or(false);
@@ -162,6 +286,9 @@ fn over(app: &AppHandle, turn: u64) {
 
 /// Stops at once. The voice is quiet when this returns.
 pub async fn stop(app: &AppHandle) {
+    for task in AHEAD.lock().unwrap().drain(..) {
+        task.abort();
+    }
     let was = {
         let mut desk = DESK.lock().unwrap();
         desk.turn += 1;
@@ -188,6 +315,10 @@ mod sys {
     }
 
     pub fn speak(_: &[String], _: Option<&str>, _: f32) -> bool {
+        false
+    }
+
+    pub fn play(_: &[u8]) -> bool {
         false
     }
 

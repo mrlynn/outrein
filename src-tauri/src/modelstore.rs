@@ -1,7 +1,7 @@
 //! Deleting models, and what that would do.
 //!
 //! Outrein deletes what it keeps itself (the built-in engine's models, image
-//! and listening models, unfinished downloads) and asks Ollama to delete
+//! and listening models, Pip's voice, unfinished downloads) and asks Ollama to delete
 //! Ollama's. Files of LM Studio, Hugging Face tools and folders the person
 //! added are left to them.
 //!
@@ -22,6 +22,7 @@ use crate::error::{AppError, AppResult};
 use crate::llamaengine::{self, LlamaEngine};
 use crate::llamamodels;
 use crate::localmodels::{self, LocalModel, Places, Source};
+use crate::speak::natural;
 use crate::{AppState, imagegen, imagemodels, listen};
 
 /// Another name for the same files, which keeps them on the disk.
@@ -72,6 +73,8 @@ pub enum ExtraKind {
     Table,
     Image,
     Listening,
+    /// Pip's natural voice.
+    Voice,
 }
 
 /// The space that comes free when `files` go, and who else holds some of them.
@@ -410,6 +413,20 @@ pub fn extras(state: &AppState) -> Vec<Extra> {
             });
         }
     }
+    let size_bytes = natural::on_disk(&state.data_dir)
+        .iter()
+        .map(|p| folder_bytes(p))
+        .sum();
+    if size_bytes > 0 {
+        out.push(Extra {
+            id: "voice".into(),
+            kind: ExtraKind::Voice,
+            name: "Pip's natural voice".into(),
+            size_bytes,
+            needed_by: Vec::new(),
+            busy: natural::state(&state.data_dir).running,
+        });
+    }
     out
 }
 
@@ -446,6 +463,9 @@ pub async fn delete_extra(state: &AppState, id: &str) -> AppResult<()> {
             let model = id.trim_start_matches("image:");
             delete_image(state, model).await.map(drop)
         }
+        ExtraKind::Voice => natural::remove(&state.data_dir)
+            .await
+            .map_err(AppError::Other),
         ExtraKind::Listening => {
             for kind in listen::models::ALL
                 .into_iter()

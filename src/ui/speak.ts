@@ -1,5 +1,5 @@
 /**
- * Pip reads replies aloud with the Mac's own voices (speak.rs). The choices
+ * Pip reads replies aloud with the natural voice or the Mac's own (speak.rs). The choices
  * live in this window; the Mac side only gets text, a voice and a speed.
  */
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
@@ -36,7 +36,7 @@ export function voicesFor(all: Voice[], language = navigator.language): Voice[] 
   const mine = all.filter((v) => base(v.language) === base(language));
   // Someone in London hears a British voice before an American one as good.
   const near = (v: Voice) => (v.language.toLowerCase() === language.toLowerCase() ? 0 : 1);
-  const rank = { premium: 0, enhanced: 1, standard: 2 };
+  const rank = { natural: 0, premium: 1, enhanced: 2, standard: 3 };
   return [...mine].sort((a, b) => rank[a.quality] - rank[b.quality] || near(a) - near(b));
 }
 
@@ -158,6 +158,11 @@ export const speaker = {
       throw e;
     }
     await over;
+  },
+  /** Gets a sentence ready to be said right after the current one. */
+  async prepare(sentence: string) {
+    const voices = await api.speakVoices();
+    await api.speakPrepare(sentence, voiceToUse(voices, chosenVoice()), RATES[voicePace()]);
   },
   stop() {
     turn++;

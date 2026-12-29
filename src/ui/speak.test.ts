@@ -33,6 +33,12 @@ describe("the voice", () => {
     expect(voiceToUse(all, "Fred", "en-GB")).toBe("Fred");
     expect(voiceToUse(all, "gone", "en-US")).toBe("Zoe");
   });
+  it("is the natural one once that is here", () => {
+    const natural = [v("Heart", "en-US", "natural"), v("Emma", "en-GB", "natural"), ...all];
+    expect(voiceToUse(natural, null, "en-US")).toBe("Heart");
+    expect(voiceToUse(natural, null, "en-GB")).toBe("Emma");
+    expect(voiceToUse(natural, null, "de-DE")).toBe("Anna");
+  });
   it("is left to macOS when only standard ones are here", () => {
     expect(voiceToUse([v("Albert", "en-US", "standard")], null, "en-US")).toBeNull();
     expect(voiceToUse([], null, "fr-FR")).toBeNull();

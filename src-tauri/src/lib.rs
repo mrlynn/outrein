@@ -4934,6 +4934,54 @@ async fn speak_start(
     speak::start(&app, id, &text, voice, rate).await
 }
 
+/// Makes the sound of what comes next, so it follows without a gap.
+#[tauri::command]
+async fn speak_prepare(app: tauri::AppHandle, text: String, voice: Option<String>, rate: f32) {
+    speak::prepare(&app, &text, voice.as_deref(), rate);
+}
+
+/// The natural voice: here, on its way or missing.
+#[tauri::command(async)]
+fn speak_natural(state: State<'_, AppState>) -> speak::natural::Natural {
+    speak::natural::state(&state.data_dir)
+}
+
+/// Downloads it. How it goes comes as `speak-natural`.
+#[tauri::command]
+fn speak_natural_get(app: tauri::AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        speak::natural::get(&state.data_dir, &state.http, |n| {
+            let _ = app.emit("speak-natural", n);
+        })
+        .await;
+    });
+}
+
+/// Stops that. What came down is kept.
+#[tauri::command]
+fn speak_natural_stop() {
+    speak::natural::stop_download();
+}
+
+/// Has it try again right away after a failure.
+#[tauri::command]
+fn speak_natural_retry() {
+    speak::natural::rested();
+}
+
+/// Deletes it.
+#[tauri::command]
+async fn speak_natural_remove(app: tauri::AppHandle) -> AppResult<()> {
+    speak::stop(&app).await;
+    let dir = app.state::<AppState>().data_dir.clone();
+    speak::natural::remove(&dir)
+        .await
+        .map_err(AppError::Other)?;
+    let _ = app.emit("speak-natural", speak::natural::state(&dir));
+    Ok(())
+}
+
 #[tauri::command]
 async fn speak_stop(app: tauri::AppHandle) {
     speak::stop(&app).await;
@@ -8083,6 +8131,12 @@ pub fn run() {
             speak_start,
             speak_stop,
             speak_voices,
+            speak_prepare,
+            speak_natural,
+            speak_natural_get,
+            speak_natural_stop,
+            speak_natural_retry,
+            speak_natural_remove,
             wake_model,
             dictate_start,
             dictate_done,
@@ -8615,6 +8669,7 @@ pub fn run() {
                 }
                 listen::stop_now();
                 listen::seat::stop_now();
+                speak::natural::stop_now();
             }
             // Closing the main window keeps the app in the menu bar, so Quick Ask
             // and running agents carry on; the Dock icon or menu bar brings it back.

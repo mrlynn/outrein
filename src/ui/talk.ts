@@ -102,6 +102,11 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
     if (on && model) api.wakeModel(model).catch(() => {});
   }, [on, model]);
 
+  useEffect(() => {
+    // Loads the voice too, with the one sentence that is sure to be needed.
+    if (on) speaker.prepare(NEEDS_CLICK).catch(() => {});
+  }, [on]);
+
   const ask = useCallback(async (text: string) => {
     const { messages: now, send: go } = latest.current;
     turn.current++;
@@ -161,6 +166,12 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
         if (turn.current === mine) setAt(null);
       });
   }, [on, at, next, said, halt]);
+
+  // The one after it is made meanwhile, so there is no gap between them.
+  const following = at === null ? undefined : said[at + 1];
+  useEffect(() => {
+    if (on && following) speaker.prepare(following).catch(() => {});
+  }, [on, following]);
 
   const working = sending || busy;
   const mine = on && !muted && !working && !asks && at === null && next >= said.length;
