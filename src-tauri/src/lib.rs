@@ -4750,7 +4750,7 @@ fn listen_models(state: State<'_, AppState>) -> listen::models::Models {
 /// Gets the ones that are missing. How it goes comes as `listen-models`.
 #[tauri::command]
 fn listen_get_models(app: tauri::AppHandle) {
-    listen::session::get_models(&app);
+    listen::session::get_models(&app, &listen::models::ALL);
 }
 
 /// Stops that. What came down is kept.
@@ -4800,6 +4800,37 @@ fn listen_start(
 #[tauri::command]
 fn listen_stop() {
     listen::session::stop();
+}
+
+/// Starts dictation into the message box. How it goes comes as
+/// `dictation-state`, `dictation-level` and `dictation-ended`.
+#[tauri::command]
+async fn dictate_start(app: tauri::AppHandle) -> AppResult<listen::dictate::Dictation> {
+    listen::dictate::start(&app).await
+}
+
+/// Closes the microphone and has the words written.
+#[tauri::command]
+fn dictate_done() {
+    listen::dictate::done();
+}
+
+/// Closes the microphone and throws away what was said.
+#[tauri::command]
+fn dictate_cancel() {
+    listen::dictate::cancel();
+}
+
+/// Why this computer can't take dictation, if it can't.
+#[tauri::command]
+fn dictate_problem() -> Option<String> {
+    listen::dictate::problem()
+}
+
+/// Gets the speech model alone; telling voices apart is only for calls.
+#[tauri::command]
+fn dictate_get_model(app: tauri::AppHandle) {
+    listen::session::get_models(&app, &[listen::models::Kind::Words]);
 }
 
 /// Opens the page of System Settings where macOS lets Outrein hear this side.
@@ -7908,6 +7939,11 @@ pub fn run() {
             listen_start,
             listen_stop,
             listen_allow,
+            dictate_start,
+            dictate_done,
+            dictate_cancel,
+            dictate_problem,
+            dictate_get_model,
             get_meeting,
             list_meetings,
             search_meetings,

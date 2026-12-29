@@ -9,6 +9,7 @@ import DarkIcon from "@mui/icons-material/DarkModeOutlined";
 import { api, type MenuIcon, type QuickAskSettings, type QuickAskView } from "../api";
 import { useFeatures } from "../features";
 import { notifyEnabled, setNotifyEnabled } from "../notify";
+import { dictationEnabled, setDictationEnabled } from "../ui/dictation";
 import { noticeEnabled, setNoticeEnabled, setTickerEnabled, tickerEnabled } from "../discover/releases";
 import { platesLiving, setPlatesLiving } from "../art/plates";
 import { setAppearance, setUsesSystemAccent, useAppearance, usesSystemAccent, type Appearance } from "../theme";
@@ -174,6 +175,7 @@ export function GeneralSection({
   const [autoTitles, setAutoTitles] = useState(true);
   const [notifyOn, setNotifyOn] = useState(notifyEnabled);
   const [systemAccentOn, setSystemAccentOn] = useState(usesSystemAccent);
+  const [dictationOn, setDictationOn] = useState(dictationEnabled);
   const [tickerOn, setTickerOn] = useState(tickerEnabled);
   const [platesOn, setPlatesOn] = useState(platesLiving);
   const [releaseNoticeOn, setReleaseNoticeOn] = useState(noticeEnabled);
@@ -295,6 +297,18 @@ export function GeneralSection({
         title="Tell me about new coding models each week"
       >
         At most once a week, a notification names new coding models and new models like the one you use.
+      </Setting>
+      <Setting
+        id="dictation-switch-help"
+        checked={dictationOn}
+        onChange={(on) => {
+          setDictationOn(on);
+          setDictationEnabled(on);
+        }}
+        title="Dictation (early version)"
+      >
+        Adds a microphone to the message box. Say what you want, and Pip writes it there for you to read and send.
+        Nothing is sent by itself. The sound stays on this Mac and isn't kept. Needs macOS 14.4 and a speech model of about 1 GB.
       </Setting>
       <Setting
         id="titles-switch-help"

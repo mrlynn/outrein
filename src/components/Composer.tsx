@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { Box, IconButton, InputBase, Popover, Tooltip, Typography } from "@mui/material";
 import ArrowUpIcon from "@mui/icons-material/ArrowUpwardRounded";
 import StopIcon from "@mui/icons-material/StopRounded";
@@ -13,6 +13,8 @@ import type { Attachment, Profile, Vision } from "../api";
 import { AssistantBird } from "../art/AssistantBird";
 import { addressed, dropToken, keepMentioned, type MentionSource } from "../ui/mentions";
 import { addFiles, droppedFiles, isImage, MAX_FILES, type ReadFile } from "../ui/files";
+import { dictation, placeWords, useDictation } from "../ui/dictation";
+import { DictationStrip, MicButton } from "./Dictation";
 import { FileChip } from "./FileChip";
 import { mentionAria, MentionMenu, MentionText, useMentions } from "./MentionMenu";
 
@@ -74,6 +76,10 @@ interface Props {
   onDismissSuggestion?: () => void;
   /** The model menu button, shown after the attach button. */
   modelControl?: ReactNode;
+  /** The chat this field writes to. Leave out for a field that takes no dictation. */
+  origin?: string;
+  /** Starts dictation, or finishes it, from the menu bar's shortcut. */
+  dictateRef?: RefObject<(() => void) | null>;
   /** "home" is the larger field in the middle of the new-chat screen. */
   variant?: "chat" | "home";
 }
@@ -106,6 +112,8 @@ export function Composer({
   onAcceptSuggestion,
   onDismissSuggestion,
   modelControl,
+  origin,
+  dictateRef,
   variant = "chat",
 }: Props) {
   const home = variant === "home";
@@ -127,7 +135,36 @@ export function Composer({
   const [windowDrag, setWindowDrag] = useState(false);
   const takesFiles = !!onFilesChange;
   const canAttach = (!!onImagesChange || takesFiles) && !disabled && !busy;
+  // Dictated words go where the caret was when it began.
+  const visited = useRef(false);
+  const spot = useRef({ value: "", start: 0, end: 0 });
+  const voice = useDictation(origin, (text) => {
+    const el = field();
+    const to = placeWords(value, text, spot.current);
+    caretNext.current = to.start + to.insert.length;
+    // The browser's own way of typing keeps it one step for ⌘Z.
+    if (el && !el.disabled) {
+      el.focus();
+      el.setSelectionRange(to.start, to.end);
+      if (document.execCommand?.("insertText", false, to.insert)) return;
+    }
+    write(value.slice(0, to.start) + to.insert + value.slice(to.end));
+  });
+  const dictate = () => {
+    if (voice.active) {
+      if (voice.now?.phase === "recording") dictation.done();
+      return;
+    }
+    if (!voice.offered || disabled || busy) return;
+    const el = field();
+    // A field nobody has been in has its caret at 0, which means nothing.
+    const [start, end] = el && visited.current ? [el.selectionStart, el.selectionEnd] : [value.length, value.length];
+    spot.current = { value, start, end };
+    voice.start();
+  };
+  useImperativeHandle(dictateRef, () => dictate);
   const canSend =
+    !voice.active &&
     (!!value.trim() || attached.length > 0 || attachedFiles.length > 0) &&
     !disabled &&
     !busy &&
@@ -431,6 +468,7 @@ export function Composer({
             )}
           </Box>
         )}
+        <DictationStrip now={voice.now} level={voice.level} note={voice.note} />
         {offer}
         <MentionMenu items={mention.items} active={mention.active} onHighlight={mention.setHighlight} onPick={(item) => void mention.pick(item)} />
         {guest !== undefined && mention.items.length === 0 && <GuestNote guest={guest} />}
@@ -506,6 +544,9 @@ export function Composer({
             setCaret(e.target.selectionStart ?? e.target.value.length);
             write(e.target.value);
           }}
+          onFocus={() => {
+            visited.current = true;
+          }}
           onSelect={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart)}
           // Behind the text, the same text with its mentions tinted.
           startAdornment={
@@ -579,6 +620,12 @@ export function Composer({
                 return;
               }
             }
+            if (e.key === "Escape" && voice.active && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              e.stopPropagation();
+              dictation.cancel();
+              return;
+            }
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               if (canSend) onSend();
@@ -644,11 +691,12 @@ export function Composer({
           )}
           {accessories}
           <Box sx={{ flex: 1 }} />
-          {!busy && value.includes("\n") === false && value.length > 0 && (
+          {!busy && !voice.active && value.includes("\n") === false && value.length > 0 && (
             <Typography variant="caption" sx={{ color: "var(--oh-label-3)", mr: 0.5 }}>
               Return to send, Shift-Return for a new line
             </Typography>
           )}
+          {voice.offered && !busy && <MicButton active={voice.active} disabled={!!disabled} large={home} onClick={dictate} />}
           {busy ? (
             <Tooltip title="Stop (⌘.)">
               <IconButton

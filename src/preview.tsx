@@ -24,7 +24,7 @@ import { Box, Typography } from "@mui/material";
 import { Engraving, StoryPlate, Vignette } from "./art/Engraving";
 import { greetingPip, pickGreeting, type GreetingContext } from "./ui/greeting";
 import type { Attachment, ConnectAsk, ConnectedApps, ContextRecord, Conversation, CostEstimate, DownloadedExtra, EngineModel, ExplorePage, FailureRecord, Handoff, HubPage, HubRow, ImageEngineStatus, LibraryItem, LocalModel, LocalScan, MachineFacts, Memory, Message, ModelEntry, ModelProfile, ModelRemoval, ModelTests, ProbeSession, Profile, Project, ProveReport, QuickMessage, RecallRun, RunSummary, SearchHit, SpecRow, TraceStep, TraceView, WebApp } from "./api";
-import { modelName } from "./api";
+import { api, modelName } from "./api";
 import { FirstRunPreview } from "./firstrun/preview";
 import { QuickAsk } from "./components/QuickAsk";
 import { ProjectView } from "./components/ProjectView";
@@ -44,6 +44,8 @@ import { CallOffer } from "./components/SendPip";
 import type { CallLink } from "./ui/callLink";
 import { ListenDialog } from "./components/ListenDialog";
 import { CALL, coming, findSaid, HERE, LISTENING, MEETINGS, MISSING, NAMES, NOTES, SOURCES, FOLLOW_UPS } from "./listen.fixture";
+import { dictation } from "./ui/dictation";
+import { listenModels } from "./ui/listenModels";
 import { listening } from "./ui/listen";
 import { ArtifactPanel, FilesPane } from "./components/ArtifactPanel";
 import { chatFiles, projectFiles, type ArtifactRef } from "./ui/artifacts";
@@ -2242,6 +2244,8 @@ type Screen =
   | "activity-failed"
   | "activity-quit"
   | "attach"
+  | "dictation"
+  | "dictation-model"
   | "modes"
   | "agent-run"
   | "agent-summary"
@@ -2587,6 +2591,8 @@ function screenFromHash(): Screen {
     case "activity-failed":
     case "activity-quit":
     case "attach":
+    case "dictation":
+    case "dictation-model":
     case "modes":
     case "agent-run":
     case "agent-summary":
@@ -2868,6 +2874,8 @@ function sectionFor(screen: Screen): Section {
     case "running-one":
     case "running-none":
     case "attach":
+    case "dictation":
+    case "dictation-model":
     case "modes":
     case "agent-run":
     case "agent-summary":
@@ -3178,6 +3186,60 @@ function AttachScreen() {
         notices={[]}
         onDecide={() => {}}
       />
+    </ScreenFrame>
+  );
+}
+
+/** A chat being dictated to. Done and Cancel work; `#dictation-model` has no speech model yet. */
+function DictationScreen({ model }: { model: boolean }) {
+  const [draft, setDraft] = useState("The export button does nothing.");
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let id = 0;
+    const end = (text: string | null) => {
+      dictation.ended(text === null ? { id, how: "cancelled" } : { id, how: "text", text, note: null });
+      dictation.set(null);
+    };
+    Object.assign(api, {
+      dictateProblem: async () => null,
+      dictateStart: async () => ({ id: ++id, phase: "recording", since: Date.now() - 14_000, limitSeconds: 120 }),
+      dictateDone: async () => end("Find out why, fix it, and run npm test."),
+      dictateCancel: async () => end(null),
+    });
+    listenModels.set(model ? HERE : MISSING);
+    window.localStorage.setItem("outrein.dictation", "true");
+    setReady(true);
+    return () => dictation.cancel();
+  }, [model]);
+  useEffect(() => {
+    if (!ready) return;
+    const id = setTimeout(() => {
+      document.querySelector<HTMLButtonElement>('[aria-label="Dictate"]')?.click();
+      if (model) setTimeout(() => dictation.setLevel(0.62), 100);
+    }, 400);
+    return () => clearTimeout(id);
+  }, [ready, model]);
+  if (!ready) return null;
+  return (
+    <ScreenFrame
+      title="Export button"
+      active
+      column
+      footer={
+        <Composer
+          origin="preview"
+          value={draft}
+          onChange={setDraft}
+          onSend={() => {}}
+          onStop={() => {}}
+          busy={false}
+          placeholder="Message Pip"
+          modelControl={<ComposerModelButton name="qwen3:8b" onClick={() => {}} />}
+          accessories={<ComposerSummary summary="Tools on · 32k context · app">{null}</ComposerSummary>}
+        />
+      }
+    >
+      <Box sx={{ flex: 1 }} />
     </ScreenFrame>
   );
 }
@@ -4460,6 +4522,7 @@ function PreviewScreens() {
         )}
         {screen === "plugin-install" && <PluginDialog open onClose={() => {}} fixture={PLUGIN_INSTALL_PREVIEW} fixtureTried={PLUGIN_TRIED} />}
         {screen === "attach" && <AttachScreen />}
+        {(screen === "dictation" || screen === "dictation-model") && <DictationScreen model={screen === "dictation"} />}
         {screen === "modes" && <ModesScreen />}
         {screen === "agent-run" && <AgentRunScreen live />}
         {screen === "agent-summary" && <AgentRunScreen live={false} />}

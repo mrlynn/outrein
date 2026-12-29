@@ -2,6 +2,7 @@
 //! process with its own folder, so listening never unloads the chat model
 //! and the speech model never shows up in the model picker.
 
+use std::fs::{File, TryLockError};
 use std::path::Path;
 use std::time::Duration;
 
@@ -18,7 +19,32 @@ const CONTEXT: u32 = 4096;
 pub struct Ears {
     engine: LlamaEngine,
     http: reqwest::Client,
+    /// The speech engine's folder, for one user at a time.
+    _seat: File,
 }
+
+/// Only one call or dictation can use the speech engine, also when a terminal
+/// and the app both want it: starting a second one would stop the first. The
+/// system lets go of the lock when its holder ends, however it ends, so what
+/// the lock's next holder finds running is always a leftover.
+fn take_seat(folder: &Path) -> Result<File, String> {
+    let bad = |e: std::io::Error| format!("could not use {}: {e}", folder.display());
+    std::fs::create_dir_all(folder).map_err(bad)?;
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(folder.join("in-use.lock"))
+        .map_err(bad)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err(BUSY.into()),
+        Err(TryLockError::Error(e)) => Err(bad(e)),
+    }
+}
+
+/// Said when a call or another dictation has the speech model.
+pub const BUSY: &str = "Pip is already listening to something else. Stop that first.";
 
 impl Ears {
     pub fn new(data_dir: &Path) -> Result<Self, String> {
@@ -27,10 +53,12 @@ impl Ears {
             .timeout(Duration::from_secs(120))
             .build()
             .map_err(|e| e.to_string())?;
+        let folder = data_dir.join("speech");
+        let seat = take_seat(&folder)?;
         Ok(Self {
-            engine: LlamaEngine::new(data_dir.join("speech"), locate_binary())
-                .with_context(CONTEXT),
+            engine: LlamaEngine::new(folder, locate_binary()).with_context(CONTEXT),
             http,
+            _seat: seat,
         })
     }
 
@@ -40,14 +68,16 @@ impl Ears {
             return Err(p);
         }
         tell(Update::Note("Loading the speech model."));
-        self.transcribe(&vec![0.0; sound::RATE as usize]).await?;
+        self.transcribe(&vec![0.0; sound::RATE as usize], None)
+            .await?;
         Ok(())
     }
 
     /// The words in one piece of 16 kHz sound. Empty when there are none.
-    pub async fn transcribe(&self, samples: &[f32]) -> Result<String, String> {
+    /// `hint` has names and terms that may come up, to spell them right.
+    pub async fn transcribe(&self, samples: &[f32], hint: Option<&str>) -> Result<String, String> {
         let url = self.engine.ensure_running().await?;
-        transcribe(&self.http, &url, &self.engine.api_key(), samples).await
+        transcribe(&self.http, &url, &self.engine.api_key(), samples, hint).await
     }
 
     /// Memory the model takes now, in bytes, when it can be read.
@@ -83,15 +113,19 @@ async fn transcribe(
     base: &str,
     key: &str,
     samples: &[f32],
+    hint: Option<&str>,
 ) -> Result<String, String> {
     let file = reqwest::multipart::Part::bytes(sound::wav(samples))
         .file_name("piece.wav")
         .mime_str("audio/wav")
         .map_err(|e| e.to_string())?;
-    let form = reqwest::multipart::Form::new()
+    let mut form = reqwest::multipart::Form::new()
         .text("model", Kind::Words.name())
         .text("response_format", "json")
         .part("file", file);
+    if let Some(hint) = hint {
+        form = form.text("prompt", hint.to_string());
+    }
     let res = http
         .post(format!("{base}/audio/transcriptions"))
         .bearer_auth(key)
@@ -133,6 +167,16 @@ mod tests {
         assert_eq!(clean("language None<asr_text>"), "");
     }
 
+    #[test]
+    fn one_at_a_time_and_free_again_afterwards() {
+        let dir = std::env::temp_dir().join(format!("ears-{}", uuid::Uuid::new_v4()));
+        let first = Ears::new(&dir).unwrap();
+        assert_eq!(Ears::new(&dir).err().as_deref(), Some(BUSY));
+        drop(first);
+        assert!(Ears::new(&dir).is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     async fn fake(
         status: &'static str,
         body: &'static str,
@@ -165,15 +209,23 @@ mod tests {
     async fn sends_a_wav_file_and_reads_the_words() {
         let http = reqwest::Client::builder().no_proxy().build().unwrap();
         let (url, seen) = fake("200 OK", r#"{"text":" Ship it on Friday. "}"#).await;
-        let text = transcribe(&http, &url, "k", &[0.1; 1600]).await.unwrap();
+        let text = transcribe(&http, &url, "k", &[0.1; 1600], Some("npm, Tauri"))
+            .await
+            .unwrap();
         assert_eq!(text, "Ship it on Friday.");
         let got = String::from_utf8_lossy(&seen.await.unwrap()).into_owned();
         assert!(got.starts_with("POST /v1/audio/transcriptions "));
         assert!(got.to_lowercase().contains("authorization: bearer k"));
         assert!(got.contains(Kind::Words.name()) && got.contains("RIFF"));
+        assert!(
+            got.contains("name=\"prompt\"\r\n\r\nnpm, Tauri\r\n"),
+            "{got}"
+        );
 
         let (url, _seen) = fake("500 Oops", "no audio support").await;
-        let err = transcribe(&http, &url, "k", &[0.1; 160]).await.unwrap_err();
+        let err = transcribe(&http, &url, "k", &[0.1; 160], None)
+            .await
+            .unwrap_err();
         assert!(err.contains("no audio support"), "{err}");
     }
 }

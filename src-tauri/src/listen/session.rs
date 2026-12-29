@@ -93,13 +93,13 @@ pub fn sources(state: &AppState) -> Sources {
     }
 }
 
-/// Gets the models that are missing, on its own time, and tells every window
-/// how it goes until they are here.
-pub fn get_models(app: &AppHandle) {
+/// Gets the models of `wanted` that are missing, on its own time, and tells
+/// every window how it goes until they are here.
+pub fn get_models(app: &AppHandle, wanted: &'static [models::Kind]) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
-        models::get_missing(&state.data_dir, &state.http, |m| {
+        models::get_missing(&state.data_dir, &state.http, wanted, |m| {
             let _ = app.emit("listen-models", m);
         })
         .await;
@@ -153,6 +153,11 @@ pub fn start(
     if slot.is_some() {
         return Err(AppError::Other(
             "Pip is already listening to a call. Stop that one first.".into(),
+        ));
+    }
+    if super::dictate::current().is_some() {
+        return Err(AppError::Other(
+            "Pip is taking dictation. Finish that first.".into(),
         ));
     }
     let mut taken = None;
