@@ -48,7 +48,7 @@ const MAX_MANIFEST: u64 = 512 * 1024 * 1024;
 const SPARE: u64 = 500_000_000;
 
 /// Folders of downloaded models, inside the data folder.
-pub const MODELS: &[&str] = &["llm/models", "engine", "speech"];
+pub const MODELS: &[&str] = &["llm/models", "engine", "speech", "voice"];
 /// Threads' working copies. The projects' repositories know them by path.
 pub const WORKING_COPIES: &str = "worktrees";
 
@@ -59,6 +59,7 @@ const LEFT_OUT: &[&str] = &[
     "engine",
     "llm",
     "speech",
+    "voice",
     WORKING_COPIES,
     "activity",
     "session-locks",
@@ -738,6 +739,17 @@ pub fn other_models(data_dir: &Path) -> Vec<ModelNote> {
                 bytes: std::fs::metadata(kind.path(data_dir)).map_or(0, |m| m.len()),
             });
         }
+    }
+    if crate::speak::natural::state(data_dir).ready {
+        out.push(ModelNote {
+            key: "voice::natural".into(),
+            name: "Pip's natural voice".into(),
+            source: "Voice".into(),
+            bytes: crate::speak::natural::on_disk(data_dir)
+                .iter()
+                .map(|p| switch::folder_bytes(p))
+                .sum(),
+        });
     }
     out.sort_by(|a, b| a.key.cmp(&b.key));
     out

@@ -475,6 +475,7 @@ pub fn others(data_dir: &Path) -> Vec<View> {
         .collect();
     out.extend(from_terminals(data_dir));
     out.extend(listen_download(data_dir));
+    out.extend(voice_download(data_dir));
     out.extend(crate::kittest::state().running.map(model_test));
     out
 }
@@ -513,6 +514,19 @@ fn listen_download(data_dir: &Path) -> Option<View> {
     );
     v.done = Some(m.models.iter().map(|x| x.done).sum());
     v.total = Some(m.models.iter().map(|x| x.total).sum());
+    v.unit = Unit::Bytes;
+    v.can_stop = true;
+    Some(v)
+}
+
+fn voice_download(data_dir: &Path) -> Option<View> {
+    let n = crate::speak::natural::state(data_dir);
+    if !n.running {
+        return None;
+    }
+    let mut v = View::new("natural-voice", Kind::ListenDownload, "Pip's natural voice");
+    v.done = Some(n.done);
+    v.total = Some(n.total);
     v.unit = Unit::Bytes;
     v.can_stop = true;
     Some(v)
@@ -709,6 +723,10 @@ pub fn stop(app: &tauri::AppHandle, state: &AppState, id: &str) -> bool {
         }
         "listen-models" => {
             crate::listen::models::stop();
+            return true;
+        }
+        "natural-voice" => {
+            crate::speak::natural::stop_download();
             return true;
         }
         _ => {}

@@ -156,6 +156,8 @@ function extraNote(e: DownloadedExtra): string {
       return "Makes images on this Mac. Settings › Images chooses which one is used.";
     case "listening":
       return "Outrein uses it to write down what is said on a call.";
+    case "voice":
+      return "Pip speaks with it. Without it, he uses a voice that macOS has.";
   }
 }
 

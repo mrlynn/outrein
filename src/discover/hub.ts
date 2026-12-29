@@ -82,6 +82,7 @@ const EXTRA_KINDS: Record<DownloadedExtra["kind"], string> = {
   table: "Lookup table",
   image: "Makes images",
   listening: "Listens to calls",
+  voice: "Reads aloud",
 };
 
 export const extraLabel = (e: DownloadedExtra) => EXTRA_KINDS[e.kind];

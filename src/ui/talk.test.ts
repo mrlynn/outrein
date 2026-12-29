@@ -11,6 +11,7 @@ const IDLE: TalkRun & { on: boolean; model?: string } = { on: true, messages: []
 let micId = 0;
 let said: string[] = [];
 let start: ReturnType<typeof vi.spyOn>;
+let prepare: ReturnType<typeof vi.spyOn<typeof api, "speakPrepare">>;
 const tick = () => act(async () => void (await new Promise((r) => setTimeout(r, 5))));
 const ends = async (end: Record<string, unknown>) => {
   act(() => {
@@ -34,6 +35,7 @@ beforeEach(() => {
   vi.spyOn(api, "wakeModel").mockResolvedValue();
   vi.spyOn(api, "dictateCancel").mockResolvedValue();
   vi.spyOn(api, "speakVoices").mockResolvedValue([]);
+  prepare = vi.spyOn(api, "speakPrepare").mockResolvedValue();
   vi.spyOn(api, "speakStop").mockImplementation(async () => speaker.set(null));
   vi.spyOn(api, "speakStart").mockImplementation(async (id, text) => {
     said.push(text);
@@ -103,6 +105,16 @@ describe("a conversation", () => {
     await tick();
     expect(start).toHaveBeenCalledTimes(3);
     expect(t.send).not.toHaveBeenCalled();
+  });
+
+  it("has the next sentence made while one is said", async () => {
+    const t = talk();
+    await tick();
+    expect(prepare.mock.calls.map((c) => c[0])).toEqual([NEEDS_CLICK]);
+    await ends({ how: "text", text: "Tell me all", note: null });
+    await t.run({ messages: [msg("u1", "user", "Tell me all")], busy: true, streamingText: "First there was the server. Then there was the client. And th" });
+    expect(said).toEqual(["First there was the server."]);
+    expect(prepare.mock.calls.map((c) => c[0])).toEqual([NEEDS_CLICK, "Then there was the client."]);
   });
 
   it("stops talking and writing when the person cuts in", async () => {

@@ -332,7 +332,7 @@ export interface ModelRemoval {
 /** Something Outrein downloaded beside the chat models. */
 export interface DownloadedExtra {
   id: string;
-  kind: "unfinished" | "table" | "image" | "listening";
+  kind: "unfinished" | "table" | "image" | "listening" | "voice";
   name: string;
   sizeBytes: number;
   /** For a lookup table: the models that need it. It goes with the last one. */
@@ -778,13 +778,28 @@ export interface Listening {
   seat: string | null;
 }
 
-/** A voice macOS has on this Mac. */
+/** A voice on this Mac: one macOS has, or the natural one Outrein downloads. */
 export interface Voice {
   id: string;
   name: string;
   /** Such as "en-US". */
   language: string;
-  quality: "standard" | "enhanced" | "premium";
+  quality: "standard" | "enhanced" | "premium" | "natural";
+}
+
+/** The natural voice: here, on its way or missing. */
+export interface NaturalVoice {
+  ready: boolean;
+  /** It is downloading now. */
+  running: boolean;
+  done: number;
+  total: number;
+  bytesPerSec: number;
+  error: string | null;
+  /** Why this build or computer can't use it. */
+  unavailable: string | null;
+  /** Why the Mac's own voice spoke instead, the last time it did. */
+  trouble: string | null;
 }
 
 /** Words on their way from the microphone to the message box. */
@@ -3988,6 +4003,14 @@ export const api = {
   speakStop: () => invoke<void>("speak_stop"),
   /** The voices on this Mac, the best first. */
   speakVoices: () => invoke<Voice[]>("speak_voices"),
+  /** Makes the sound of what comes next, so it follows without a gap. */
+  speakPrepare: (text: string, voice: string | null, rate: number) => invoke<void>("speak_prepare", { text, voice, rate }),
+  speakNatural: () => invoke<NaturalVoice>("speak_natural"),
+  /** Downloads it; how it goes comes as `speak-natural`. */
+  speakNaturalGet: () => invoke<void>("speak_natural_get"),
+  speakNaturalStop: () => invoke<void>("speak_natural_stop"),
+  speakNaturalRetry: () => invoke<void>("speak_natural_retry"),
+  speakNaturalRemove: () => invoke<void>("speak_natural_remove"),
   /** `handsFree` ends it at a pause, for a conversation. */
   dictateStart: (handsFree?: boolean) => invoke<Dictation>("dictate_start", { handsFree }),
   /** Closes the microphone and has the words written. */

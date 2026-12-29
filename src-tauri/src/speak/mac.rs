@@ -1,8 +1,9 @@
-//! AVSpeechSynthesizer, on the main thread.
+//! AVSpeechSynthesizer for the Mac's own voices and AVAudioPlayer for the
+//! natural one, both on the main thread.
 
 use std::cell::RefCell;
 
-use objc2::rc::Retained;
+use objc2::rc::{Allocated, Retained};
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
 use objc2_foundation::{NSArray, NSString};
@@ -21,6 +22,7 @@ const REST: f64 = 0.18;
 
 thread_local! {
     static SPEAKER: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+    static PLAYER: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
 }
 
 fn quality(voice: &AnyObject) -> Quality {
@@ -104,16 +106,54 @@ pub fn speak(lines: &[String], voice: Option<&str>, rate: f32) -> bool {
     true
 }
 
+/// A player for a sound file in memory, or None when it isn't one.
+fn player(wav: &[u8]) -> Option<Retained<AnyObject>> {
+    // SAFETY: NSData copies the bytes, the player keeps the data, and a null
+    // error pointer means the reason isn't wanted.
+    unsafe {
+        let data: Retained<AnyObject> = msg_send![
+            class!(NSData),
+            dataWithBytes: wav.as_ptr().cast::<std::ffi::c_void>(),
+            length: wav.len()
+        ];
+        let new: Allocated<AnyObject> = msg_send![class!(AVAudioPlayer), alloc];
+        msg_send![new, initWithData: &*data, error: std::ptr::null_mut::<*mut AnyObject>()]
+    }
+}
+
+pub fn play(wav: &[u8]) -> bool {
+    stop();
+    let Some(player) = player(wav) else {
+        return false;
+    };
+    // SAFETY: starts playing and says whether it did.
+    let began: bool = unsafe { msg_send![&*player, play] };
+    PLAYER.set(Some(player));
+    began
+}
+
+/// Either voice is making a sound.
 pub fn speaking() -> bool {
-    SPEAKER.with_borrow(|s| {
-        s.as_ref().is_some_and(|s| {
+    let playing = PLAYER.with_borrow(|p| {
+        p.as_ref().is_some_and(|p| {
             // SAFETY: a plain yes or no.
-            unsafe { msg_send![&**s, isSpeaking] }
+            unsafe { msg_send![&**p, isPlaying] }
         })
-    })
+    });
+    playing
+        || SPEAKER.with_borrow(|s| {
+            s.as_ref().is_some_and(|s| {
+                // SAFETY: a plain yes or no.
+                unsafe { msg_send![&**s, isSpeaking] }
+            })
+        })
 }
 
 pub fn stop() {
+    if let Some(p) = PLAYER.take() {
+        // SAFETY: also fine when it has already ended.
+        let _: () = unsafe { msg_send![&*p, stop] };
+    }
     if let Some(s) = SPEAKER.take() {
         // SAFETY: also fine when nothing is being said.
         let _: bool = unsafe { msg_send![&*s, stopSpeakingAtBoundary: AT_ONCE] };
@@ -135,6 +175,22 @@ mod tests {
     #[test]
     fn starts_and_stops() {
         assert!(super::speak(&["Hello.".into()], None, 0.5));
+        super::stop();
+        assert!(!super::speaking());
+    }
+
+    /// A tenth of a second of silence. Whether it plays depends on the Mac
+    /// having a sound output, which one that runs tests may not.
+    #[test]
+    fn plays_a_sound_file_and_refuses_anything_else() {
+        let mut wav = b"RIFF\xa4\x0c\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+        wav.extend(16_000u32.to_le_bytes());
+        wav.extend(32_000u32.to_le_bytes());
+        wav.extend(b"\x02\0\x10\0data\x80\x0c\0\0");
+        wav.resize(wav.len() + 3200, 0);
+        assert!(super::player(&wav).is_some());
+        assert!(super::player(b"no sound").is_none());
+        super::play(&wav);
         super::stop();
         assert!(!super::speaking());
     }

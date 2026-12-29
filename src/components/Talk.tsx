@@ -8,6 +8,7 @@ import { Panorama } from "../art/Panorama";
 import { Pip, type PipState } from "../art/pip/Pip";
 import type { TimeOfDay } from "../art/land";
 import type { TalkPhase } from "../ui/talk";
+import { VoiceOffer } from "./NaturalVoice";
 
 interface Props {
   open: boolean;
@@ -132,6 +133,7 @@ export function Talk(p: Props) {
       <Box aria-hidden sx={{ position: "absolute", left: 0, right: 0, bottom: 0, height: "34vh", opacity: 0.75, maskImage: "linear-gradient(transparent, #000 55%)", WebkitMaskImage: "linear-gradient(transparent, #000 55%)", pointerEvents: "none", display: "flex", alignItems: "flex-end" }}>
         <Panorama time={p.time} at="orchard" still={p.still} reveal={false} sx={{ width: "100%", WebkitMaskImage: "none", maskImage: "none" }} />
       </Box>
+      <VoiceOffer />
       <Box role="toolbar" aria-label="Conversation" sx={{ position: "relative", zIndex: 1, alignSelf: "center", mb: 4, mt: 2, p: 0.75, display: "flex", gap: 0.5, borderRadius: 99, bgcolor: "var(--oh-elevated)", boxShadow: "var(--oh-shadow-pop)" }}>
         <Tool onClick={p.onMute} muted={p.muted}>
           {p.muted ? <MicOffIcon /> : <MicIcon />}
