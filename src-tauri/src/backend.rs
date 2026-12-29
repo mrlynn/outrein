@@ -840,6 +840,7 @@ mod tests {
             provider: "openrouter".into(),
             limit: 5.0,
             memories: false,
+            past_chats: false,
             offer: true,
             models: vec![crate::hosted::Model {
                 id: "far".into(),

@@ -35,6 +35,7 @@ export function CloudTerms({ offer }: { offer: CloudOffer }) {
         <li>Not what was read from your calendar, reminders and contacts, until you say yes to that too. What Pip already wrote about them is part of the chat.</li>
         <li>Any file it opens, and whatever its tools find, while it works on this job.</li>
         <li>{offer.memories ? "Your memories and About you, as you allowed in Settings." : "Not your memories or About you."}</li>
+        <li>{offer.pastChats ? "Your other chats, when it looks back at them, as you allowed in Settings." : "Not your other chats."}</li>
         <li>
           Outrein asks {offer.provider} to use only hosts that keep none of it. Your next message goes back to the model this chat was using.
         </li>

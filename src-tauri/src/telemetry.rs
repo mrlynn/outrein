@@ -255,7 +255,9 @@ fn tool_group(tool: &str) -> &'static str {
         "ui_read" | "ui_click" | "ui_type" | "ui_key" | "ui_scroll" | "ui_menu" | "open_app"
         | "ui_screenshot" | "click_at" | "locate" => "computer",
         "wiki_read" | "wiki_search" | "wiki_write" | "library_search" | "library_read"
-        | "library_save" | "library_copy" | "remember" | "dream_journal" => "knowledge",
+        | "library_save" | "library_copy" | "remember" | "dream_journal" | "past_chats" => {
+            "knowledge"
+        }
         "load_skill" => "skills",
         "delegate" => "subagents",
         _ => "apps",

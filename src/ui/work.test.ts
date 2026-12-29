@@ -25,6 +25,8 @@ const call = (id: string, name: string, args: Record<string, unknown>): ToolCall
 describe("describeCall", () => {
   it("says what a call does in plain words", () => {
     expect(describeCall(call("1", "read_file", { path: "src/game.js" }))).toBe("Reading src/game.js");
+    expect(describeCall(call("1", "past_chats", { query: "tomato seedlings" }))).toBe("Looking back for “tomato seedlings”");
+    expect(describeCall(call("1", "past_chats", {}))).toBe("Looking back at earlier chats");
     expect(describeCall(call("1", "list_dir", { path: "." }))).toBe("Looking at the project's files");
     expect(describeCall(call("1", "run_shell", { command: "npm   run build" }))).toBe("Running npm run build");
     expect(describeCall(call("1", "search_replace", { path: "/Users/me/code/breakout/lib/game.js" }))).toBe(

@@ -226,6 +226,8 @@ export interface CloudSettings {
   /** In the picker. Pip offers the first. */
   models: CloudModel[];
   memories: boolean;
+  /** Whether Pip may look back at other chats for it. */
+  pastChats: boolean;
   offer: boolean;
 }
 
@@ -253,6 +255,7 @@ export interface CloudOffer {
   estimate: number | null;
   messages: number;
   memories: boolean;
+  pastChats: boolean;
 }
 
 /** A GGUF model in the built-in engine's folder. */
@@ -2983,6 +2986,8 @@ export interface MemorySettings {
   useMemories: boolean;
   /** Offers the remember tool, so models can suggest memories. */
   suggest: boolean;
+  /** Lets models look back at earlier chats. On unless turned off; older saves lack it. */
+  pastChats?: boolean;
 }
 
 export interface Memory {

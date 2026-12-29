@@ -22,6 +22,7 @@ export const CLOUD_CONNECTED: CloudStatus = {
       { id: "z-ai/glm-5.3", name: "GLM 5.3", context: 200_000, vision: false, prompt: 0.6, completion: 2.2 },
     ],
     memories: false,
+    pastChats: false,
     offer: true,
   },
   spent: 1.17,

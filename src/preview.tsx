@@ -1436,6 +1436,30 @@ const REMEMBER_CHAT: Message[] = [
   },
 ];
 
+const LOOK_BACK_CHAT: Message[] = [
+  { ...IMAGE_CHAT[0], id: "lu1", images: null, content: "When did we say I should start the tomatoes?" },
+  {
+    ...IMAGE_CHAT[1],
+    id: "la1",
+    model: "ollama::qwen3:8b",
+    content: "Let me look at what we planned before.",
+    toolCalls: [{ id: "lb1", name: "past_chats", arguments: { query: "start tomato seedlings" } }],
+  },
+  {
+    ...GIT_STATUS_RESULT,
+    id: "lt1",
+    toolCallId: "lb1",
+    toolName: "past_chats",
+    content: "Sat 2026-12-12 · “Planting plan” · chat 4f1c20ab\nYou: Start tomato seedlings indoors on March 12, about eight weeks before your last frost.",
+  },
+  {
+    ...IMAGE_CHAT[1],
+    id: "la2",
+    model: "ollama::qwen3:8b",
+    content: "**March 12**, indoors. We settled on that in “Planting plan” on December 12, because it is about eight weeks before your last frost.",
+  },
+];
+
 const KEEP_ID = "kp1";
 const KEEP_CHAT: Message[] = [
   { ...IMAGE_CHAT[0], id: "ku1", images: null, content: "That order works well. Keep it in your library for the next newsletter." },
@@ -2363,6 +2387,7 @@ type Screen =
   | "context-inspector"
   | "remember"
   | "library-keep"
+  | "look-back"
   | "artifact"
   | "files"
   | "files-changes"
@@ -2680,6 +2705,7 @@ function screenFromHash(): Screen {
     case "context-inspector":
     case "remember":
     case "library-keep":
+    case "look-back":
     case "artifact":
     case "files":
     case "files-changes":
@@ -2970,6 +2996,7 @@ function sectionFor(screen: Screen): Section {
     case "context-inspector":
     case "remember":
     case "library-keep":
+    case "look-back":
     case "artifact":
     case "files":
     case "files-changes":
@@ -5255,6 +5282,16 @@ function PreviewScreens() {
           </ScreenFrame>
         )}
         {screen.startsWith("listen-") && <ListenPreview screen={screen as ListenScreen} />}
+        {screen === "look-back" && (
+          <ScreenFrame
+            title="Tomato dates"
+            active
+            column
+            footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Message qwen3:8b" modelControl={<ComposerModelButton name="qwen3:8b" onClick={() => {}} />} />}
+          >
+            <MessageList messages={LOOK_BACK_CHAT} streamingText={null} streamingModel="ollama::qwen3:8b" awaiting={new Set()} notices={[]} onDecide={() => {}} />
+          </ScreenFrame>
+        )}
         {(screen === "remember" || screen === "library-keep") && (
           <ScreenFrame
             title={screen === "remember" ? "Planting plan" : "December newsletter"}
