@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Box, Button, IconButton, LinearProgress, Popover, Tooltip, Typography } from "@mui/material";
 import CloseIcon from "@mui/icons-material/CloseRounded";
 import MicIcon from "@mui/icons-material/MicNoneRounded";
+import TalkIcon from "@mui/icons-material/RecordVoiceOverOutlined";
 import { api, formatBytes, type Dictation } from "../api";
 import { Pip } from "../art/pip/Pip";
 import { dictation, type DictationNote } from "../ui/dictation";
@@ -9,7 +10,7 @@ import { useClock } from "../ui/listen";
 import { listenModels, useListenModels } from "../ui/listenModels";
 
 /** The microphone beside Send. The first time, it offers the model it needs. */
-export function MicButton({ active, disabled, large, onClick }: { active: boolean; disabled: boolean; large: boolean; onClick: () => void }) {
+export function MicButton({ active, disabled, large, onClick, talk }: { active: boolean; disabled: boolean; large: boolean; onClick: () => void; /** The one that starts a conversation. */ talk?: boolean }) {
   const at = useRef<HTMLSpanElement>(null);
   const [asking, setAsking] = useState(false);
   const words = useListenModels()?.models.find((m) => m.kind === "words");
@@ -17,16 +18,16 @@ export function MicButton({ active, disabled, large, onClick }: { active: boolea
     if (!active && !words?.ready) setAsking(true);
     else onClick();
   };
-  const label = active ? "Finish dictation" : "Dictate";
+  const label = talk ? "Talk with Pip" : active ? "Finish dictation" : "Dictate";
   return (
     <>
-      <Tooltip title={`${label} (⇧⌘D)`}>
+      <Tooltip title={talk ? label : `${label} (⇧⌘D)`}>
         <span ref={at} style={{ display: "inline-flex" }}>
           <IconButton
             onClick={press}
             disabled={disabled}
             aria-label={label}
-            aria-pressed={active}
+            aria-pressed={talk ? undefined : active}
             sx={{
               width: large ? 40 : 34,
               height: large ? 40 : 34,
@@ -35,7 +36,7 @@ export function MicButton({ active, disabled, large, onClick }: { active: boolea
               "&:hover": { bgcolor: "var(--oh-fill)" },
             }}
           >
-            <MicIcon sx={{ fontSize: large ? 24 : 21 }} />
+            {talk ? <TalkIcon sx={{ fontSize: large ? 24 : 21 }} /> : <MicIcon sx={{ fontSize: large ? 24 : 21 }} />}
           </IconButton>
         </span>
       </Tooltip>

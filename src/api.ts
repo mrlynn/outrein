@@ -796,6 +796,8 @@ export interface Dictation {
 
 export type DictationEnd = { id: number } & (
   | { how: "text"; text: string; note: string | null }
+  /** Hands free only: no words came. `waited` when nobody spoke for a while. */
+  | { how: "nothing"; waited: boolean }
   | { how: "cancelled" }
   | { how: "denied" }
   | { how: "failed"; why: string }
@@ -3979,7 +3981,8 @@ export const api = {
   speakStop: () => invoke<void>("speak_stop"),
   /** The voices on this Mac, the best first. */
   speakVoices: () => invoke<Voice[]>("speak_voices"),
-  dictateStart: () => invoke<Dictation>("dictate_start"),
+  /** `handsFree` ends it at a pause, for a conversation. */
+  dictateStart: (handsFree?: boolean) => invoke<Dictation>("dictate_start", { handsFree }),
   /** Closes the microphone and has the words written. */
   dictateDone: () => invoke<void>("dictate_done"),
   /** Closes the microphone and throws away what was said. */
@@ -4602,6 +4605,8 @@ export const api = {
     auto?: boolean,
     /** Sends this one message to `model`. The chat keeps its own. */
     oneJob?: boolean,
+    /** Said in a conversation: the answer is short and read aloud. */
+    spoken?: boolean,
   ) => {
     const channel = new Channel<ChatEvent>();
     channel.onmessage = onEvent;
@@ -4615,6 +4620,7 @@ export const api = {
       guest,
       auto,
       oneJob,
+      spoken,
       onEvent: channel,
     });
   },

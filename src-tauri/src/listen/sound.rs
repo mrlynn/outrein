@@ -146,6 +146,11 @@ impl Cutter {
         self.clock + self.partial.len() as f64 / f64::from(RATE)
     }
 
+    /// Someone is talking, or was a moment ago.
+    pub fn hears(&self) -> bool {
+        self.open.is_some()
+    }
+
     /// Everything before this moment has been handed out.
     pub fn settled(&self) -> f64 {
         self.open.as_ref().map_or(self.clock, |o| o.start)

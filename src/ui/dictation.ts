@@ -60,6 +60,8 @@ interface Owner {
   /** Null until the Mac side has answered. */
   id: number | null;
   take: (text: string) => void;
+  /** Hears about every other ending itself, instead of the message box. */
+  over?: (end: Exclude<DictationEnd, { how: "text" }>) => void;
 }
 
 export const dictation = {
@@ -71,8 +73,9 @@ export const dictation = {
   ended(end: DictationEnd) {
     // One that was given up earlier still reports back.
     if (!owner || owner.id !== end.id) return;
-    const { take } = owner;
+    const { take, over } = owner;
     owner = null;
+    if (over && end.how !== "text") return over(end);
     if (end.how === "text") {
       take(end.text);
       if (end.note) change({ note: { text: end.note, problem: false } });
@@ -82,13 +85,14 @@ export const dictation = {
       change({ note: { text: "macOS doesn't let Outrein use the microphone.", problem: true, denied: true } });
     }
   },
-  async start(take: (text: string) => void) {
+  /** With `over` it is hands free: a pause ends it. */
+  async start(take: Owner["take"], over?: Owner["over"]) {
     if (owner) return;
-    const mine: Owner = { id: null, take };
+    const mine: Owner = { id: null, take, over };
     owner = mine;
     change({ note: null });
     try {
-      const now = await api.dictateStart();
+      const now = await api.dictateStart(!!over);
       // Given up while it was starting.
       if ((owner as Owner | null) !== mine) {
         void api.dictateCancel();
@@ -100,7 +104,8 @@ export const dictation = {
     } catch (e) {
       if ((owner as Owner | null) !== mine) return;
       owner = null;
-      change({ now: null, note: { text: String(e), problem: true } });
+      change({ now: null, ...(over ? {} : { note: { text: String(e), problem: true } }) });
+      over?.({ id: 0, how: "failed", why: String(e) });
     }
   },
   done: () => void api.dictateDone(),
@@ -128,6 +133,9 @@ export function useDictationEvents() {
     return () => offs.forEach((o) => void o.then((f) => f()).catch(() => {}));
   }, []);
 }
+
+/** The microphone as it is now, for a conversation. */
+export const useMicrophone = () => useSyncExternalStore(subscribe, dictation.get);
 
 export const SWITCHED = "Dictation was thrown away because you went somewhere else.";
 

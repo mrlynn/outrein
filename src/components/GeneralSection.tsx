@@ -306,10 +306,10 @@ export function GeneralSection({
           setDictationOn(on);
           setDictationEnabled(on);
         }}
-        title="Dictation (early version)"
+        title="Dictation and talking (early version)"
       >
         Adds a microphone to the message box. Say what you want, and Pip writes it there for you to read and send.
-        Nothing is sent by itself. The sound stays on this Mac and isn't kept. Needs macOS 14.4 and a speech model of about 1 GB.
+        Nothing you dictate is sent by itself. The button beside it starts a conversation, where Pip answers each time you pause. The sound stays on this Mac and isn't kept. Needs macOS 14.4 and a speech model of about 1 GB.
       </Setting>
       <SpeakSettings />
       <Setting

@@ -15,7 +15,7 @@ use tokio::sync::oneshot;
 
 use crate::error::{AppError, AppResult};
 
-const LOOK: Duration = Duration::from_millis(200);
+const LOOK: Duration = Duration::from_millis(100);
 /// A voice that hasn't made a sound by then isn't going to.
 const START: Duration = Duration::from_secs(8);
 

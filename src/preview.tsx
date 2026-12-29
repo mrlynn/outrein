@@ -44,7 +44,9 @@ import { CallOffer } from "./components/SendPip";
 import type { CallLink } from "./ui/callLink";
 import { ListenDialog } from "./components/ListenDialog";
 import { CALL, coming, findSaid, HERE, LISTENING, MEETINGS, MISSING, NAMES, NOTES, SOURCES, FOLLOW_UPS } from "./listen.fixture";
-import { Talk, type TalkPhase } from "./components/Talk";
+import { Talk } from "./components/Talk";
+import { TalkAsks } from "./components/TalkAsks";
+import type { TalkPhase } from "./ui/talk";
 import { SpeakSettings } from "./components/SpeakSettings";
 import { speaker, useSpeakingId } from "./ui/speak";
 import { dictation } from "./ui/dictation";
@@ -3216,15 +3218,22 @@ function AttachScreen() {
 
 /** A conversation with Pip, one phase a screen: `#talk-listening`, `#talk-speaking` and so on. */
 function TalkScreen({ phase }: { phase: TalkPhase }) {
+  const ask: Message = {
+    ...IMAGE_CHAT[1],
+    id: "ta",
+    content: "",
+    toolCalls: [{ id: "run", name: "run_shell", arguments: { command: "npm test -- upload" } }],
+  };
   return (
     <Talk
+      open
       phase={phase}
-      level={phase === "speaking" ? 0.9 : 0.75}
-      heard={phase === "listening" || phase === "muted" ? undefined : phase === "asking" ? "Then run the tests and tell me if anything broke." : "Why does the upload test fail every other time?"}
-      doing={phase === "thinking" ? "Reading the upload test" : undefined}
+      muted={phase === "muted"}
+      level={0.75}
+      heard={phase === "asking" ? "Then run the tests and tell me if anything broke." : "Why does the upload test fail every other time?"}
       said={["The test starts the upload before the server is ready.", "On a fast run it wins that race, and on a slow one it loses.", "I'd wait for the server first. Shall I change it?"]}
       at={1}
-      ask={{ what: "Run a command in upload-service", detail: "npm test -- upload" }}
+      asks={<TalkAsks messages={[ask]} awaiting={new Set(["run"])} hints={{ run: { suggestedPattern: "npm test *" } }} onDecide={() => {}} onShow={() => {}} />}
       chat="Flaky upload test"
       model="Qwen3 8B, on this Mac"
       time={window.matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "day"}
@@ -3233,8 +3242,6 @@ function TalkScreen({ phase }: { phase: TalkPhase }) {
       onCutIn={() => {}}
       onType={() => {}}
       onEnd={() => {}}
-      onAllow={() => {}}
-      onRefuse={() => {}}
     />
   );
 }

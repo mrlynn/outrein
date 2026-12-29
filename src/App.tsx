@@ -133,6 +133,9 @@ import { DownloadBadge } from "./components/DownloadCard";
 import { RunningBadge, RunningNow } from "./components/RunningNow";
 import { useActivityCount, useActivityUpdates } from "./ui/activity";
 import { speaker, useAnswerAloud, useSpeakEvents, useSpeakingId } from "./ui/speak";
+import { useTalk } from "./ui/talk";
+import { Talk } from "./components/Talk";
+import { TalkAsks } from "./components/TalkAsks";
 import { dictationEnabled, useDictationEvents } from "./ui/dictation";
 import { allHere, useListenModels, useListenModelsNews } from "./ui/listenModels";
 import { useModelTestEvents } from "./ui/modelTests";
@@ -2100,24 +2103,26 @@ export default function App() {
   // One call at a time, so there is no offer while Pip is on one.
   const pasted = useMemo(() => findCallLink(draft), [draft]);
   const offered = !call && pasted && pasted.url !== declinedLink ? pasted : null;
-  const send = async () => {
-    const content = draft.trim();
-    const images = draftImages;
-    const files = draftFiles;
-    const goalCommand = /^\/goal(?:\s+([\s\S]*))?$/i.exec(content);
+  /** Sends the message box, or `spoken`, which was said and leaves the box as it is. */
+  const send = async (spoken?: string) => {
+    const content = spoken ?? draft.trim();
+    const images = spoken ? [] : draftImages;
+    const files = spoken ? [] : draftFiles;
+    // A voice sends a message and nothing else: no goals, calls or approvals.
+    const goalCommand = spoken ? null : /^\/goal(?:\s+([\s\S]*))?$/i.exec(content);
     if (goalCommand) {
       openGoal(goalCommand[1]?.trim() ?? "");
       return;
     }
-    if (goalMode && content) {
+    if (goalMode && content && !spoken) {
       openGoal(content);
       return;
     }
-    if (offered && !images.length && !files.length && asksToJoin(content, offered)) {
+    if (offered && !spoken && !images.length && !files.length && asksToJoin(content, offered)) {
       sendPip(offered);
       return;
     }
-    if (recipeView && (pendingEdits(recipeView)?.length ?? 0) > 0 && isApprovePhrase(content)) {
+    if (!spoken && recipeView && (pendingEdits(recipeView)?.length ?? 0) > 0 && isApprovePhrase(content)) {
       setDraft("");
       setRecipeApproveHint(true);
       setStudioTab("arc");
@@ -2127,9 +2132,11 @@ export default function App() {
     if ((!content && !images.length && !files.length) || !model || busy || (images.length > 0 && imagesBlocked)) return;
     setError(null);
     askedAloud();
-    setDraft("");
-    setDraftImages([]);
-    setDraftFiles([]);
+    if (!spoken) {
+      setDraft("");
+      setDraftImages([]);
+      setDraftFiles([]);
+    }
     scroll.pin();
     const turn = turnFor(content, images.length > 0);
     // A message that never got going, such as a picture no model here can
@@ -2150,7 +2157,7 @@ export default function App() {
         return;
       }
       if (selectedId) {
-        orGiveBack(selectedId, await withGuest(selectedId, turn.who, run.send(turn.model, content, turn.useTools, undefined, images, sent, turn.guest, turn.auto)));
+        orGiveBack(selectedId, await withGuest(selectedId, turn.who, run.send(turn.model, content, turn.useTools, undefined, images, sent, turn.guest, turn.auto, undefined, !!spoken)));
       } else {
         const conv = await createChat();
         if (draftProfileId) {
@@ -2167,7 +2174,7 @@ export default function App() {
         }
         setConversations((cs) => [conv, ...cs]);
         setSelectedId(conv.id);
-        const pending = withGuest(conv.id, turn.who, run.send(turn.model, content, turn.useTools, conv.id, images, sent, turn.guest, turn.auto));
+        const pending = withGuest(conv.id, turn.who, run.send(turn.model, content, turn.useTools, conv.id, images, sent, turn.guest, turn.auto, undefined, !!spoken));
         // The first message gives the chat its title.
         setTimeout(loadConversations, 600);
         orGiveBack(conv.id, await pending);
@@ -2198,6 +2205,25 @@ export default function App() {
     if (!asking.current) return;
     asking.current = false;
     void send();
+  });
+
+  // Talking with Pip happens in one chat. Going anywhere else ends it.
+  const [talking, setTalking] = useState(false);
+  const talkIn = useRef(selectedId);
+  useEffect(() => {
+    // A new chat gets its id once the first words are sent.
+    if ((talkIn.current && talkIn.current !== selectedId) || view !== "chat") setTalking(false);
+    talkIn.current = selectedId;
+  }, [selectedId, view]);
+  const talk = useTalk({
+    on: talking,
+    messages: run.messages,
+    streamingText: run.streamingText,
+    busy,
+    asks: run.awaiting.size > 0 || !!run.plan || run.review?.status === "pending",
+    error: run.error ?? error,
+    send,
+    stop: run.stop,
   });
 
   /** After a turn stops at its tool-step limit: let the agent carry on from there. */
@@ -2998,9 +3024,10 @@ export default function App() {
         inputRef={composerRef}
         origin={selectedId ?? "new"}
         dictateRef={dictateRef}
+        onTalk={isTauri() ? () => setTalking(true) : undefined}
         value={draft}
         onChange={setDraft}
-        onSend={send}
+        onSend={() => void send()}
         onStop={run.stop}
         busy={busy}
         disabled={!model}
@@ -4500,6 +4527,20 @@ export default function App() {
         }}
       />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={visibleCommands} />
+      <Talk
+        open={talking}
+        {...talk}
+        chat={conversations.find((c) => c.id === selectedId)?.title ?? "New chat"}
+        model={`${auto ? "Auto · " : ""}${modelName(model)}`}
+        asks={<TalkAsks messages={run.messages} awaiting={run.awaiting} hints={run.approvalHints} onDecide={run.decide} onShow={() => setTalking(false)} />}
+        onMute={talk.mute}
+        onCutIn={talk.cutIn}
+        onType={() => {
+          setTalking(false);
+          setTimeout(focusComposer, 50);
+        }}
+        onEnd={() => setTalking(false)}
+      />
       <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} conversations={conversations} onOpen={selectChat} onOpenMeeting={showCall} />
       <NewProjectDialog
         open={creatingProject}

@@ -98,6 +98,8 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 
 **Read aloud.** Pip reads any reply to you with the voices on your Mac, and can answer aloud when you ask by voice. See [docs/read-aloud.md](docs/read-aloud.md). Preview: `?preview=1#read-aloud`.
 
+**Talk with Pip.** A hands-free conversation on a screen of its own. See [docs/talk.md](docs/talk.md). Preview: `?preview=1#talk-listening`.
+
 **Meetings.** **Meetings** under **Library** lists every call Pip has listened to. When a call ends, Pip writes its notes: what was decided, who does what and what is still open, each with a link to the moment it was said. Your own follow-ups are at the top, to tick off. Search the notes and everything that was said and open the call at that moment, or narrow the list by person, project or time. See [docs/meetings.md](docs/meetings.md). Preview: `?preview=1#meetings`.
 
 ![Activity, light](docs/screenshots/activity/activity-light.png)

@@ -81,6 +81,8 @@ interface Props {
   origin?: string;
   /** Starts dictation, or finishes it, from the menu bar's shortcut. */
   dictateRef?: RefObject<(() => void) | null>;
+  /** Starts a conversation with Pip. */
+  onTalk?: () => void;
   /** "home" is the larger field in the middle of the new-chat screen. */
   variant?: "chat" | "home";
 }
@@ -115,6 +117,7 @@ export function Composer({
   modelControl,
   origin,
   dictateRef,
+  onTalk,
   variant = "chat",
 }: Props) {
   const home = variant === "home";
@@ -700,6 +703,7 @@ export function Composer({
             </Typography>
           )}
           {voice.offered && !busy && <MicButton active={voice.active} disabled={!!disabled} large={home} onClick={dictate} />}
+          {voice.offered && !busy && !voice.active && onTalk && <MicButton talk active={false} disabled={!!disabled} large={home} onClick={onTalk} />}
           {busy ? (
             <Tooltip title="Stop (⌘.)">
               <IconButton

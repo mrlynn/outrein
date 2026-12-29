@@ -24,6 +24,11 @@ use crate::error::{AppError, AppResult};
 pub const LIMIT: Duration = Duration::from_secs(120);
 /// How long the model stays in memory for the next one.
 const WARM: Duration = Duration::from_secs(120);
+/// Hands free, this much quiet after the pause that ends a piece ends the
+/// turn: about 1.3 seconds in all, so a breath halfway doesn't.
+const HUSH: Duration = Duration::from_millis(700);
+/// Hands free, the microphone doesn't stay open longer than this for nothing.
+const NOBODY: Duration = Duration::from_secs(45);
 const TICK: Duration = Duration::from_millis(250);
 /// Ticks without anything on screen that shows the microphone is open.
 const UNSEEN: u32 = 8;
@@ -65,6 +70,10 @@ pub enum Outcome {
     Text {
         text: String,
         note: Option<String>,
+    },
+    /// Hands free only: no words came. `waited` when nobody spoke for a while.
+    Nothing {
+        waited: bool,
     },
     Cancelled,
     /// macOS doesn't let Outrein use the microphone.
@@ -154,8 +163,9 @@ fn closing() -> bool {
 }
 
 /// Starts it. The rest comes as events: `dictation-state`, `dictation-level`
-/// and, once, `dictation-ended`.
-pub async fn start(app: &AppHandle) -> AppResult<Dictation> {
+/// and, once, `dictation-ended`. `hands_free` ends it at a pause, which is how
+/// turns pass in a conversation.
+pub async fn start(app: &AppHandle, hands_free: bool) -> AppResult<Dictation> {
     if let Some(p) = problem() {
         return Err(AppError::Other(p));
     }
@@ -197,7 +207,7 @@ pub async fn start(app: &AppHandle) -> AppResult<Dictation> {
     tell(app);
     // Pip stops talking before the microphone opens.
     crate::speak::stop(app).await;
-    tauri::async_runtime::spawn(run(app.clone(), now.id, asked));
+    tauri::async_runtime::spawn(run(app.clone(), now.id, hands_free, asked));
     Ok(now)
 }
 
@@ -215,8 +225,8 @@ fn phase(app: &AppHandle, phase: Phase) {
     tell(app);
 }
 
-async fn run(app: AppHandle, id: u64, mut asked: watch::Receiver<Option<End>>) {
-    let outcome = match work(&app, &mut asked).await {
+async fn run(app: AppHandle, id: u64, hands_free: bool, mut asked: watch::Receiver<Option<End>>) {
+    let outcome = match work(&app, hands_free, &mut asked).await {
         Ok(o) => o,
         Err(why) => Outcome::Failed { why },
     };
@@ -337,6 +347,7 @@ async fn ears(state: &AppState) -> Result<(Arc<Ears>, bool), String> {
 
 async fn work(
     app: &AppHandle,
+    hands_free: bool,
     asked: &mut watch::Receiver<Option<End>>,
 ) -> Result<Outcome, String> {
     if let Err(o) = allowed(app, asked).await {
@@ -346,7 +357,7 @@ async fn work(
     let (ears, fresh) = ears(&state).await?;
     let (work, pieces) = mpsc::unbounded_channel();
     let mut writer = tokio::spawn(write_down(ears.clone(), fresh, pieces));
-    let result = listen(app, asked, work, &mut writer).await;
+    let result = listen(app, hands_free, asked, work, &mut writer).await;
     let ready = match &result {
         Ok(Outcome::Text { .. }) => true,
         // Thrown away while it still worked: what it was doing goes too.
@@ -366,6 +377,26 @@ async fn work(
         ears.stop().await;
     }
     result
+}
+
+/// Hears in a conversation when the person has finished.
+#[derive(Default)]
+struct Turn {
+    /// When the last piece ended.
+    spoke: Option<Instant>,
+}
+
+impl Turn {
+    /// `talking` while a piece is still open. Some(true) when nobody said a thing.
+    fn over(&self, now: Instant, talking: bool, opened: Instant) -> Option<bool> {
+        if talking {
+            return None;
+        }
+        match self.spoke {
+            Some(at) => (now.saturating_duration_since(at) >= HUSH).then_some(false),
+            None => (now.saturating_duration_since(opened) >= NOBODY).then_some(true),
+        }
+    }
 }
 
 /// What to do at a tick, if the microphone has to close.
@@ -403,6 +434,7 @@ impl Watcher {
 
 async fn listen(
     app: &AppHandle,
+    hands_free: bool,
     asked: &mut watch::Receiver<Option<End>>,
     work: mpsc::UnboundedSender<Piece>,
     writer: &mut tokio::task::JoinHandle<Written>,
@@ -418,6 +450,7 @@ async fn listen(
     }))?;
     let (mut rate, mut resampler, mut cutter) = (0, Resampler::new(48_000), Cutter::new(0.0));
     let mut watcher = Watcher::new();
+    let mut turn = Turn::default();
     let mut recording = false;
     let mut level = 0.0_f32;
     let mut told_level = Instant::now();
@@ -449,7 +482,11 @@ async fn listen(
                         let _ = app.emit_to("main", "dictation-level", std::mem::take(&mut level));
                     }
                     for p in cutter.push(&resampler.push(&s.samples)) {
+                        turn.spoke = Some(Instant::now());
                         let _ = work.send(p);
+                    }
+                    if hands_free && let Some(waited) = turn.over(Instant::now(), cutter.hears(), watcher.began) {
+                        break if waited { Err(Outcome::Nothing { waited }) } else { Ok(None) };
                     }
                 }
                 Some(Heard::Silent(_)) => break Err(Outcome::Failed {
@@ -504,6 +541,10 @@ async fn listen(
         biased;
         () = cancelled(asked) => Ok(Outcome::Cancelled),
         w = writer => match w {
+            // A cough, or a door.
+            Ok(Ok((said, false))) if hands_free && said.is_empty() => {
+                Ok(Outcome::Nothing { waited: false })
+            }
             Ok(Ok(written)) => Ok(result(written, note)),
             Ok(Err(e)) => Err(e),
             Err(_) => Err("The speech model stopped.".into()),
@@ -618,6 +659,20 @@ mod tests {
         // Seen again in time starts the count over.
         assert!(x.over(at(11).0, at(11).1, true).is_none());
         assert!(x.over(at(11).0, at(11).1, false).is_none());
+    }
+
+    #[test]
+    fn a_turn_ends_at_a_pause_and_not_at_a_breath() {
+        let open = Instant::now();
+        let at = |ms: u64| open + Duration::from_millis(ms);
+        let mut turn = Turn::default();
+        assert_eq!(turn.over(at(20_000), false, open), None);
+        assert_eq!(turn.over(at(45_000), false, open), Some(true));
+        turn.spoke = Some(at(5_000));
+        assert_eq!(turn.over(at(5_500), false, open), None);
+        // Talking again, however long ago the last piece ended.
+        assert_eq!(turn.over(at(50_000), true, open), None);
+        assert_eq!(turn.over(at(5_700), false, open), Some(false));
     }
 
     #[test]
