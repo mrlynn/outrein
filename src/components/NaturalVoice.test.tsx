@@ -31,6 +31,8 @@ describe("the natural voice in Settings", () => {
     expect(chosenVoice()).toBeNull();
     act(() => tell({ ...missing, running: true, done: 135_000_000 }));
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("50");
+    act(() => tell({ ...missing, ready: true, running: true, done: missing.total }));
+    expect(screen.getByText(/Getting it ready/)).toBeTruthy();
     act(() => tell({ ...missing, ready: true, done: missing.total }));
     expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
   });

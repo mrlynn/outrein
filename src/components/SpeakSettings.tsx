@@ -18,7 +18,7 @@ export function SpeakSettings() {
   const [problem, setProblem] = useState<string | null>(null);
   const trying = useSpeakingId() === TRY;
   const natural = useNaturalVoice();
-  const here = natural?.ready;
+  const here = natural?.ready && !natural.running;
   useEffect(() => {
     const load = () => void api.speakVoices().then((all) => setVoices(voicesFor(all))).catch(() => {});
     load();

@@ -16,7 +16,7 @@ Under **Settings › General**, press **Get it** beside **Pip's natural voice**.
 
 **Best on this Mac** uses it once it is here. Under **Pip's voice** you can pick another: Heart, Bella, Michael, Fenrir and Puck are American; Emma, George and Fable are British. It only speaks English, so it isn't offered when your Mac is set to another language.
 
-It takes about 1 GB of memory while Pip speaks, and gives it back after 10 quiet minutes. If it fails, or takes longer than 20 seconds for a sentence, the Mac's own voice reads on, and Settings says why. **Remove** takes it off the disk.
+It takes about 1 GB of memory while Pip speaks, and gives it back after 10 quiet minutes. The first load can take up to a minute, and happens right after the download. Later, if it isn't loaded within 8 seconds, the Mac's own voice reads that one. If it fails, or takes longer than 20 seconds for a sentence, the Mac's own voice reads on, and Settings says why. **Remove** takes it off the disk.
 
 ## The Mac's own voices
 

@@ -39,9 +39,15 @@ const VOICES: [(&str, &str, &str); 8] = [
 ];
 /// Plenty for one piece; the chat engine's window would take gigabytes more.
 const CONTEXT: u32 = 4096;
-/// Longer than this and the Mac's own voice takes over. The first piece also
-/// waits for the model to load.
+/// Longer than this for one piece and the Mac's own voice takes over.
 const PATIENCE: Duration = Duration::from_secs(20);
+/// Loading can take up to a minute the first time, while macOS prepares the
+/// model for its graphics chip. Nobody waits that long for a sound: after
+/// this the Mac's own voice speaks, and the loading goes on.
+const SILENCE: Duration = Duration::from_secs(8);
+const LOAD: Duration = Duration::from_secs(180);
+/// The engine lets go of the model after 10 quiet minutes.
+const STAYS: Duration = Duration::from_secs(590);
 /// After a failure the Mac's voice does the talking for this long, so each
 /// sentence doesn't wait in vain.
 const REST: Duration = Duration::from_secs(300);
@@ -52,12 +58,20 @@ const LONG: usize = 260;
 /// Pieces kept: the one being said and those made ahead.
 const KEEP: usize = 6;
 
+/// Why there is no sound.
+#[derive(Debug, Clone, PartialEq)]
+pub enum No {
+    /// It is on its way, and next time it will be there.
+    Loading,
+    Failed(String),
+}
+
 /// The voice, as Settings shows it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Natural {
     pub ready: bool,
-    /// It is on its way now.
+    /// It is on its way now, or being loaded for the first time.
     pub running: bool,
     pub done: u64,
     pub total: u64,
@@ -84,6 +98,9 @@ static FETCH: Mutex<Fetch> = Mutex::new(Fetch {
     error: None,
 });
 static ENGINE: OnceLock<LlamaEngine> = OnceLock::new();
+/// When it last made a sound, which says whether the model is loaded.
+static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+static LOADING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static TROUBLE: Mutex<Option<(Instant, String)>> = Mutex::new(None);
 
 fn root(data_dir: &Path) -> PathBuf {
@@ -124,7 +141,8 @@ fn unavailable(data_dir: &Path) -> Option<String> {
 
 /// Its voices, the best first. None before it is downloaded.
 pub fn voices(data_dir: &Path) -> Vec<Voice> {
-    if !is_here(data_dir) || unavailable(data_dir).is_some() {
+    let coming = FETCH.lock().unwrap().cancel.is_some();
+    if coming || !is_here(data_dir) || unavailable(data_dir).is_some() {
         return Vec::new();
     }
     VOICES
@@ -202,7 +220,14 @@ pub async fn get(data_dir: &Path, hub: &reqwest::Client, tell: impl Fn(Natural))
     };
     // An engine that looked at the folder before doesn't know the model yet.
     engine(data_dir).stop().await;
+    *LAST.lock().unwrap() = None;
     rested();
+    if result.is_ok() {
+        tell(state(data_dir));
+        if let Err(why) = load(data_dir).await {
+            failed(why);
+        }
+    }
     *FETCH.lock().unwrap() = Fetch {
         error: result.err().filter(|e| e != CANCELLED),
         ..Fetch::default()
@@ -235,6 +260,7 @@ pub async fn remove(data_dir: &Path) -> Result<(), String> {
         return Err("The voice is still downloading. Stop that first.".into());
     }
     engine(data_dir).stop().await;
+    *LAST.lock().unwrap() = None;
     for path in on_disk(data_dir) {
         std::fs::remove_dir_all(&path).map_err(|e| e.to_string())?;
     }
@@ -362,6 +388,30 @@ fn cell(made: &mut Made, wanted: &Wanted) -> Arc<OnceCell<Sound>> {
     cell
 }
 
+fn loaded() -> bool {
+    LAST.lock().unwrap().is_some_and(|t| t.elapsed() < STAYS)
+}
+
+/// Starts the engine and has it say a word, unless it did not long ago.
+async fn load(data_dir: &Path) -> Result<(), String> {
+    let _one = LOADING.lock().await;
+    if loaded() {
+        return Ok(());
+    }
+    let word = Wanted {
+        text: "Hello.".into(),
+        voice: VOICES[0].0,
+        speed: 1.0,
+    };
+    let engine = engine(data_dir);
+    let base = engine.ensure_running().await?;
+    tokio::time::timeout(LOAD, make(&base, &engine.api_key(), &word))
+        .await
+        .map_err(|_| "it didn't load".to_string())??;
+    *LAST.lock().unwrap() = Some(Instant::now());
+    Ok(())
+}
+
 /// The sound of one piece, as a WAV file. One that was made ahead is there at
 /// once, and one that is being made is waited for, not made twice.
 pub async fn sound(
@@ -369,7 +419,18 @@ pub async fn sound(
     text: &str,
     voice: &'static str,
     speed: f32,
-) -> Result<Sound, String> {
+) -> Result<Sound, No> {
+    if !loaded() {
+        let dir = data_dir.to_path_buf();
+        // On its own, so it goes on when nobody waits for it any more.
+        let loading = tokio::spawn(async move { load(&dir).await });
+        match tokio::time::timeout(SILENCE, loading).await {
+            Err(_) => return Err(No::Loading),
+            Ok(done) => done
+                .map_err(|e| No::Failed(e.to_string()))?
+                .map_err(No::Failed)?,
+        }
+    }
     let wanted = Wanted {
         text: text.into(),
         voice,
@@ -381,15 +442,15 @@ pub async fn sound(
         let base = engine.ensure_running().await?;
         make(&base, &engine.api_key(), &wanted).await.map(Arc::new)
     });
-    tokio::time::timeout(PATIENCE, making)
-        .await
-        .map_err(|_| {
-            format!(
-                "it took longer than {} seconds for one sentence",
-                PATIENCE.as_secs()
-            )
-        })?
-        .cloned()
+    let result = match tokio::time::timeout(PATIENCE, making).await {
+        Ok(made) => made.cloned(),
+        Err(_) => Err(format!(
+            "it took longer than {} seconds for one sentence",
+            PATIENCE.as_secs()
+        )),
+    };
+    *LAST.lock().unwrap() = result.is_ok().then(Instant::now);
+    result.map_err(No::Failed)
 }
 
 async fn make(base: &str, key: &str, wanted: &Wanted) -> Result<Vec<u8>, String> {
@@ -553,6 +614,9 @@ mod tests {
         let dir = PathBuf::from(std::env::var("OUTREIN_VOICE_DIR").unwrap());
         assert!(is_here(&dir), "no model in {}", folder(&dir).display());
         let text = lines("Hello, I'm Pip. I looked at your tests, and one of them is slow.");
+        let began = Instant::now();
+        load(&dir).await.unwrap();
+        println!("loaded in {:?}", began.elapsed());
         for piece in pieces(&text) {
             let began = Instant::now();
             let wav = sound(&dir, &piece, "af_heart", 1.0).await.unwrap();

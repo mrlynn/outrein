@@ -790,7 +790,7 @@ export interface Voice {
 /** The natural voice: here, on its way or missing. */
 export interface NaturalVoice {
   ready: boolean;
-  /** It is downloading now. */
+  /** It is downloading now, or being loaded for the first time. */
   running: boolean;
   done: number;
   total: number;

@@ -17,6 +17,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
 
 use crate::error::{AppError, AppResult};
+use natural::No;
 
 const LOOK: Duration = Duration::from_millis(100);
 /// A voice that hasn't made a sound by then isn't going to.
@@ -225,7 +226,7 @@ async fn perform(app: AppHandle, turn: u64, breaths: Vec<String>, voice: &'stati
             Some(Ok(wav)) => wav,
         };
         if on_main(&app, move || !is_turn(turn) || sys::play(&wav)).await != Some(true) {
-            break Some("macOS couldn't play it".into());
+            break Some(No::Failed("macOS couldn't play it".into()));
         }
         said += 1;
         while is_turn(turn) && on_main(&app, sys::speaking).await == Some(true) {
@@ -236,7 +237,10 @@ async fn perform(app: AppHandle, turn: u64, breaths: Vec<String>, voice: &'stati
     let Some(why) = trouble.filter(|_| is_turn(turn)) else {
         return over(&app, turn);
     };
-    natural::failed(why);
+    // Still loading is no failure: it will be there for the next one.
+    if let No::Failed(why) = why {
+        natural::failed(why);
+    }
     let rest = pieces[said..].to_vec();
     if mac_voice(&app, turn, rest, None, rate).await {
         follow(app, turn).await;

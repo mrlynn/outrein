@@ -25,7 +25,9 @@ export function NaturalVoiceCard({ onGet }: { onGet?: () => void }) {
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography sx={{ fontSize: 15, fontWeight: 600 }}>Pip's natural voice</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25, fontVariantNumeric: "tabular-nums" }}>
-            {now.running
+            {now.running && now.ready
+              ? "Getting it ready. This takes longest the first time."
+              : now.running
               ? `${formatBytes(now.done)} of ${formatBytes(now.total)}`
               : now.ready
                 ? `On this Mac, ${formatBytes(now.total)}. It takes about 1 GB of memory while Pip speaks.`
@@ -34,7 +36,7 @@ export function NaturalVoiceCard({ onGet }: { onGet?: () => void }) {
                   : `Sounds like a person, not a machine. One download of ${formatBytes(now.total)}, and it runs on this Mac. English only.`}
           </Typography>
         </Box>
-        {now.running ? (
+        {now.running && now.ready ? null : now.running ? (
           <Button size="small" onClick={() => run(api.speakNaturalStop())}>
             Stop
           </Button>
@@ -48,7 +50,7 @@ export function NaturalVoiceCard({ onGet }: { onGet?: () => void }) {
           </Button>
         )}
       </Box>
-      {now.running && <LinearProgress variant="determinate" value={percent(now)} aria-label="Downloading Pip's natural voice" sx={{ height: 5, borderRadius: 3, mt: 1.25 }} />}
+      {now.running && <LinearProgress variant={now.ready ? "indeterminate" : "determinate"} value={percent(now)} aria-label="Downloading Pip's natural voice" sx={{ height: 5, borderRadius: 3, mt: 1.25 }} />}
       {now.ready && now.trouble && (
         <Typography variant="body2" sx={{ mt: 1, overflowWrap: "anywhere" }}>
           Pip used the Mac's own voice last time, because the natural one had a problem: {now.trouble}. Press Try it to use it again.
