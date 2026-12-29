@@ -195,6 +195,8 @@ pub async fn start(app: &AppHandle) -> AppResult<Dictation> {
         (now, asked)
     };
     tell(app);
+    // Pip stops talking before the microphone opens.
+    crate::speak::stop(app).await;
     tauri::async_runtime::spawn(run(app.clone(), now.id, asked));
     Ok(now)
 }

@@ -134,6 +134,7 @@ mod skillpacks;
 mod skills;
 mod sleep;
 mod sleepwhen;
+mod speak;
 mod starters;
 mod steplimit;
 mod subagent;
@@ -4833,6 +4834,29 @@ fn dictate_get_model(app: tauri::AppHandle) {
     listen::session::get_models(&app, &[listen::models::Kind::Words]);
 }
 
+/// Reads a reply aloud. How it goes comes as `speak-state`.
+#[tauri::command]
+async fn speak_start(
+    app: tauri::AppHandle,
+    id: String,
+    text: String,
+    voice: Option<String>,
+    rate: f32,
+) -> AppResult<()> {
+    speak::start(&app, id, &text, voice, rate).await
+}
+
+#[tauri::command]
+async fn speak_stop(app: tauri::AppHandle) {
+    speak::stop(&app).await;
+}
+
+/// The voices macOS has here, the best first.
+#[tauri::command]
+async fn speak_voices(app: tauri::AppHandle) -> Vec<speak::Voice> {
+    speak::voices(&app).await
+}
+
 /// Opens the page of System Settings where macOS lets Outrein hear this side.
 #[tauri::command]
 fn listen_allow(who: listen::Who) -> AppResult<()> {
@@ -7939,6 +7963,9 @@ pub fn run() {
             listen_start,
             listen_stop,
             listen_allow,
+            speak_start,
+            speak_stop,
+            speak_voices,
             dictate_start,
             dictate_done,
             dictate_cancel,

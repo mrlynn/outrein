@@ -77,6 +77,9 @@ interface Props {
   streamingSpeaker?: string | null;
   /** Copies the chat through this message into a new chat. */
   onBranch?: (messageId: string) => void;
+  /** Reads a reply aloud, or stops when it is the one being read. */
+  onSpeak?: (messageId: string, content: string) => void;
+  speakingId?: string | null;
   /** Turns with more than one version. */
   versions?: TurnVersions[];
   onSwitchVersion?: (branchId: string) => void;
@@ -389,6 +392,8 @@ export function MessageList({
   onRetry,
   onEdit,
   onBranch,
+  onSpeak,
+  speakingId,
   versions = [],
   onSwitchVersion,
   retryModels,
@@ -604,6 +609,8 @@ export function MessageList({
                       }
                     : undefined
                 }
+                onSpeak={onSpeak && hasWords(m) ? () => onSpeak(m.id, m.content) : undefined}
+                speaking={speakingId === m.id}
                 versions={versionOf.get(turn)}
                 onSwitch={onSwitchVersion}
                 disabled={busy}

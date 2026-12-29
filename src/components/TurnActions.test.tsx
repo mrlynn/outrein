@@ -48,6 +48,17 @@ describe("turnEnds", () => {
 });
 
 describe("Reply actions", () => {
+  it("reads a reply aloud, and stops the one being read", async () => {
+    const user = userEvent.setup();
+    const onSpeak = vi.fn();
+    renderChat({ onRetry: vi.fn(), onSpeak, speakingId: "a1" });
+    const bars = screen.getAllByRole("toolbar", { name: "Reply actions" });
+    await user.click(within(bars[1]).getByRole("button", { name: "Read aloud" }));
+    expect(onSpeak).toHaveBeenLastCalledWith("a3", "two");
+    await user.click(within(bars[0]).getByRole("button", { name: "Stop reading" }));
+    expect(onSpeak).toHaveBeenLastCalledWith("a1", "one");
+  });
+
   it("retries a turn with the same model or another one", async () => {
     const user = userEvent.setup();
     const onRetry = vi.fn();

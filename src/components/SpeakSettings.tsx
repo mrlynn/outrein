@@ -1,0 +1,101 @@
+import { useEffect, useState } from "react";
+import { Box, Button, MenuItem, TextField, Typography } from "@mui/material";
+import { api, type Voice } from "../api";
+import { answerAloud, chosenVoice, setAnswerAloud, setChosenVoice, setVoicePace, speaker, useSpeakingId, voicePace, voicesFor, type Pace } from "../ui/speak";
+import { Setting } from "./Setting";
+
+const TRY = "voice-try";
+const QUALITY: Record<Voice["quality"], string> = { premium: " (Premium)", enhanced: " (Enhanced)", standard: "" };
+
+/** How Pip sounds, and when it reads by itself. */
+export function SpeakSettings() {
+  const [aloud, setAloud] = useState(answerAloud);
+  const [voices, setVoices] = useState<Voice[]>([]);
+  const [voice, setVoice] = useState(chosenVoice);
+  const [pace, setPace] = useState<Pace>(voicePace);
+  const [problem, setProblem] = useState<string | null>(null);
+  const trying = useSpeakingId() === TRY;
+  useEffect(() => {
+    const load = () => void api.speakVoices().then((all) => setVoices(voicesFor(all))).catch(() => {});
+    load();
+    // Back from System Settings, maybe with a new voice.
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
+  }, []);
+  if (voices.length === 0) return null;
+  const better = voices.some((v) => v.quality !== "standard");
+  return (
+    <Box>
+      <Setting
+        id="aloud-switch-help"
+        checked={aloud}
+        onChange={(on) => {
+          setAloud(on);
+          setAnswerAloud(on);
+        }}
+        title="Answer aloud when I dictate"
+      >
+        Ask by voice, and Pip reads the answer to you. Any reply also has a <b>Read aloud</b> button. Pip uses the voices on this Mac, so nothing is sent anywhere.
+      </Setting>
+      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, mt: 1.5, ml: 7.25, alignItems: "flex-end" }}>
+        <TextField
+          select
+          size="small"
+          label="Pip's voice"
+          value={voices.some((v) => v.id === voice) ? voice : ""}
+          onChange={(e) => {
+            const id = e.target.value || null;
+            setVoice(id);
+            setChosenVoice(id);
+          }}
+          sx={{ width: 230 }}
+          slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+        >
+          <MenuItem value="">Best on this Mac</MenuItem>
+          {voices.map((v) => (
+            <MenuItem key={v.id} value={v.id}>
+              {v.name.replace(/ \((Premium|Enhanced)\)$/, "")}
+              {QUALITY[v.quality]}, {v.language}
+            </MenuItem>
+          ))}
+        </TextField>
+        <TextField
+          select
+          size="small"
+          label="Speed"
+          value={pace}
+          onChange={(e) => {
+            const next = e.target.value as Pace;
+            setPace(next);
+            setVoicePace(next);
+          }}
+          sx={{ width: 120 }}
+        >
+          <MenuItem value="slow">Slower</MenuItem>
+          <MenuItem value="normal">Normal</MenuItem>
+          <MenuItem value="fast">Faster</MenuItem>
+        </TextField>
+        <Button
+          size="small"
+          onClick={() => {
+            setProblem(null);
+            if (trying) speaker.stop();
+            else speaker.read(TRY, "Hello, I'm Pip. This is how I sound when I read to you.").catch((e: unknown) => setProblem(String(e)));
+          }}
+        >
+          {trying ? "Stop" : "Try it"}
+        </Button>
+      </Box>
+      {problem && (
+        <Typography role="alert" sx={{ mt: 1, ml: 7.25, fontSize: 13, color: "var(--oh-red)" }}>
+          {problem}
+        </Typography>
+      )}
+      {!better && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1, ml: 7.25, maxWidth: 480 }}>
+          macOS has far better voices, free to download. Open System Settings › Accessibility › Read &amp; Speak (Spoken Content before macOS 26), then the system voice, and pick one marked Premium or Enhanced.
+        </Typography>
+      )}
+    </Box>
+  );
+}

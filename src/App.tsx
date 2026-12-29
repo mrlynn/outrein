@@ -132,6 +132,7 @@ import SearchIcon from "@mui/icons-material/SearchRounded";
 import { DownloadBadge } from "./components/DownloadCard";
 import { RunningBadge, RunningNow } from "./components/RunningNow";
 import { useActivityCount, useActivityUpdates } from "./ui/activity";
+import { speaker, useAnswerAloud, useSpeakEvents, useSpeakingId } from "./ui/speak";
 import { dictationEnabled, useDictationEvents } from "./ui/dictation";
 import { allHere, useListenModels, useListenModelsNews } from "./ui/listenModels";
 import { useModelTestEvents } from "./ui/modelTests";
@@ -550,6 +551,12 @@ export default function App() {
   const run = useAgentRun(view === "chat" ? selectedId : null);
   const busy = run.busy;
   const updater = useUpdater(busy);
+  const speakingId = useSpeakingId();
+  const speak = (id: string, content: string) => {
+    if (speakingId === id) speaker.stop();
+    else void speaker.read(id, content).catch((e: unknown) => setError(String(e)));
+  };
+  const askedAloud = useAnswerAloud({ chat: selectedId, busy, messages: run.messages, failed: !!run.error || !!run.stats?.cancelled });
   const [pipDone, setPipDone] = useState(false);
   const pipWasBusy = useRef(false);
 
@@ -809,6 +816,7 @@ export default function App() {
   );
   useListenEvents(onListenEnd);
   useDictationEvents();
+  useSpeakEvents();
   useModelTestEvents();
   // Coming back to the app clears the mark on the chat that is open.
   useEffect(() => {
@@ -2118,6 +2126,7 @@ export default function App() {
     }
     if ((!content && !images.length && !files.length) || !model || busy || (images.length > 0 && imagesBlocked)) return;
     setError(null);
+    askedAloud();
     setDraft("");
     setDraftImages([]);
     setDraftFiles([]);
@@ -2331,7 +2340,10 @@ export default function App() {
       go("chat");
       toggleFiles();
     },
-    stop: () => run.stop(),
+    stop: () => {
+      speaker.stop();
+      void run.stop();
+    },
     "whats-running": () => setRunningOpen(true),
     "focus-composer": focusComposer,
     dictate: () => {
@@ -4137,6 +4149,8 @@ export default function App() {
                     onRetry={(id, withModel) => resendTurn(id, undefined, withModel)}
                     onEdit={(id, text) => resendTurn(id, text)}
                     onBranch={branchToNewChat}
+                    onSpeak={isTauri() ? speak : undefined}
+                    speakingId={speakingId}
                     versions={run.versions}
                     onSwitchVersion={(branchId) => {
                       run.switchVersion(branchId).finally(loadConversations);
