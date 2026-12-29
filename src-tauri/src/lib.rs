@@ -1115,6 +1115,46 @@ pub(crate) async fn effective_prefs(state: &AppState, model: &str) -> AppResult<
     Ok(prefs)
 }
 
+/// Loads a model into memory while the person says their first words, with the
+/// same window a chat uses, so the server doesn't load it twice. Only on the
+/// person's own computers: a cloud model has nothing to load.
+#[tauri::command]
+async fn wake_model(state: State<'_, AppState>, model: String) -> AppResult<()> {
+    let (cfg, _) = state.server_of(&model)?;
+    let (client, name) = state.client_about(&model)?;
+    if place::of_model(&cfg, &name) == place::Place::Cloud {
+        return Ok(());
+    }
+    // Ollama loads a model for a chat without messages. Elsewhere it takes a
+    // word, which would push the chat out of a model that is already loaded.
+    let hello = match &client {
+        backend::Client::Ollama(_) => vec![],
+        backend::Client::OpenAi(server) => {
+            let (models, _) = server.list_models().await?;
+            if !matches!(cfg.kind, backend::Kind::Engine | backend::Kind::Omlx)
+                || models.iter().any(|m| m.name == name && m.loaded)
+            {
+                return Ok(());
+            }
+            vec![ollama::ChatMessage::text("user", "Hi")]
+        }
+    };
+    let prefs = effective_prefs(&state, &model).await?;
+    let params = context::GenParams {
+        num_ctx: prefs.num_ctx,
+        max_tokens: 1,
+        num_predict: Some(1),
+        think: Some(false),
+        keep_alive: Some(agent::load_keep_alive(&state)),
+        logprobs: false,
+        ..context::GenParams::default()
+    };
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    client
+        .chat_stream(&name, &hello, None, &params, &cancel, |_| Ok(()))
+        .await
+}
+
 async fn prefs_of(state: &AppState, model: &str) -> AppResult<ModelPrefs> {
     let parsed = effective_prefs(state, model).await?;
     let max_ctx = auto_window(state, model).await.1;
@@ -7973,6 +8013,7 @@ pub fn run() {
             speak_start,
             speak_stop,
             speak_voices,
+            wake_model,
             dictate_start,
             dictate_done,
             dictate_cancel,

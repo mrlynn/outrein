@@ -415,6 +415,15 @@ fn spoken_note() -> Option<&'static str> {
         .then_some(SPOKEN_NOTE)
 }
 
+/// Whether a step thinks first. In a conversation that is silence, so it only
+/// happens when the person turned thinking on for the model.
+fn thinks(chosen: Option<bool>, no_think: bool, spoken: bool) -> Option<bool> {
+    if no_think || (spoken && chosen.is_none()) {
+        return Some(false);
+    }
+    chosen
+}
+
 tokio::task_local! {
     /// Set while doing what someone asked for from their phone.
     static FROM_PHONE: ();
@@ -881,7 +890,7 @@ fn load_shell_policy(state: &AppState) -> tools::ShellPolicy {
     tools::ShellPolicy::from_setting(raw.as_deref())
 }
 
-fn load_keep_alive(state: &AppState) -> KeepAlive {
+pub(crate) fn load_keep_alive(state: &AppState) -> KeepAlive {
     let raw = state.db.lock().ok().and_then(|conn| {
         db::get_setting(&conn, db::SETTING_KEEP_ALIVE)
             .ok()
@@ -2994,9 +3003,7 @@ async fn stream_once(
         params.max_tokens = params.max_tokens.min(ceiling);
         params.num_predict = Some(params.num_predict.unwrap_or(params.max_tokens).min(ceiling));
     }
-    if env.no_think {
-        params.think = Some(false);
-    }
+    params.think = thinks(params.think, env.no_think, spoken_note().is_some());
     params.logprobs = {
         let conn = env.state.db.lock().unwrap();
         db::runtime_prefs(&conn)
@@ -6224,6 +6231,14 @@ async fn run_verify_command(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn a_conversation_only_waits_for_thinking_the_person_asked_for() {
+        assert_eq!(thinks(None, false, true), Some(false));
+        assert_eq!(thinks(Some(true), false, true), Some(true));
+        assert_eq!(thinks(None, false, false), None);
+        assert_eq!(thinks(Some(true), true, false), Some(false));
+    }
 
     #[test]
     fn wire_format_keeps_tool_fields() {

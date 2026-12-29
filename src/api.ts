@@ -3976,6 +3976,8 @@ export const api = {
   listenStop: () => invoke<void>("listen_stop"),
   /** Opens the page of System Settings that lets Outrein hear this side. */
   listenAllow: (who: Speaker) => invoke<void>("listen_allow", { who }),
+  /** Loads a model ahead of the first question. Does nothing for a cloud model. */
+  wakeModel: (model: string) => invoke<void>("wake_model", { model }),
   /** Reads text aloud; how it goes comes as `speak-state`. */
   speakStart: (id: string, text: string, voice: string | null, rate: number) => invoke<void>("speak_start", { id, text, voice, rate }),
   speakStop: () => invoke<void>("speak_stop"),

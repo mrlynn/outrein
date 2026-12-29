@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Box, Button, Dialog, Typography } from "@mui/material";
 import { api } from "../api";
 import KeyboardIcon from "@mui/icons-material/KeyboardOutlined";
@@ -13,6 +13,8 @@ interface Props {
   open: boolean;
   phase: TalkPhase;
   muted: boolean;
+  /** What Pip is doing while he thinks. */
+  doing?: string;
   /** Why it stopped listening. */
   problem?: { text: string; denied?: boolean } | null;
   /** macOS is asking about the microphone. */
@@ -102,11 +104,13 @@ export function Talk(p: Props) {
             aria-label={phase === "speaking" ? "Cut in" : phase === "thinking" ? "Stop Pip" : "Pip"}
             sx={{ position: "relative", border: 0, p: 0, bgcolor: "transparent", borderRadius: "50%", cursor: canCutIn ? "pointer" : "default", opacity: phase === "muted" ? 0.6 : 1, "&:focus-visible": { outline: "3px solid var(--oh-accent-ring)" } }}
           >
-            <Pip size={176} state={POSE[phase]} id="talk" />
+            <Box component="span" sx={{ display: "block", ...(phase === "thinking" && !p.still ? PONDER : {}) }}>
+              <Pip size={176} state={POSE[phase]} id="talk" />
+            </Box>
           </Box>
         </Box>
         <Typography role="status" component="h1" sx={{ mt: 1, fontFamily: "var(--oh-font-display)", fontSize: 34, lineHeight: 1.2, letterSpacing: "-0.01em" }}>
-          {SAY[phase]}
+          {(phase === "thinking" && p.doing) || SAY[phase]}
         </Typography>
         {p.problem ? (
           <Box role="alert" sx={{ mt: 0.75, display: "flex", alignItems: "center", gap: 1, fontSize: 15, maxWidth: 560, textAlign: "center" }}>
@@ -119,6 +123,7 @@ export function Talk(p: Props) {
           </Box>
         ) : (
           <Typography sx={{ mt: 0.75, minHeight: 22, fontSize: 15, color: "var(--oh-label-2)" }}>
+            {phase === "thinking" && <Waited />}
             {phase === "opening" && p.permission ? "macOS asks if I may use the microphone" : HINT[phase]}
           </Typography>
         )}
@@ -189,19 +194,38 @@ function Words({ phase, heard, said = [], at = 0 }: Props) {
   );
 }
 
+/** Pip rocks on his branch while he thinks, whatever the drawing itself does. */
+const PONDER = {
+  transformOrigin: "50% 92%",
+  animation: "talk-ponder 2.4s ease-in-out infinite",
+  "@keyframes talk-ponder": { "0%, 100%": { transform: "rotate(-4deg)" }, "50%": { transform: "rotate(4deg) translateY(-3px)" } },
+  "@media (prefers-reduced-motion: reduce)": { animation: "none" },
+} as const;
+
+/** How long it has taken, once that is worth saying. */
+function Waited() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  if (seconds < 2) return null;
+  return <span style={{ fontVariantNumeric: "tabular-nums" }}>{seconds} seconds · </span>;
+}
+
 const LINES = 15;
 
 /**
  * Pip's song, cut like the rest of the drawing: upright strokes on both sides.
  * They swell with the sound, toward Pip while he listens and away from him
- * while he speaks, and rest as dots in between.
+ * while he speaks. While he thinks a ripple runs outward, over and over.
  */
 function Song({ phase, level, still }: { phase: TalkPhase; level: number; still?: boolean }) {
   const lines = useRef<(SVGLineElement | null)[]>([]);
   const loud = useRef(level);
   loud.current = level;
   useEffect(() => {
-    const live = phase === "listening" || phase === "speaking";
+    const live = phase === "listening" || phase === "speaking" || phase === "thinking";
     const hold = still || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     let frame = 0;
     const draw = (t: number) => {
@@ -209,7 +233,9 @@ function Song({ phase, level, still }: { phase: TalkPhase; level: number; still?
         const i = n % LINES;
         const way = phase === "speaking" ? -1 : 1;
         const wave = 0.5 + 0.5 * Math.sin(i * 0.95 + (hold ? 1.2 : way * t * 0.006)) * Math.cos(i * 0.4 + (hold ? 0 : t * 0.0017));
-        const half = live ? 2 + 58 * loud.current * wave * (1 - i / (LINES + 3)) : 2;
+        // One crest at a time, a little over a second from Pip to the end.
+        const crest = hold ? 5 : ((t * 0.016) % (LINES + 6)) - 3;
+        const half = phase === "thinking" ? 3 + 34 * Math.exp(-((i - crest) ** 2) / 4) * (1 - i / (LINES + 8)) : live ? 2 + 58 * loud.current * wave * (1 - i / (LINES + 3)) : 2;
         el?.setAttribute("y1", String(105 - half));
         el?.setAttribute("y2", String(105 + half));
       });

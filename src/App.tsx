@@ -2219,6 +2219,8 @@ export default function App() {
     on: talking,
     messages: run.messages,
     streamingText: run.streamingText,
+    streamingThink: run.streamingThink,
+    model: auto ? undefined : model,
     busy,
     asks: run.awaiting.size > 0 || !!run.plan || run.review?.status === "pending",
     error: run.error ?? error,
