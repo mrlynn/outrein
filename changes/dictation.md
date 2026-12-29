@@ -1,0 +1,1 @@
+- **Say it instead of typing it.** Turn on **Dictation** in **Settings › General**, press the microphone in the message box, and talk. Pip writes your words there for you to read and send; nothing is sent by itself, and the sound never leaves your Mac. It is an early version. See [docs/dictation.md](docs/dictation.md).

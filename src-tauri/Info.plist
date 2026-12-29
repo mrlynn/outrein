@@ -5,7 +5,7 @@
   <key>NSLocalNetworkUsageDescription</key>
   <string>So the phones you add can reach Pip on this Mac, over your own network only.</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>When you ask Pip to listen to a call, Outrein writes down what you say. The sound stays on this Mac and isn't kept.</string>
+  <string>When you dictate a message or ask Pip to listen to a call, Outrein writes down what you say. The sound stays on this Mac and isn't kept.</string>
   <key>NSAudioCaptureUsageDescription</key>
   <string>When you ask Pip to listen to a call, Outrein writes down what the others say. The sound stays on this Mac and isn't kept.</string>
   <key>NSCalendarsFullAccessUsageDescription</key>

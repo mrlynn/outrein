@@ -202,9 +202,14 @@ fn describe(data_dir: &Path, wanted: &[Kind], fetch: &Fetch) -> Models {
     }
 }
 
-/// Gets whatever is missing, one after the other, and tells how it goes.
-/// Does nothing when that is already happening.
-pub async fn get_missing(data_dir: &Path, hub: &reqwest::Client, tell: impl Fn(Models)) {
+/// Gets whatever is missing of `wanted`, one after the other, and tells how it
+/// goes. Does nothing when that is already happening.
+pub async fn get_missing(
+    data_dir: &Path,
+    hub: &reqwest::Client,
+    wanted: &[Kind],
+    tell: impl Fn(Models),
+) {
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut f = FETCH.lock().unwrap();
@@ -219,7 +224,7 @@ pub async fn get_missing(data_dir: &Path, hub: &reqwest::Client, tell: impl Fn(M
     let missing: Vec<Kind> = state(data_dir)
         .models
         .iter()
-        .filter(|m| !m.ready)
+        .filter(|m| !m.ready && wanted.contains(&m.kind))
         .map(|m| m.kind)
         .collect();
     tell(state(data_dir));

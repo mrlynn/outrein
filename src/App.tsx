@@ -132,6 +132,7 @@ import SearchIcon from "@mui/icons-material/SearchRounded";
 import { DownloadBadge } from "./components/DownloadCard";
 import { RunningBadge, RunningNow } from "./components/RunningNow";
 import { useActivityCount, useActivityUpdates } from "./ui/activity";
+import { dictationEnabled, useDictationEvents } from "./ui/dictation";
 import { allHere, useListenModels, useListenModelsNews } from "./ui/listenModels";
 import { useModelTestEvents } from "./ui/modelTests";
 import { HomeView, type DreamTeaser, type QuickAction } from "./components/HomeView";
@@ -231,6 +232,7 @@ type CommandId =
   | "toggle-files"
   | "stop"
   | "focus-composer"
+  | "dictate"
   | "find"
   | "search-all"
   | "choose-model"
@@ -283,6 +285,7 @@ function shortcutFor(e: KeyboardEvent): CommandId | null {
   if (e.altKey && e.key === "ArrowDown") return "next-chat";
   if (e.ctrlKey || e.altKey) return null;
   if (k === "n") return e.shiftKey ? "new-comparison" : "new-chat";
+  if (k === "d" && e.shiftKey) return "dictate";
   if (k === "m" && e.shiftKey) return "choose-model";
   if (k === "e" && e.shiftKey) return "export-chat";
   if (k === "t" && e.shiftKey) return "toggle-tools";
@@ -540,6 +543,7 @@ export default function App() {
     kind: "workspace" | "scratch" | "folders" | "mode" | "review";
   } | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const dictateRef = useRef<(() => void) | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const pillRef = useRef<HTMLDivElement>(null);
 
@@ -804,6 +808,7 @@ export default function App() {
     [loadConversations],
   );
   useListenEvents(onListenEnd);
+  useDictationEvents();
   useModelTestEvents();
   // Coming back to the app clears the mark on the chat that is open.
   useEffect(() => {
@@ -2329,6 +2334,10 @@ export default function App() {
     stop: () => run.stop(),
     "whats-running": () => setRunningOpen(true),
     "focus-composer": focusComposer,
+    dictate: () => {
+      if (!dictationEnabled()) openSettings("general");
+      else dictateRef.current?.();
+    },
     "search-all": () => setSearchOpen(true),
     find: () => {
       const page = document.querySelector<HTMLInputElement>("[data-page-search]");
@@ -2975,6 +2984,8 @@ export default function App() {
       <Composer
         offer={offered && <CallOffer link={offered} onSend={() => sendPip(offered)} onDismiss={() => setDeclinedLink(offered.url)} />}
         inputRef={composerRef}
+        origin={selectedId ?? "new"}
+        dictateRef={dictateRef}
         value={draft}
         onChange={setDraft}
         onSend={send}

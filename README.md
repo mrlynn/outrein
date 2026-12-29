@@ -94,6 +94,8 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 
 **Activity.** **Activity** under **Library** in the sidebar is the home for running work: what is running, what needs you, and what finished, including after a restart. Long work keeps going when you switch chats or screens. **Running now** (the line at the bottom of the sidebar, or ⇧⌘A) is a compact live list; **See all in Activity** opens this screen. Search with ⌘F, filter by kind, and answer Allow, Deny, or Approve in the list. A failed run says why in plain words and offers Retry. Closing the window leaves the work in the menu bar. Quitting asks first if something is still going. See [docs/activity.md](docs/activity.md). Preview: `?preview=1#activity`.
 
+**Dictation (early version).** Turn it on in **Settings › General**, press the microphone in the message box or ⇧⌘D, and say what you want. Pip writes it there for you to read, change and send. The sound stays on this Mac and isn't kept. See [docs/dictation.md](docs/dictation.md). Preview: `?preview=1#dictation`.
+
 **Meetings.** **Meetings** under **Library** lists every call Pip has listened to. When a call ends, Pip writes its notes: what was decided, who does what and what is still open, each with a link to the moment it was said. Your own follow-ups are at the top, to tick off. Search the notes and everything that was said and open the call at that moment, or narrow the list by person, project or time. See [docs/meetings.md](docs/meetings.md). Preview: `?preview=1#meetings`.
 
 ![Activity, light](docs/screenshots/activity/activity-light.png)

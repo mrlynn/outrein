@@ -4,6 +4,7 @@
 //! (`headless.rs`) and for the app (`session.rs`). The sound is only kept
 //! when the terminal is asked to, and nothing leaves the Mac.
 
+pub mod dictate;
 mod ears;
 pub mod library;
 #[cfg(target_os = "macos")]
@@ -11,6 +12,8 @@ mod macos;
 pub mod meeting;
 pub mod models;
 pub mod notes;
+#[cfg(target_os = "macos")]
+mod panel;
 pub mod scribe;
 pub mod seat;
 pub mod session;
@@ -35,7 +38,7 @@ use voices::{Feed, Voices};
 #[cfg(not(target_os = "macos"))]
 mod macos {
     //! Everywhere else, only recordings can be transcribed.
-    use super::{Heard, Mic, Microphone, Program, Target};
+    use super::{Heard, Mic, MicAccess, Microphone, Program, Target};
     use std::sync::Arc;
 
     pub struct Capture(#[allow(dead_code)] Arc<dyn Fn(Heard) + Send + Sync>);
@@ -67,6 +70,27 @@ mod macos {
     ) -> Result<Capture, String> {
         Err(problem().unwrap_or_default())
     }
+
+    pub fn listen_to_you(_: Arc<dyn Fn(Heard) + Send + Sync>) -> Result<Capture, String> {
+        Err(problem().unwrap_or_default())
+    }
+
+    pub fn mic_access() -> MicAccess {
+        MicAccess::No
+    }
+
+    pub fn ask_for_mic(answer: impl Fn(bool) + Send + 'static) {
+        answer(false);
+    }
+}
+
+/// What macOS says about the microphone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub enum MicAccess {
+    NotAsked,
+    Yes,
+    No,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -725,6 +749,7 @@ pub async fn run(
     {
         return Err(p);
     }
+    dictate::make_way().await;
     let ears = Arc::new(Ears::new(data_dir)?);
     *LIVE.lock().unwrap() = Arc::downgrade(&ears);
     // Stopped while the model downloads or loads: the engine goes too.
@@ -865,7 +890,7 @@ async fn listen(
     let worker = tokio::spawn(async move {
         while let Some(job) = queue.recv().await {
             let began = Instant::now();
-            let text = model.transcribe(&job.piece.samples).await;
+            let text = model.transcribe(&job.piece.samples, None).await;
             let took = began.elapsed();
             if done_tx.send(Done { job, text, took }).is_err() {
                 break;
@@ -1175,6 +1200,7 @@ pub async fn check(
     if let Some(p) = macos::problem() {
         return Err(p);
     }
+    dictate::make_way().await;
     let ears = Ears::new(data_dir)?;
     let work = async {
         get(Kind::Words, data_dir, hub, tell).await?;
@@ -1278,7 +1304,7 @@ async fn check_tries(
             }
         }
         if sound.iter().any(|x| *x != 0.0) {
-            check.heard = ears.transcribe(&sound).await?;
+            check.heard = ears.transcribe(&sound, None).await?;
             let want = words(SENTENCE);
             // The start can be missed while the tap opens.
             check.call_sound = shared(&want, &words(&check.heard)) * 2 >= want.len();

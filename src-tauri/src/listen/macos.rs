@@ -13,9 +13,9 @@ use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchRetained};
-use objc2::AnyThread;
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
+use objc2::runtime::{AnyObject, Bool};
+use objc2::{AnyThread, class, msg_send};
 use objc2_core_audio::*;
 use objc2_core_audio_types::{
     AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp, kAudioFormatFlagIsFloat,
@@ -25,7 +25,7 @@ use objc2_core_foundation::CFDictionary;
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSUUID};
 
 use super::sound::mono;
-use super::{CallEnd, Heard, Mic, Microphone, Program, Sound, Target, Who};
+use super::{CallEnd, Heard, Mic, MicAccess, Microphone, Program, Sound, Target, Who};
 
 type Send = Arc<dyn Fn(Heard) + std::marker::Send + Sync>;
 
@@ -211,6 +211,40 @@ pub fn problem() -> Option<String> {
     tap_calls()
         .is_none()
         .then(|| "Listening to a call needs macOS 14.4 or later.".to_string())
+}
+
+// ---- Permission for the microphone ----
+
+#[link(name = "AVFoundation", kind = "framework")]
+unsafe extern "C" {
+    static AVMediaTypeAudio: &'static NSString;
+}
+
+/// What macOS says about the microphone, without asking the person.
+pub fn mic_access() -> MicAccess {
+    // SAFETY: a class method that takes a media type and returns a number.
+    let status: isize = unsafe {
+        msg_send![class!(AVCaptureDevice), authorizationStatusForMediaType: AVMediaTypeAudio]
+    };
+    match status {
+        0 => MicAccess::NotAsked,
+        3 => MicAccess::Yes,
+        _ => MicAccess::No,
+    }
+}
+
+/// Has macOS ask the person. `answer` is called once, on another thread, and
+/// no microphone is opened by any of this.
+pub fn ask_for_mic(answer: impl Fn(bool) + std::marker::Send + 'static) {
+    let block = RcBlock::new(move |yes: Bool| answer(yes.as_bool()));
+    // SAFETY: AVFoundation copies the block and calls it with one BOOL.
+    unsafe {
+        let _: () = msg_send![
+            class!(AVCaptureDevice),
+            requestAccessForMediaType: AVMediaTypeAudio,
+            completionHandler: &*block
+        ];
+    }
 }
 
 // ---- What runs while listening ----
@@ -590,11 +624,17 @@ pub fn listen(target: Target, mic: Mic, send: Send) -> Result<Capture, String> {
     if let Some(p) = problem() {
         return Err(p);
     }
+    on_thread(move |stop| watch(&target, &mic, &send, stop))
+}
+
+fn on_thread(
+    work: impl FnOnce(&AtomicBool) + std::marker::Send + 'static,
+) -> Result<Capture, String> {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     let thread = std::thread::Builder::new()
         .name("listen".into())
-        .spawn(move || watch(&target, &mic, &send, &flag))
+        .spawn(move || work(&flag))
         .map_err(|e| e.to_string())?;
     Ok(Capture {
         stop,
@@ -609,6 +649,13 @@ struct Notes {
 }
 
 impl Notes {
+    fn new(send: &Send) -> Self {
+        Self {
+            send: send.clone(),
+            last: None,
+        }
+    }
+
     fn say(&mut self, note: String) {
         if self.last.as_ref() != Some(&note) {
             (self.send)(Heard::Note(note.clone()));
@@ -617,41 +664,68 @@ impl Notes {
     }
 }
 
+/// The person's own microphone, followed when they plug in another one.
+struct You {
+    now: Option<(AudioObjectID, Reader)>,
+    about: Notes,
+}
+
+impl You {
+    fn new(send: &Send) -> Self {
+        Self {
+            now: None,
+            about: Notes::new(send),
+        }
+    }
+
+    fn look(&mut self, wanted: Option<&str>, send: &Send) {
+        match find_microphone(wanted) {
+            Ok(id) if self.now.as_ref().map(|(now, _)| *now) == Some(id) => {}
+            Ok(id) => {
+                drop(self.now.take());
+                match microphone(id, send.clone()) {
+                    Ok(r) => {
+                        self.about.say(format!("Microphone: {}.", device_name(id)));
+                        self.now = Some((id, r));
+                    }
+                    Err(e) => self.about.say(format!("Microphone: {e}.")),
+                }
+            }
+            Err(e) => {
+                self.now = None;
+                self.about.say(format!("Microphone: {e}."));
+            }
+        }
+        if self.now.as_ref().is_some_and(|(_, r)| r.only_zeros()) {
+            send(Heard::Silent(Who::You));
+            self.now = None;
+        }
+    }
+}
+
+/// Only the microphone, for dictation. Nothing the Mac plays is touched, so
+/// macOS doesn't ask about recording other apps.
+pub fn listen_to_you(send: Send) -> Result<Capture, String> {
+    on_thread(move |stop| {
+        let mut you = You::new(&send);
+        while !stop.load(Ordering::Relaxed) {
+            you.look(None, &send);
+            std::thread::park_timeout(LOOK_AGAIN);
+        }
+    })
+}
+
 fn watch(target: &Target, mic: &Mic, send: &Send, stop: &AtomicBool) {
-    let mut you: Option<(AudioObjectID, Reader)> = None;
+    let mut you = You::new(send);
     let mut them: Option<AppSound> = None;
-    let notes = || Notes {
-        send: send.clone(),
-        last: None,
-    };
-    let (mut about_mic, mut about_app) = (notes(), notes());
+    let mut about_app = Notes::new(send);
     let mut chosen: Option<Target> = None;
     let mut call = CallEnd::default();
     while !stop.load(Ordering::Relaxed) {
         // The microphone first: opened second, it would drag AirPods from
         // music quality down to phone quality under a running tap.
         if let Some(wanted) = mic.wanted() {
-            match find_microphone(wanted) {
-                Ok(id) if you.as_ref().map(|(now, _)| *now) == Some(id) => {}
-                Ok(id) => {
-                    drop(you.take());
-                    match microphone(id, send.clone()) {
-                        Ok(r) => {
-                            about_mic.say(format!("Microphone: {}.", device_name(id)));
-                            you = Some((id, r));
-                        }
-                        Err(e) => about_mic.say(format!("Microphone: {e}.")),
-                    }
-                }
-                Err(e) => {
-                    you = None;
-                    about_mic.say(format!("Microphone: {e}."));
-                }
-            }
-            if you.as_ref().is_some_and(|(_, r)| r.only_zeros()) {
-                send(Heard::Silent(Who::You));
-                you = None;
-            }
+            you.look(wanted, send);
         }
 
         let all = programs();

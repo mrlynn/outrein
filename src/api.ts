@@ -775,6 +775,23 @@ export interface Listening {
   seat: string | null;
 }
 
+/** Words on their way from the microphone to the message box. */
+export interface Dictation {
+  id: number;
+  phase: "permission" | "preparing" | "recording" | "finishing";
+  /** When the microphone opened, in Unix milliseconds. */
+  since: number | null;
+  /** It ends by itself after this long. */
+  limitSeconds: number;
+}
+
+export type DictationEnd = { id: number } & (
+  | { how: "text"; text: string; note: string | null }
+  | { how: "cancelled" }
+  | { how: "denied" }
+  | { how: "failed"; why: string }
+);
+
 export interface ListenSources {
   /** Why this computer can't listen. */
   problem: string | null;
@@ -3948,6 +3965,15 @@ export const api = {
   listenStop: () => invoke<void>("listen_stop"),
   /** Opens the page of System Settings that lets Outrein hear this side. */
   listenAllow: (who: Speaker) => invoke<void>("listen_allow", { who }),
+  dictateStart: () => invoke<Dictation>("dictate_start"),
+  /** Closes the microphone and has the words written. */
+  dictateDone: () => invoke<void>("dictate_done"),
+  /** Closes the microphone and throws away what was said. */
+  dictateCancel: () => invoke<void>("dictate_cancel"),
+  /** Why this computer can't take dictation, if it can't. */
+  dictateProblem: () => invoke<string | null>("dictate_problem"),
+  /** Gets the speech model alone; how it goes comes as `listen-models`. */
+  dictateGetModel: () => invoke<void>("dictate_get_model"),
   listenModels: () => invoke<ListenModels>("listen_models"),
   /** Gets the ones that are missing; how it goes comes as `listen-models`. */
   listenGetModels: () => invoke<void>("listen_get_models"),

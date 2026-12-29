@@ -124,6 +124,11 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, lab: bool) -> tauri::Result<Menu<R>
         true,
         &[
             &item("focus-composer", "Write a Message", Some("CmdOrCtrl+L"))?,
+            &item(
+                "dictate",
+                "Start or Finish Dictation",
+                Some("CmdOrCtrl+Shift+D"),
+            )?,
             &item("choose-model", "Choose Model…", Some("CmdOrCtrl+Shift+M"))?,
             &item(
                 "toggle-tools",
