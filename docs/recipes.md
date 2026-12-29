@@ -2,7 +2,7 @@
 
 Recipes turn Outrein into a set of guided, local projects. A recipe is a folder of JSON and Markdown: a manifest, a system prompt, and stage skills. It never carries executable code. The same trust rule as probe packs and plugins applies: text is read, nothing from the folder is run.
 
-The app ships five built-in starters: **Poetry Assistant**, **Meeting notes to action items**, **Learn a topic step by step**, **Careful code review**, and **Letter or email drafter**. Built-ins are read-only and update with the app. **New recipe** writes a recipe you own. Duplicate any recipe to make a copy you own.
+The app ships five built-in starters: **Poetry Assistant**, **Meeting notes to action items**, **Learn a topic step by step**, **Careful code review**, and **Letter or email drafter**. Built-ins are read-only and update with the app. They are installed at launch, and listing recipes later leaves the database alone when nothing changed. **New recipe** writes a recipe you own. Duplicate any recipe to make a copy you own.
 
 ## What a recipe bundles
 

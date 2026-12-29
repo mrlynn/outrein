@@ -4,7 +4,7 @@ A project can keep a wiki: Markdown pages that the model reads before it works a
 
 ## Turning it on
 
-New projects start with their wiki on and a brief (`pages/brief.md`) that every chat reads first (see `docs/plan-projects-redesign.md`). For an older project, open its page and click **Start a wiki** on the Wiki card; saving its brief also starts it. **Turn off the wiki** keeps its pages. From the command line:
+New projects start with their wiki on and a brief (`pages/brief.md`) that every chat reads first (see `docs/plan-projects-redesign.md`). The project page loads that wiki once for the tab count and the Wiki card. For an older project, open its page and click **Start a wiki** on the Wiki card; saving its brief also starts it. **Turn off the wiki** keeps its pages. From the command line:
 
 ```sh
 outrein wiki on "Breakout Game."

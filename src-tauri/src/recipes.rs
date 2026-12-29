@@ -979,20 +979,48 @@ pub fn install_builtins(conn: &Connection) -> AppResult<()> {
                     .join("; ")
             )));
         }
+        if builtin_unchanged(conn, &loaded)? {
+            continue;
+        }
         upsert_recipe(conn, &loaded)?;
     }
     Ok(())
+}
+
+fn builtin_folder(loaded: &LoadedRecipe) -> String {
+    loaded
+        .folder
+        .as_ref()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|| format!("builtin:{}", loaded.manifest.id))
+}
+
+fn builtin_unchanged(conn: &Connection, loaded: &LoadedRecipe) -> AppResult<bool> {
+    let json =
+        serde_json::to_string(&loaded.manifest).map_err(|e| AppError::Other(e.to_string()))?;
+    let folder = builtin_folder(loaded);
+    let row: Option<(String, String, String, String)> = conn
+        .query_row(
+            "SELECT version, source, folder_path, manifest_json FROM recipes WHERE id = ?1",
+            params![loaded.manifest.id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?;
+    Ok(matches!(
+        row,
+        Some((version, source, folder_path, manifest_json))
+            if version == loaded.manifest.version
+                && source == loaded.source
+                && folder_path == folder
+                && manifest_json == json
+    ))
 }
 
 fn upsert_recipe(conn: &Connection, loaded: &LoadedRecipe) -> AppResult<()> {
     let now = db::now();
     let json =
         serde_json::to_string(&loaded.manifest).map_err(|e| AppError::Other(e.to_string()))?;
-    let folder = loaded
-        .folder
-        .as_ref()
-        .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_else(|| format!("builtin:{}", loaded.manifest.id));
+    let folder = builtin_folder(loaded);
     conn.execute(
         "INSERT INTO recipes (id, version, source, folder_path, manifest_json, enabled, installed_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?6)
@@ -2147,6 +2175,35 @@ mod tests {
         assert_eq!(loaded.manifest.stages.len(), 5);
         let report = validate_manifest(&loaded.manifest, &loaded.skills);
         assert!(report.ok, "{:?}", report.issues);
+    }
+
+    #[test]
+    fn listing_builtins_twice_does_not_write() {
+        let conn = conn();
+        install_builtins(&conn).unwrap();
+        let stamps: Vec<(String, String)> = {
+            let mut stmt = conn
+                .prepare("SELECT id, updated_at FROM recipes ORDER BY id")
+                .unwrap();
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect()
+        };
+        let changes = conn.total_changes();
+        install_builtins(&conn).unwrap();
+        assert_eq!(conn.total_changes(), changes);
+        let again: Vec<(String, String)> = {
+            let mut stmt = conn
+                .prepare("SELECT id, updated_at FROM recipes ORDER BY id")
+                .unwrap();
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect()
+        };
+        assert_eq!(again, stamps);
+        assert!(!list_info(std::path::Path::new("/tmp"), None).is_empty());
     }
 
     #[test]

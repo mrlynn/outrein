@@ -18,7 +18,7 @@ Three sections:
 
 Search and a kind filter (All, Chats, Recipes, Models, Dreams, Other) narrow the list. ⌘F focuses search. **Clear finished** hides Done. **Undo** brings it back.
 
-Work keeps going when you switch chats or screens. Closing the window leaves Outrein in the menu bar, and the work carries on.
+Work keeps going when you switch chats or screens. Closing the window leaves Outrein in the menu bar, and the work carries on. The Activity badge still refreshes on its own timer; leaving Activity, or opening another Library page, does not reload the finished list just to change screens. While Activity is hidden, its live poll pauses and catches up as soon as you come back.
 
 ## Coming back
 
