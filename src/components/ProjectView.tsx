@@ -269,7 +269,7 @@ export function ProjectView({ project, onSuggestName, initialShorten = false, ch
   const fileInput = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<ProjectTab>(initialTab);
   const [wikiPage, setWikiPage] = useState<string | undefined>(initialWikiPage);
-  const { wiki } = useWiki(project.id, wikiFixture);
+  const { wiki, setWiki, error: wikiError } = useWiki(project.id, wikiFixture);
   const wikiCount = wiki?.enabled ? wiki.pages.filter((p) => p.path !== "pages/brief.md").length : null;
   const openWiki = (path?: string) => {
     setWikiPage(path);
@@ -544,7 +544,7 @@ export function ProjectView({ project, onSuggestName, initialShorten = false, ch
 
           <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
             <ProjectBrief projectId={project.id} clamp={220} version={`${project.updatedAt}:${kickoff?.pending ? 1 : 0}:${briefVersion}`} fixture={briefFixture} />
-            <WikiGlance projectId={project.id} fixture={wikiFixture} onOpen={(path) => openWiki(path)} />
+            <WikiGlance projectId={project.id} fixture={wikiFixture} wiki={wikiFixture ? undefined : wiki} wikiError={wikiFixture ? undefined : wikiError} onWiki={wikiFixture ? undefined : setWiki} onOpen={(path) => openWiki(path)} />
             <ProjectGlance
               instructions={project.instructions}
               model={project.model ? modelLabel(project.model) : null}

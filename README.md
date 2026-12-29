@@ -90,7 +90,7 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 
 **Lessons.** Short readings that open the screens already in the app: temperature in the lab, token confidence, quantization against the leaderboard, context and lost-in-the-middle on the recall map, tool calling in the runs debugger, and fingerprinting a model. Each lesson is a JSON file with a try step and one check question. The built-in pack ships with the app. Progress stays in SQLite. Lessons is in the command palette. Turn on **Settings › General › Show Lab and learning** to put Lessons under Model Lab, inside Library. A try step still opens when no model is installed.
 
-**Chat.** The same harness as a workbench: tools, approvals, profiles, MCP servers, and side-by-side replies. No cloud model is required.
+**Chat.** The same harness as a workbench: tools, approvals, profiles, MCP servers, and side-by-side replies. No cloud model is required. Switching chats, opening New chat, and moving between Library pages stay on the window without waiting for those reads.
 
 **Activity.** **Activity** under **Library** in the sidebar is the home for running work: what is running, what needs you, and what finished, including after a restart. Long work keeps going when you switch chats or screens. **Running now** (the line at the bottom of the sidebar, or ⇧⌘A) is a compact live list; **See all in Activity** opens this screen. Search with ⌘F, filter by kind, and answer Allow, Deny, or Approve in the list. A failed run says why in plain words and offers Retry. Closing the window leaves the work in the menu bar. Quitting asks first if something is still going. See [docs/activity.md](docs/activity.md). Preview: `?preview=1#activity`.
 

@@ -552,12 +552,15 @@ async fn switch_version(
 }
 
 #[tauri::command]
-fn turn_versions(
-    state: State<'_, AppState>,
+async fn turn_versions(
+    app: tauri::AppHandle,
     conversation_id: String,
 ) -> AppResult<Vec<branches::TurnVersions>> {
-    let conn = state.db.lock().unwrap();
-    branches::versions(&conn, &conversation_id)
+    on_worker(app, move |state| {
+        let conn = state.db.lock().unwrap();
+        branches::versions(&conn, &conversation_id)
+    })
+    .await
 }
 
 /// A new chat holding this chat up to and including one message.
@@ -1644,8 +1647,8 @@ fn delete_conversation(state: State<'_, AppState>, id: String) -> AppResult<()> 
 
 /// The chat's scratch folder and the files in it.
 #[tauri::command]
-fn scratch_info(state: State<'_, AppState>, id: String) -> AppResult<scratch::ScratchInfo> {
-    scratch::info(&state.data_dir, &id)
+async fn scratch_info(app: tauri::AppHandle, id: String) -> AppResult<scratch::ScratchInfo> {
+    on_worker(app, move |state| scratch::info(&state.data_dir, &id)).await
 }
 
 /// Moves the chat's scratch files into `dest`, which becomes its workspace.
@@ -1770,11 +1773,14 @@ fn set_workspace(
 
 /// The folders a chat may use besides its own, then the always-allowed ones.
 #[tauri::command]
-fn list_folders(
-    state: State<'_, AppState>,
+async fn list_folders(
+    app: tauri::AppHandle,
     id: Option<String>,
 ) -> AppResult<Vec<folders::FolderView>> {
-    folders::views(&state.db.lock().unwrap(), id.as_deref())
+    on_worker(app, move |state| {
+        folders::views(&state.db.lock().unwrap(), id.as_deref())
+    })
+    .await
 }
 
 /// Allows a folder for one chat, or for every chat when `id` is `None`.
@@ -1831,11 +1837,14 @@ async fn use_folder_for_chat(
 }
 
 #[tauri::command]
-fn list_turn_edits(
-    state: State<'_, AppState>,
+async fn list_turn_edits(
+    app: tauri::AppHandle,
     conversation_id: String,
 ) -> AppResult<Vec<checkpoint::TurnEdit>> {
-    checkpoint::list_turns(&state.db.lock().unwrap(), &conversation_id)
+    on_worker(app, move |state| {
+        checkpoint::list_turns(&state.db.lock().unwrap(), &conversation_id)
+    })
+    .await
 }
 
 /// Restores every file the turn changed to the bytes snapshotted before the edit.
@@ -3240,15 +3249,18 @@ fn hidden_for(state: &AppState, chat: Option<&str>) -> Vec<String> {
 
 /// Panels of plugins that are on where `chat` is.
 #[tauri::command]
-fn list_plugin_panels(
-    state: State<'_, AppState>,
+async fn list_plugin_panels(
+    app: tauri::AppHandle,
     chat: Option<String>,
 ) -> AppResult<Vec<plugins::PanelEntry>> {
-    let project = match chat.as_deref() {
-        Some(c) => projects::for_chat(&state.db.lock().unwrap(), c)?.map(|p| p.id),
-        None => None,
-    };
-    Ok(plugins::panels(&state.data_dir, project.as_deref()))
+    on_worker(app, move |state| {
+        let project = match chat.as_deref() {
+            Some(c) => projects::for_chat(&state.db.lock().unwrap(), c)?.map(|p| p.id),
+            None => None,
+        };
+        Ok(plugins::panels(&state.data_dir, project.as_deref()))
+    })
+    .await
 }
 
 /// One panel's page with its own files folded in. Read only when opened.
@@ -3468,30 +3480,36 @@ struct ActivityFeed {
 }
 
 #[tauri::command]
-fn activity_feed(state: State<'_, AppState>) -> AppResult<ActivityFeed> {
-    let now = activity::now(&state);
-    let conn = state.db.lock().unwrap();
-    activity_log::sync(&conn, &now.jobs)?;
-    let mut needs = activity_log::needs_from_live(&now.jobs);
-    needs.extend(activity_log::extra_needs(&conn, &now.jobs)?);
-    let done = activity_log::list_done(&conn)?;
-    let waiting = needs.len();
-    let unseen = activity_log::unseen_finished(&conn)?;
-    Ok(ActivityFeed {
-        running: now
-            .jobs
-            .into_iter()
-            .filter(|j| j.state != activity::State::Waiting)
-            .collect(),
-        needs,
-        done,
-        badge: waiting + unseen,
+async fn activity_feed(app: tauri::AppHandle) -> AppResult<ActivityFeed> {
+    on_worker(app, |state| {
+        let now = activity::now(state);
+        let conn = state.db.lock().unwrap();
+        activity_log::sync(&conn, &now.jobs)?;
+        let mut needs = activity_log::needs_from_live(&now.jobs);
+        needs.extend(activity_log::extra_needs(&conn, &now.jobs)?);
+        let done = activity_log::list_done(&conn)?;
+        let waiting = needs.len();
+        let unseen = activity_log::unseen_finished(&conn)?;
+        Ok(ActivityFeed {
+            running: now
+                .jobs
+                .into_iter()
+                .filter(|j| j.state != activity::State::Waiting)
+                .collect(),
+            needs,
+            done,
+            badge: waiting + unseen,
+        })
     })
+    .await
 }
 
 #[tauri::command]
-fn activity_seen(state: State<'_, AppState>) -> AppResult<()> {
-    activity_log::mark_seen(&state.db.lock().unwrap())
+async fn activity_seen(app: tauri::AppHandle) -> AppResult<()> {
+    on_worker(app, |state| {
+        activity_log::mark_seen(&state.db.lock().unwrap())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -3564,22 +3582,28 @@ fn wake_up() -> bool {
 }
 
 #[tauri::command]
-fn sleep_nights(
-    state: State<'_, AppState>,
+async fn sleep_nights(
+    app: tauri::AppHandle,
     archive: Option<bool>,
 ) -> AppResult<Vec<night::NightSummary>> {
-    if archive.unwrap_or(false) {
-        night::archive_nights(&state.db.lock().unwrap())
-    } else {
-        night::list_nights(&state.db.lock().unwrap())
-    }
+    on_worker(app, move |state| {
+        if archive.unwrap_or(false) {
+            night::archive_nights(&state.db.lock().unwrap())
+        } else {
+            night::list_nights(&state.db.lock().unwrap())
+        }
+    })
+    .await
 }
 
 #[tauri::command]
-fn sleep_night(state: State<'_, AppState>, id: String) -> AppResult<night::NightDetail> {
-    let conn = state.db.lock().unwrap();
-    night::mark_seen(&conn, &id)?;
-    night::night_detail(&conn, &id)
+async fn sleep_night(app: tauri::AppHandle, id: String) -> AppResult<night::NightDetail> {
+    on_worker(app, move |state| {
+        let conn = state.db.lock().unwrap();
+        night::mark_seen(&conn, &id)?;
+        night::night_detail(&conn, &id)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -3633,13 +3657,16 @@ fn knowledge_context(
 
 /// The map of one night for the Dream Journal: what it read, learned, and linked.
 #[tauri::command]
-fn sleep_night_map(state: State<'_, AppState>, id: String) -> AppResult<dreammap::DreamMap> {
-    dreammap::night_map(&state.db.lock().unwrap(), &id)
+async fn sleep_night_map(app: tauri::AppHandle, id: String) -> AppResult<dreammap::DreamMap> {
+    on_worker(app, move |state| {
+        dreammap::night_map(&state.db.lock().unwrap(), &id)
+    })
+    .await
 }
 
 #[tauri::command]
-fn sleep_pending_count(state: State<'_, AppState>) -> AppResult<usize> {
-    night::pending_count(&state.db.lock().unwrap())
+async fn sleep_pending_count(app: tauri::AppHandle) -> AppResult<usize> {
+    on_worker(app, |state| night::pending_count(&state.db.lock().unwrap())).await
 }
 
 #[tauri::command]
@@ -3703,8 +3730,11 @@ fn set_chat_dreams(
 }
 
 #[tauri::command]
-fn get_wiki(state: State<'_, AppState>, project: String) -> AppResult<wiki::WikiInfo> {
-    wiki::info(&state.db.lock().unwrap(), &state.data_dir, &project)
+async fn get_wiki(app: tauri::AppHandle, project: String) -> AppResult<wiki::WikiInfo> {
+    on_worker(app, move |state| {
+        wiki::info(&state.db.lock().unwrap(), &state.data_dir, &project)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -3794,12 +3824,15 @@ fn set_conversation_review(
 }
 
 #[tauri::command]
-fn pending_changeset(
-    state: State<'_, AppState>,
+async fn pending_changeset(
+    app: tauri::AppHandle,
     conversation_id: String,
 ) -> AppResult<Option<changeset::ChangesetView>> {
-    let conn = state.db.lock().unwrap();
-    changeset::pending_for(&conn, &conversation_id)
+    on_worker(app, move |state| {
+        let conn = state.db.lock().unwrap();
+        changeset::pending_for(&conn, &conversation_id)
+    })
+    .await
 }
 
 /// Applies or rejects a pending changeset. When the agent loop is waiting, the
@@ -4083,8 +4116,8 @@ fn set_running_chats(
 }
 
 #[tauri::command]
-fn list_projects(state: State<'_, AppState>) -> AppResult<Vec<projects::Project>> {
-    projects::list(&state.db.lock().unwrap())
+async fn list_projects(app: tauri::AppHandle) -> AppResult<Vec<projects::Project>> {
+    on_worker(app, |state| projects::list(&state.db.lock().unwrap())).await
 }
 
 /// Creates a project with its wiki on and a seed brief. `wiki: false` is
@@ -4499,8 +4532,11 @@ fn ratchet_discard(state: State<'_, AppState>, id: String) -> AppResult<ratchet:
 }
 
 #[tauri::command]
-fn list_threads(state: State<'_, AppState>, project: String) -> AppResult<Vec<threads::Thread>> {
-    threads::list(&state.db.lock().unwrap(), &project)
+async fn list_threads(app: tauri::AppHandle, project: String) -> AppResult<Vec<threads::Thread>> {
+    on_worker(app, move |state| {
+        threads::list(&state.db.lock().unwrap(), &project)
+    })
+    .await
 }
 
 /// Creates a thread in a project. With `queued` it waits its turn; without,
@@ -4982,8 +5018,11 @@ fn get_meeting(
 
 /// Every call that was written down, newest first.
 #[tauri::command]
-fn list_meetings(state: State<'_, AppState>) -> AppResult<Vec<listen::library::Row>> {
-    listen::library::list(&state.db.lock().unwrap())
+async fn list_meetings(app: tauri::AppHandle) -> AppResult<Vec<listen::library::Row>> {
+    on_worker(app, |state| {
+        listen::library::list(&state.db.lock().unwrap())
+    })
+    .await
 }
 
 /// The calls where these words were said, and when.
@@ -5038,8 +5077,11 @@ fn save_meeting_notes(
 }
 
 #[tauri::command]
-fn list_follow_ups(state: State<'_, AppState>) -> AppResult<Vec<listen::notes::FollowUp>> {
-    listen::notes::follow_ups(&state.db.lock().unwrap())
+async fn list_follow_ups(app: tauri::AppHandle) -> AppResult<Vec<listen::notes::FollowUp>> {
+    on_worker(app, |state| {
+        listen::notes::follow_ups(&state.db.lock().unwrap())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -5079,8 +5121,8 @@ fn save_memory_settings(
 }
 
 #[tauri::command]
-fn list_memories(state: State<'_, AppState>) -> AppResult<Vec<memory::Memory>> {
-    memory::list(&state.db.lock().unwrap())
+async fn list_memories(app: tauri::AppHandle) -> AppResult<Vec<memory::Memory>> {
+    on_worker(app, |state| memory::list(&state.db.lock().unwrap())).await
 }
 
 #[tauri::command]
@@ -5473,9 +5515,12 @@ async fn read_mention(
 }
 
 #[tauri::command]
-fn list_recipes(state: State<'_, AppState>) -> AppResult<Vec<recipes::RecipeInfo>> {
-    recipes::install_builtins(&state.db.lock().unwrap())?;
-    Ok(recipes::list_info(&state.data_dir, None))
+async fn list_recipes(app: tauri::AppHandle) -> AppResult<Vec<recipes::RecipeInfo>> {
+    on_worker(app, |state| {
+        recipes::install_builtins(&state.db.lock().unwrap())?;
+        Ok(recipes::list_info(&state.data_dir, None))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -5938,8 +5983,14 @@ async fn send_message(
 
 /// The models Pip picked in a chat, and why.
 #[tauri::command]
-fn auto_choices(state: State<AppState>, conversation_id: String) -> AppResult<Vec<auto::Pick>> {
-    auto::for_chat(&state.db.lock().unwrap(), &conversation_id)
+async fn auto_choices(
+    app: tauri::AppHandle,
+    conversation_id: String,
+) -> AppResult<Vec<auto::Pick>> {
+    on_worker(app, move |state| {
+        auto::for_chat(&state.db.lock().unwrap(), &conversation_id)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -6147,8 +6198,8 @@ pub(crate) fn probe_origins(state: &AppState) -> AppResult<Vec<probes::ProbeOrig
 }
 
 #[tauri::command]
-fn list_probes(state: State<'_, AppState>) -> AppResult<Vec<probes::ProbeSummary>> {
-    Ok(probes::summaries(&probe_origins(&state)?))
+async fn list_probes(app: tauri::AppHandle) -> AppResult<Vec<probes::ProbeSummary>> {
+    on_worker(app, |state| Ok(probes::summaries(&probe_origins(state)?))).await
 }
 
 #[tauri::command]
@@ -6387,8 +6438,11 @@ pub(crate) async fn execute_probes(
 }
 
 #[tauri::command]
-fn list_probe_sessions(state: State<'_, AppState>) -> AppResult<Vec<probes::ProbeSession>> {
-    probes::list_sessions(&state.db.lock().unwrap())
+async fn list_probe_sessions(app: tauri::AppHandle) -> AppResult<Vec<probes::ProbeSession>> {
+    on_worker(app, |state| {
+        probes::list_sessions(&state.db.lock().unwrap())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -6688,77 +6742,80 @@ struct RunSummary {
 }
 
 #[tauri::command]
-fn list_runs(state: State<'_, AppState>) -> AppResult<Vec<RunSummary>> {
-    let conn = state.db.lock().unwrap();
-    let mut runs: Vec<RunSummary> = Vec::new();
-    // Compare groups collapse to one row. The id stays a conversation id so
-    // the inspector can rebuild that side of the comparison.
-    let mut seen_groups: HashMap<String, usize> = HashMap::new();
-    for conv in db::list_conversations(&conn)? {
-        if let Some(group) = conv.compare_group.clone() {
-            if let Some(&idx) = seen_groups.get(&group) {
-                if let Some(model) = conv.model.filter(|m| !runs[idx].subtitle.contains(m)) {
-                    runs[idx].subtitle.push_str(" · ");
-                    runs[idx].subtitle.push_str(&model);
+async fn list_runs(app: tauri::AppHandle) -> AppResult<Vec<RunSummary>> {
+    on_worker(app, |state| {
+        let conn = state.db.lock().unwrap();
+        let mut runs: Vec<RunSummary> = Vec::new();
+        // Compare groups collapse to one row. The id stays a conversation id so
+        // the inspector can rebuild that side of the comparison.
+        let mut seen_groups: HashMap<String, usize> = HashMap::new();
+        for conv in db::list_conversations(&conn)? {
+            if let Some(group) = conv.compare_group.clone() {
+                if let Some(&idx) = seen_groups.get(&group) {
+                    if let Some(model) = conv.model.filter(|m| !runs[idx].subtitle.contains(m)) {
+                        runs[idx].subtitle.push_str(" · ");
+                        runs[idx].subtitle.push_str(&model);
+                    }
+                    continue;
                 }
+                seen_groups.insert(group, runs.len());
+                runs.push(RunSummary {
+                    id: conv.id,
+                    kind: "compare".into(),
+                    title: conv.title,
+                    subtitle: conv.model.unwrap_or_else(|| "Compare".into()),
+                    created_at: conv.updated_at,
+                });
                 continue;
             }
-            seen_groups.insert(group, runs.len());
             runs.push(RunSummary {
                 id: conv.id,
-                kind: "compare".into(),
+                kind: "chat".into(),
                 title: conv.title,
-                subtitle: conv.model.unwrap_or_else(|| "Compare".into()),
+                subtitle: conv.model.unwrap_or_else(|| "Chat".into()),
                 created_at: conv.updated_at,
             });
-            continue;
         }
-        runs.push(RunSummary {
-            id: conv.id,
-            kind: "chat".into(),
-            title: conv.title,
-            subtitle: conv.model.unwrap_or_else(|| "Chat".into()),
-            created_at: conv.updated_at,
-        });
-    }
-    for session in probes::list_sessions(&conn)? {
-        runs.push(RunSummary {
-            id: session.id,
-            kind: "probe".into(),
-            title: session.title,
-            subtitle: format!("{} results", session.results.len()),
-            created_at: session.created_at,
-        });
-    }
-    for bake in bakeoff::list_summaries(&conn)? {
-        runs.push(RunSummary {
-            id: bake.id,
-            kind: "bakeoff".into(),
-            title: crate::title_from(&bake.prompt),
-            subtitle: format!("{} models", bake.runs.len()),
-            created_at: bake.created_at,
-        });
-    }
-    for fork in trace::list_forks(&conn)? {
-        runs.push(RunSummary {
-            id: fork.id,
-            kind: "fork".into(),
-            title: fork.title,
-            subtitle: fork.model.unwrap_or_else(|| "Fork".into()),
-            created_at: fork.created_at,
-        });
-    }
-    for head in trace::list_source_heads(&conn, "lab")? {
-        runs.push(RunSummary {
-            id: head.id,
-            kind: "lab".into(),
-            title: head.title,
-            subtitle: head.model.unwrap_or_else(|| "Harness lab".into()),
-            created_at: head.created_at,
-        });
-    }
-    runs.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-    Ok(runs)
+        for session in probes::list_sessions(&conn)? {
+            runs.push(RunSummary {
+                id: session.id,
+                kind: "probe".into(),
+                title: session.title,
+                subtitle: format!("{} results", session.results.len()),
+                created_at: session.created_at,
+            });
+        }
+        for bake in bakeoff::list_summaries(&conn)? {
+            runs.push(RunSummary {
+                id: bake.id,
+                kind: "bakeoff".into(),
+                title: crate::title_from(&bake.prompt),
+                subtitle: format!("{} models", bake.runs.len()),
+                created_at: bake.created_at,
+            });
+        }
+        for fork in trace::list_forks(&conn)? {
+            runs.push(RunSummary {
+                id: fork.id,
+                kind: "fork".into(),
+                title: fork.title,
+                subtitle: fork.model.unwrap_or_else(|| "Fork".into()),
+                created_at: fork.created_at,
+            });
+        }
+        for head in trace::list_source_heads(&conn, "lab")? {
+            runs.push(RunSummary {
+                id: head.id,
+                kind: "lab".into(),
+                title: head.title,
+                subtitle: head.model.unwrap_or_else(|| "Harness lab".into()),
+                created_at: head.created_at,
+            });
+        }
+        runs.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        Ok(runs)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -7695,8 +7752,10 @@ fn request_screen_recording() {
 }
 
 #[tauri::command]
-fn git_info(workspace: String) -> git::GitInfo {
-    git::info(std::path::Path::new(&workspace))
+async fn git_info(workspace: String) -> git::GitInfo {
+    tauri::async_runtime::spawn_blocking(move || git::info(std::path::Path::new(&workspace)))
+        .await
+        .unwrap_or_default()
 }
 
 /// Moves a chat into a new git worktree on its own branch. The worktree
@@ -7834,11 +7893,14 @@ fn stop_goal(state: State<'_, AppState>, conversation_id: String) -> bool {
 }
 
 #[tauri::command]
-fn goal_for_conversation(
-    state: State<'_, AppState>,
+async fn goal_for_conversation(
+    app: tauri::AppHandle,
     conversation_id: String,
 ) -> AppResult<Option<goal::Goal>> {
-    goal::current_for_conversation(&state.db.lock().unwrap(), &conversation_id)
+    on_worker(app, move |state| {
+        goal::current_for_conversation(&state.db.lock().unwrap(), &conversation_id)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -8777,5 +8839,54 @@ mod tests {
         // The tool probe is asked twice. One session, two results, one prompt run.
         assert_eq!((asked, kept), (3, 4));
         assert_eq!(events.last().unwrap(), "finished");
+    }
+
+    /// Commands the window calls while switching chats or Library pages.
+    /// A sync command runs on the main thread and can freeze the window.
+    #[test]
+    fn navigation_commands_run_off_the_main_thread() {
+        let src = include_str!("lib.rs");
+        for name in [
+            "activity_feed",
+            "activity_seen",
+            "list_recipes",
+            "list_meetings",
+            "list_follow_ups",
+            "list_memories",
+            "list_projects",
+            "list_runs",
+            "list_probes",
+            "list_probe_sessions",
+            "get_wiki",
+            "list_threads",
+            "sleep_nights",
+            "sleep_night",
+            "sleep_night_map",
+            "sleep_pending_count",
+            "goal_for_conversation",
+            "auto_choices",
+            "list_turn_edits",
+            "pending_changeset",
+            "list_folders",
+            "turn_versions",
+            "list_plugin_panels",
+            "scratch_info",
+            "git_info",
+        ] {
+            let async_sig = format!("async fn {name}(");
+            let start = src.find(&async_sig).unwrap_or_else(|| {
+                panic!("{name} must be async so it does not run on the main thread")
+            });
+            let rest = &src[start..];
+            let end = rest[1..]
+                .find("\n#[tauri::command]")
+                .map(|i| i + 1)
+                .unwrap_or(rest.len());
+            let body = &rest[..end];
+            assert!(
+                body.contains("on_worker") || body.contains("spawn_blocking"),
+                "{name} must run through on_worker or spawn_blocking"
+            );
+        }
     }
 }

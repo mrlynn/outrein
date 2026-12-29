@@ -51,13 +51,13 @@ export function homePage(wiki: WikiInfo): string {
 }
 
 /** Loads a project's wiki (or uses a fixed one) and keeps it current. */
-export function useWiki(projectId: string, fixture?: WikiInfo) {
+export function useWiki(projectId: string, fixture?: WikiInfo, enabled = true) {
   const [wiki, setWiki] = useState<WikiInfo | null>(fixture ?? null);
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(() => {
-    if (fixture) return;
+    if (fixture || !enabled) return;
     api.getWiki(projectId).then(setWiki).catch((e: unknown) => setError(String(e)));
-  }, [fixture, projectId]);
+  }, [enabled, fixture, projectId]);
   useEffect(reload, [reload]);
   return { wiki, setWiki, error, setError, reload };
 }
@@ -453,8 +453,32 @@ export function ProjectWiki({ projectId, onStartChat, fixture, fixturePage, fixt
  * The wiki on the project's front page: a few pages to jump into, and a way
  * to open the whole thing.
  */
-export function WikiGlance({ projectId, fixture, onOpen }: { projectId: string; fixture?: WikiInfo; onOpen: (path?: string) => void }) {
-  const { wiki, error, setWiki, setError } = useWiki(projectId, fixture);
+export function WikiGlance({
+  projectId,
+  fixture,
+  wiki: given,
+  wikiError,
+  onWiki,
+  onOpen,
+}: {
+  projectId: string;
+  fixture?: WikiInfo;
+  /** When the parent already loaded the wiki, skip a second get_wiki. */
+  wiki?: WikiInfo | null;
+  wikiError?: string | null;
+  onWiki?: (wiki: WikiInfo) => void;
+  onOpen: (path?: string) => void;
+}) {
+  const owned = given !== undefined;
+  const local = useWiki(projectId, fixture, !owned);
+  const wiki = owned ? given : local.wiki;
+  const [ownedError, setOwnedError] = useState<string | null>(null);
+  const error = owned ? (ownedError ?? wikiError ?? null) : local.error;
+  const setWiki = (next: WikiInfo) => {
+    if (onWiki) onWiki(next);
+    else local.setWiki(next);
+  };
+  const setError = owned ? setOwnedError : local.setError;
   if (!wiki) return null;
   const pages = wiki.pages.filter((p) => p.path !== "pages/brief.md");
   return (
