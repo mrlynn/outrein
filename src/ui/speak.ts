@@ -67,7 +67,9 @@ export function toSay(markdown: string): string {
     .replace(/<\/?[a-z][^>\n]*>/gi, "")
     .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, "$2")
     .replace(/(^|[^\w*])[*_](?=\S)([^*_\n]*\S)[*_](?![\w*])/g, "$1$2")
-    .replace(/~~([^~\n]+)~~/g, "$1");
+    .replace(/~~([^~\n]+)~~/g, "$1")
+    // Bold that isn't closed yet.
+    .replace(/\*\*/g, "");
   const lines = t.split("\n").map((line) => {
     const plain = line.replace(/^\s*(?:>\s*)*/, "");
     if (/^\s*(?:[-*_]\s*){3,}$/.test(plain)) return "";
@@ -81,15 +83,57 @@ export function toSay(markdown: string): string {
     .replace(/\u0000(\d+)\u0000/g, (_, i: string) => code[Number(i)]);
 }
 
+/** A piece shorter than this is said together with the next one. */
+const SHORT = 24;
+
+/**
+ * A reply as sentences to say one by one. While it is still being written the
+ * last one is left out, so what was handed out never changes afterwards.
+ */
+export function sentences(markdown: string, writing = false): string[] {
+  // Lines with a bar can still turn out to be a table.
+  const sure = writing ? markdown.replace(/(?:^|\n)(?:[^\n]*\|[^\n]*\n?)+$/, "\n") : markdown;
+  const out: string[] = [];
+  for (const line of toSay(sure).split("\n")) {
+    let held = "";
+    for (const part of line.match(/.+?[.!?…]+["'”’)]*(?=\s|$)|.+$/g) ?? []) {
+      held += part;
+      if (held.trim().length < SHORT) continue;
+      out.push(held.trim());
+      held = "";
+    }
+    if (held.trim()) out.push(held.trim());
+  }
+  const said = out.filter((s) => /[\p{L}\p{N}]/u.test(s));
+  return writing ? said.slice(0, -1) : said;
+}
+
 let speakingId: string | null = null;
 let dictated = false;
+/** Asked for, and its first event may still be on its way. */
+let starting = 0;
 /** Counts what was asked for, so a slow start can't follow a stop. */
 let turn = 0;
 const watchers = new Set<() => void>();
+/** Those waiting for the end of what they asked to be said. */
+const waiting = new Map<string, () => void>();
 const setSpeaking = (id: string | null) => {
+  if (speakingId && speakingId !== id) {
+    waiting.get(speakingId)?.();
+    waiting.delete(speakingId);
+  }
   speakingId = id;
   watchers.forEach((w) => w());
 };
+
+async function begin(id: string, text: string, voices: Voice[]) {
+  starting++;
+  try {
+    await api.speakStart(id, text, voiceToUse(voices, chosenVoice()), RATES[voicePace()]);
+  } finally {
+    starting--;
+  }
+}
 
 export const speaker = {
   set: setSpeaking,
@@ -97,11 +141,25 @@ export const speaker = {
     const mine = ++turn;
     const voices = await api.speakVoices();
     if (mine !== turn) return;
-    await api.speakStart(id, toSay(markdown), voiceToUse(voices, chosenVoice()), RATES[voicePace()]);
+    await begin(id, toSay(markdown), voices);
+  },
+  /** Says one sentence as it is, and resolves when the voice is quiet again. */
+  async say(id: string, sentence: string) {
+    const mine = ++turn;
+    const voices = await api.speakVoices();
+    if (mine !== turn) return;
+    const over = new Promise<void>((r) => waiting.set(id, r));
+    try {
+      await begin(id, sentence, voices);
+    } catch (e) {
+      waiting.delete(id);
+      throw e;
+    }
+    await over;
   },
   stop() {
     turn++;
-    if (speakingId) void api.speakStop();
+    if (speakingId || starting) void api.speakStop();
   },
   /** Whether the message being written has dictated words in it. */
   dictated(on: boolean) {

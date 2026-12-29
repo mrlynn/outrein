@@ -568,13 +568,14 @@ export function useAgentRun(conversationId: string | null) {
       guest?: string,
       auto?: boolean,
       oneJob?: boolean,
+      spoken?: boolean,
     ) => {
       const id = newId ?? convRef.current;
       if (!id) return false;
       adopt(newId);
       return drive(
         id,
-        (on) => api.sendMessage(id, model, content, useTools, on as (e: ChatEvent) => void, images, attachments, guest, auto, oneJob),
+        (on) => api.sendMessage(id, model, content, useTools, on as (e: ChatEvent) => void, images, attachments, guest, auto, oneJob, spoken),
         false,
       );
     },

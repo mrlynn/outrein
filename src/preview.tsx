@@ -44,6 +44,9 @@ import { CallOffer } from "./components/SendPip";
 import type { CallLink } from "./ui/callLink";
 import { ListenDialog } from "./components/ListenDialog";
 import { CALL, coming, findSaid, HERE, LISTENING, MEETINGS, MISSING, NAMES, NOTES, SOURCES, FOLLOW_UPS } from "./listen.fixture";
+import { Talk } from "./components/Talk";
+import { TalkAsks } from "./components/TalkAsks";
+import type { TalkPhase } from "./ui/talk";
 import { SpeakSettings } from "./components/SpeakSettings";
 import { speaker, useSpeakingId } from "./ui/speak";
 import { dictation } from "./ui/dictation";
@@ -2248,6 +2251,11 @@ type Screen =
   | "attach"
   | "dictation"
   | "dictation-model"
+  | "talk-listening"
+  | "talk-thinking"
+  | "talk-speaking"
+  | "talk-asking"
+  | "talk-muted"
   | "read-aloud"
   | "read-aloud-settings"
   | "modes"
@@ -2597,6 +2605,11 @@ function screenFromHash(): Screen {
     case "attach":
     case "dictation":
     case "dictation-model":
+    case "talk-listening":
+    case "talk-thinking":
+    case "talk-speaking":
+    case "talk-asking":
+    case "talk-muted":
     case "read-aloud":
     case "read-aloud-settings":
     case "modes":
@@ -2882,6 +2895,11 @@ function sectionFor(screen: Screen): Section {
     case "attach":
     case "dictation":
     case "dictation-model":
+    case "talk-listening":
+    case "talk-thinking":
+    case "talk-speaking":
+    case "talk-asking":
+    case "talk-muted":
     case "read-aloud":
     case "read-aloud-settings":
     case "modes":
@@ -3195,6 +3213,36 @@ function AttachScreen() {
         onDecide={() => {}}
       />
     </ScreenFrame>
+  );
+}
+
+/** A conversation with Pip, one phase a screen: `#talk-listening`, `#talk-speaking` and so on. */
+function TalkScreen({ phase }: { phase: TalkPhase }) {
+  const ask: Message = {
+    ...IMAGE_CHAT[1],
+    id: "ta",
+    content: "",
+    toolCalls: [{ id: "run", name: "run_shell", arguments: { command: "npm test -- upload" } }],
+  };
+  return (
+    <Talk
+      open
+      phase={phase}
+      muted={phase === "muted"}
+      level={0.75}
+      heard={phase === "asking" ? "Then run the tests and tell me if anything broke." : "Why does the upload test fail every other time?"}
+      said={["The test starts the upload before the server is ready.", "On a fast run it wins that race, and on a slow one it loses.", "I'd wait for the server first. Shall I change it?"]}
+      at={1}
+      asks={<TalkAsks messages={[ask]} awaiting={new Set(["run"])} hints={{ run: { suggestedPattern: "npm test *" } }} onDecide={() => {}} onShow={() => {}} />}
+      chat="Flaky upload test"
+      model="Qwen3 8B, on this Mac"
+      time={window.matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "day"}
+      still
+      onMute={() => {}}
+      onCutIn={() => {}}
+      onType={() => {}}
+      onEnd={() => {}}
+    />
   );
 }
 
@@ -4570,6 +4618,7 @@ function PreviewScreens() {
         )}
         {screen === "plugin-install" && <PluginDialog open onClose={() => {}} fixture={PLUGIN_INSTALL_PREVIEW} fixtureTried={PLUGIN_TRIED} />}
         {screen === "attach" && <AttachScreen />}
+        {screen.startsWith("talk-") && <TalkScreen phase={screen.slice(5) as TalkPhase} />}
         {(screen === "read-aloud" || screen === "read-aloud-settings") && <ReadAloudScreen settings={screen === "read-aloud-settings"} />}
         {(screen === "dictation" || screen === "dictation-model") && <DictationScreen model={screen === "dictation"} />}
         {screen === "modes" && <ModesScreen />}

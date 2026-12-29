@@ -4806,8 +4806,12 @@ fn listen_stop() {
 /// Starts dictation into the message box. How it goes comes as
 /// `dictation-state`, `dictation-level` and `dictation-ended`.
 #[tauri::command]
-async fn dictate_start(app: tauri::AppHandle) -> AppResult<listen::dictate::Dictation> {
-    listen::dictate::start(&app).await
+async fn dictate_start(
+    app: tauri::AppHandle,
+    // True ends it at a pause, for a conversation.
+    hands_free: Option<bool>,
+) -> AppResult<listen::dictate::Dictation> {
+    listen::dictate::start(&app, hands_free.unwrap_or(false)).await
 }
 
 /// Closes the microphone and has the words written.
@@ -5807,6 +5811,8 @@ async fn send_message(
     auto: Option<bool>,
     // True sends this one message to `model`, and the chat keeps its own.
     one_job: Option<bool>,
+    // True when it was said in a conversation, and the answer is read aloud.
+    spoken: Option<bool>,
     on_event: Channel<ChatEvent>,
 ) -> AppResult<()> {
     let chat = conversation_id.clone();
@@ -5823,7 +5829,8 @@ async fn send_message(
             db::set_auto_model(&state.db.lock().unwrap(), &chat, on)?;
         }
         let turn = auto::run(&state, args, auto, &on_event);
-        place::asked(hosted::one_job(one_job.unwrap_or(false), turn)).await
+        let turn = hosted::one_job(one_job.unwrap_or(false), turn);
+        place::asked(agent::spoken(spoken.unwrap_or(false), turn)).await
     });
     let done = match guest {
         Some(assistant) => profiles::with_guest(&chat, &assistant, run).await,

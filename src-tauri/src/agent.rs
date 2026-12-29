@@ -396,6 +396,26 @@ pub async fn run_with_handoff(
 pub const HEADLESS_REFUSAL: &str = "This tool call needs approval and nobody is present to give it, so it was refused. Do not call it again; finish another way.";
 
 tokio::task_local! {
+    /// True while answering something said in a conversation with Pip.
+    static SPOKEN: bool;
+}
+
+/// Runs `fut` as a turn of a spoken conversation: the answer is read aloud.
+pub async fn spoken<F: std::future::Future>(on: bool, fut: F) -> F::Output {
+    SPOKEN.scope(on, fut).await
+}
+
+const SPOKEN_NOTE: &str = "You are in a spoken conversation. The user's words were written down by a speech model, so a word may be wrong: go by what they likely meant, and ask when it matters. Your reply is read aloud, so talk the way a person does: one to three short sentences, no lists, headings, tables, links or emoji. When code or a long text is needed, put it in a file or a code block and say in one sentence what it is. Ask at most one question at a time.";
+
+/// What a model is told about a spoken turn, if this is one.
+fn spoken_note() -> Option<&'static str> {
+    SPOKEN
+        .try_with(|on| *on)
+        .unwrap_or(false)
+        .then_some(SPOKEN_NOTE)
+}
+
+tokio::task_local! {
     /// Set while doing what someone asked for from their phone.
     static FROM_PHONE: ();
 }
@@ -2786,12 +2806,22 @@ async fn stream_once(
         if let Some(nudge) = env.nudge {
             sys.push_str(nudge);
         }
+        if let Some(note) = spoken_note() {
+            sys.push_str("\n\n");
+            sys.push_str(note);
+        }
         if prompt_mode && !tool_defs.is_empty() {
             sys.push_str(&prompt_tools::instructions(tool_defs));
         }
         wire.push(ChatMessage::text("system", sys));
-    } else if let Some(pp) = env.profile_prompt {
-        wire.push(ChatMessage::text("system", pp.to_string()));
+    } else {
+        let notes: Vec<&str> = [env.profile_prompt, spoken_note()]
+            .into_iter()
+            .flatten()
+            .collect();
+        if !notes.is_empty() {
+            wire.push(ChatMessage::text("system", notes.join("\n\n")));
+        }
     }
     // No tool definitions at all (the last planning step) sends no `tools`:
     // some servers refuse an empty list.
@@ -2912,6 +2942,13 @@ async fn stream_once(
             0,
             crate::seen::LayerDraft::new("system", "System instructions", sys),
         );
+    }
+    if let Some(note) = spoken_note() {
+        layers.push(crate::seen::LayerDraft::new(
+            "system",
+            "Talking aloud",
+            note,
+        ));
     }
     if let Some(tools) = native_tools {
         let names: Vec<&str> = tools

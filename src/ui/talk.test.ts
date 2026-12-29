@@ -1,0 +1,166 @@
+import { act, renderHook } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { api, type DictationEnd, type Message } from "../api";
+import { dictation } from "./dictation";
+import { sentences, speaker } from "./speak";
+import { NEEDS_CLICK, useTalk, type TalkRun } from "./talk";
+
+const msg = (id: string, role: "user" | "assistant", content: string) => ({ id, role, content }) as Message;
+const IDLE: TalkRun & { on: boolean } = { on: true, messages: [], streamingText: null, busy: false, asks: false, error: null };
+
+let micId = 0;
+let said: string[] = [];
+let start: ReturnType<typeof vi.spyOn>;
+const tick = () => act(async () => void (await new Promise((r) => setTimeout(r, 5))));
+const ends = async (end: Record<string, unknown>) => {
+  act(() => {
+    dictation.ended({ id: micId, ...end } as DictationEnd);
+    dictation.set(null);
+  });
+  await tick();
+};
+/** The voice reaches the end of the sentence. */
+const quiet = async () => {
+  act(() => speaker.set(null));
+  await tick();
+};
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  dictation.cancel();
+  dictation.set(null);
+  speaker.set(null);
+  said = [];
+  vi.spyOn(api, "dictateCancel").mockResolvedValue();
+  vi.spyOn(api, "speakVoices").mockResolvedValue([]);
+  vi.spyOn(api, "speakStop").mockImplementation(async () => speaker.set(null));
+  vi.spyOn(api, "speakStart").mockImplementation(async (id, text) => {
+    said.push(text);
+    speaker.set(id);
+  });
+  start = vi.spyOn(api, "dictateStart").mockImplementation(async () => ({ id: ++micId, phase: "recording", since: 1, limitSeconds: 120 }));
+});
+
+function talk(first: Partial<typeof IDLE> = {}) {
+  let answered: () => void = () => {};
+  const send = vi.fn(() => new Promise<void>((r) => (answered = r)));
+  const stop = vi.fn();
+  let props = { ...IDLE, ...first };
+  const view = renderHook((p: typeof IDLE) => useTalk({ ...p, send, stop }), { initialProps: props });
+  return {
+    send,
+    stop,
+    now: () => view.result.current,
+    async run(next: Partial<typeof IDLE>) {
+      props = { ...props, ...next };
+      view.rerender(props);
+      await tick();
+    },
+    async answered() {
+      await act(async () => answered());
+      await tick();
+    },
+  };
+}
+
+describe("a conversation", () => {
+  it("listens, answers aloud while the rest is written, and listens again", async () => {
+    const t = talk({ messages: [msg("u0", "user", "Old"), msg("a0", "assistant", "An old answer nobody asked to hear.")] });
+    await tick();
+    expect(start).toHaveBeenLastCalledWith(true);
+    expect(t.now().phase).toBe("listening");
+
+    await ends({ how: "text", text: "Why does it fail?", note: null });
+    expect(t.send).toHaveBeenCalledWith("Why does it fail?");
+    expect(t.now().phase).toBe("thinking");
+    const messages = [msg("u0", "user", "Old"), msg("a0", "assistant", "An old answer nobody asked to hear."), msg("u1", "user", "Why does it fail?")];
+    await t.run({ messages, busy: true, streamingText: "The server is not ready yet. So the up" });
+    expect(said).toEqual(["The server is not ready yet."]);
+    expect(t.now().phase).toBe("speaking");
+    await t.run({ messages: [...messages, msg("a1", "assistant", "The server is not ready yet. So the upload loses the race.")], busy: false, streamingText: null });
+    await t.answered();
+    // Never both at once.
+    expect(start).toHaveBeenCalledTimes(1);
+    await quiet();
+    expect(said).toEqual(["The server is not ready yet.", "So the upload loses the race."]);
+    expect(start).toHaveBeenCalledTimes(1);
+    await quiet();
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(t.now().phase).toBe("listening");
+  });
+
+  it("goes on after a cough, and closes the microphone when nobody is there", async () => {
+    const t = talk();
+    await tick();
+    await ends({ how: "nothing", waited: false });
+    expect(start).toHaveBeenCalledTimes(2);
+    await ends({ how: "nothing", waited: true });
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(t.now().phase).toBe("muted");
+    expect(t.now().problem?.text).toMatch(/quiet/);
+    act(() => t.now().mute());
+    await tick();
+    expect(start).toHaveBeenCalledTimes(3);
+    expect(t.send).not.toHaveBeenCalled();
+  });
+
+  it("stops talking and writing when the person cuts in", async () => {
+    const t = talk();
+    await tick();
+    await ends({ how: "text", text: "Tell me all", note: null });
+    const messages = [msg("u1", "user", "Tell me all")];
+    await t.run({ messages, busy: true, streamingText: "First there was the server. Then there was the client. And th" });
+    act(() => t.now().cutIn());
+    await tick();
+    expect(api.speakStop).toHaveBeenCalled();
+    expect(t.stop).toHaveBeenCalled();
+    await t.run({ messages: [...messages, msg("a1", "assistant", "First there was the server. Then there was the client.")], busy: false, streamingText: null });
+    await t.answered();
+    expect(said).toEqual(["First there was the server."]);
+    expect(t.now().phase).toBe("listening");
+  });
+
+  it("keeps the microphone closed while a permission waits", async () => {
+    const t = talk();
+    await tick();
+    await ends({ how: "text", text: "Run the tests", note: null });
+    await t.run({ messages: [msg("u1", "user", "Run the tests")], busy: true, streamingText: "", asks: true });
+    expect(said).toEqual([NEEDS_CLICK]);
+    await quiet();
+    expect(t.now().phase).toBe("asking");
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it("says what went wrong instead of listening on", async () => {
+    const t = talk({ error: "An old problem" });
+    await tick();
+    expect(t.now().phase).toBe("listening");
+    await ends({ how: "text", text: "Hello", note: null });
+    await t.run({ error: null });
+    await t.run({ error: "Ollama isn't running" });
+    await t.answered();
+    expect(t.now()).toMatchObject({ phase: "muted", problem: { text: "Ollama isn't running" } });
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves nothing open when it ends", async () => {
+    const t = talk();
+    await tick();
+    await t.run({ on: false });
+    expect(api.dictateCancel).toHaveBeenCalled();
+    await ends({ how: "text", text: "Too late", note: null });
+    expect(t.send).not.toHaveBeenCalled();
+  });
+});
+
+describe("sentences", () => {
+  it("never change while the answer grows", () => {
+    const whole = "Yes. **I found it. It was** the `package.json` file.\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\nHere is the fix:\n```js\nlet a = 1. + 2;\n```\nShall I go on with it?";
+    const end = sentences(whole);
+    expect(end).toEqual(["Yes. I found it. It was the package.json file.", "The table is on screen.", "Here is the fix:", "The code is on screen.", "Shall I go on with it?"]);
+    for (let i = 0; i <= whole.length; i++) {
+      const soFar = sentences(whole.slice(0, i), true);
+      expect(soFar).toEqual(end.slice(0, soFar.length));
+    }
+  });
+});
