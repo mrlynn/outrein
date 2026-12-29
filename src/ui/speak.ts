@@ -96,9 +96,11 @@ export function sentences(markdown: string, writing = false): string[] {
   const out: string[] = [];
   for (const line of toSay(sure).split("\n")) {
     let held = "";
+    // The first few words go out at once: silence is worse than a short start.
+    const enough = () => (out.length ? held.trim().length >= SHORT : /\p{L}{2}/u.test(held));
     for (const part of line.match(/.+?[.!?…]+["'”’)]*(?=\s|$)|.+$/g) ?? []) {
       held += part;
-      if (held.trim().length < SHORT) continue;
+      if (!enough()) continue;
       out.push(held.trim());
       held = "";
     }

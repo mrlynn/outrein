@@ -5,9 +5,10 @@
  * only decides whose turn it is.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Message } from "../api";
+import { api, type Message } from "../api";
 import { dictation, useMicrophone } from "./dictation";
 import { sentences, speaker } from "./speak";
+import { describeCall } from "./work";
 
 export type TalkPhase = "opening" | "listening" | "thinking" | "speaking" | "asking" | "muted";
 
@@ -18,6 +19,7 @@ const QUIET = "I stopped listening because it was quiet.";
 export interface TalkRun {
   messages: Message[];
   streamingText: string | null;
+  streamingThink: string;
   busy: boolean;
   /** Something on screen waits for the person: a permission, a plan or a review. */
   asks: boolean;
@@ -26,10 +28,24 @@ export interface TalkRun {
 
 interface Options extends TalkRun {
   on: boolean;
+  /** The model that will answer, loaded ahead of the first question. */
+  model?: string;
   /** Sends what was said. Resolves when the answer is complete. */
   send: (text: string) => Promise<void>;
   /** Stops an answer that is being written. */
   stop: () => void;
+}
+
+/** What Pip is doing between hearing a question and answering it. */
+export function doingNow({ messages, streamingText, streamingThink }: Pick<TalkRun, "messages" | "streamingText" | "streamingThink">, writingDown: boolean): string {
+  if (writingDown) return "Writing down what you said";
+  if (streamingText) return "Finding the words";
+  if (streamingThink) return "Thinking it over";
+  const turn = messages.slice(lastAsked(messages) + 1);
+  const done = new Set(turn.filter((m) => m.role === "tool").map((m) => m.toolCallId));
+  const call = turn.flatMap((m) => m.toolCalls ?? []).find((c) => !done.has(c.id));
+  if (call) return describeCall(call);
+  return done.size ? "Going through what I found" : "Reading your question";
 }
 
 const lastAsked = (messages: Message[]) => {
@@ -37,7 +53,7 @@ const lastAsked = (messages: Message[]) => {
   return -1;
 };
 
-export function useTalk({ on, messages, streamingText, busy, asks, error, send, stop }: Options) {
+export function useTalk({ on, model, messages, streamingText, streamingThink, busy, asks, error, send, stop }: Options) {
   const mic = useMicrophone();
   const [muted, setMuted] = useState(false);
   const [problem, setProblem] = useState<{ text: string; denied?: boolean } | null>(null);
@@ -80,6 +96,11 @@ export function useTalk({ on, messages, streamingText, busy, asks, error, send, 
       speaker.stop();
     };
   }, [on]);
+
+  useEffect(() => {
+    // It loads while the person talks. If it can't, the question says so.
+    if (on && model) api.wakeModel(model).catch(() => {});
+  }, [on, model]);
 
   const ask = useCallback(async (text: string) => {
     const { messages: now, send: go } = latest.current;
@@ -171,6 +192,7 @@ export function useTalk({ on, messages, streamingText, busy, asks, error, send, 
 
   return {
     phase,
+    doing: doingNow({ messages, streamingText, streamingThink }, !working),
     muted,
     problem,
     heard,

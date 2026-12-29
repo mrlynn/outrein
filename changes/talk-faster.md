@@ -1,0 +1,1 @@
+- **Pip answers sooner when you talk.** The model loads while you say your first words, a turn ends after about a second of quiet, and Pip skips the silent thinking unless you turned it on for the model. While you wait you see what Pip is doing, and for how long. See [docs/talk.md](docs/talk.md).

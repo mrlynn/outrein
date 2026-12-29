@@ -25,8 +25,8 @@ pub const LIMIT: Duration = Duration::from_secs(120);
 /// How long the model stays in memory for the next one.
 const WARM: Duration = Duration::from_secs(120);
 /// Hands free, this much quiet after the pause that ends a piece ends the
-/// turn: about 1.3 seconds in all, so a breath halfway doesn't.
-const HUSH: Duration = Duration::from_millis(700);
+/// turn: about a second in all, so a breath halfway doesn't.
+const HUSH: Duration = Duration::from_millis(300);
 /// Hands free, the microphone doesn't stay open longer than this for nothing.
 const NOBODY: Duration = Duration::from_secs(45);
 const TICK: Duration = Duration::from_millis(250);
@@ -669,10 +669,10 @@ mod tests {
         assert_eq!(turn.over(at(20_000), false, open), None);
         assert_eq!(turn.over(at(45_000), false, open), Some(true));
         turn.spoke = Some(at(5_000));
-        assert_eq!(turn.over(at(5_500), false, open), None);
+        assert_eq!(turn.over(at(5_200), false, open), None);
         // Talking again, however long ago the last piece ended.
         assert_eq!(turn.over(at(50_000), true, open), None);
-        assert_eq!(turn.over(at(5_700), false, open), Some(false));
+        assert_eq!(turn.over(at(5_300), false, open), Some(false));
     }
 
     #[test]

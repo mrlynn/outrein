@@ -3230,6 +3230,7 @@ function TalkScreen({ phase }: { phase: TalkPhase }) {
       phase={phase}
       muted={phase === "muted"}
       level={0.75}
+      doing="Reading src/upload.test.ts"
       heard={phase === "asking" ? "Then run the tests and tell me if anything broke." : "Why does the upload test fail every other time?"}
       said={["The test starts the upload before the server is ready.", "On a fast run it wins that race, and on a slow one it loses.", "I'd wait for the server first. Shall I change it?"]}
       at={1}
@@ -3237,7 +3238,7 @@ function TalkScreen({ phase }: { phase: TalkPhase }) {
       chat="Flaky upload test"
       model="Qwen3 8B, on this Mac"
       time={window.matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "day"}
-      still
+      still={!new URLSearchParams(window.location.search).has("live")}
       onMute={() => {}}
       onCutIn={() => {}}
       onType={() => {}}

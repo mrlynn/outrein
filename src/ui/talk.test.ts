@@ -3,10 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, type DictationEnd, type Message } from "../api";
 import { dictation } from "./dictation";
 import { sentences, speaker } from "./speak";
-import { NEEDS_CLICK, useTalk, type TalkRun } from "./talk";
+import { doingNow, NEEDS_CLICK, useTalk, type TalkRun } from "./talk";
 
 const msg = (id: string, role: "user" | "assistant", content: string) => ({ id, role, content }) as Message;
-const IDLE: TalkRun & { on: boolean } = { on: true, messages: [], streamingText: null, busy: false, asks: false, error: null };
+const IDLE: TalkRun & { on: boolean; model?: string } = { on: true, messages: [], streamingText: null, streamingThink: "", busy: false, asks: false, error: null };
 
 let micId = 0;
 let said: string[] = [];
@@ -31,6 +31,7 @@ beforeEach(() => {
   dictation.set(null);
   speaker.set(null);
   said = [];
+  vi.spyOn(api, "wakeModel").mockResolvedValue();
   vi.spyOn(api, "dictateCancel").mockResolvedValue();
   vi.spyOn(api, "speakVoices").mockResolvedValue([]);
   vi.spyOn(api, "speakStop").mockImplementation(async () => speaker.set(null));
@@ -153,11 +154,35 @@ describe("a conversation", () => {
   });
 });
 
+describe("while Pip thinks", () => {
+  const calls = { ...msg("a", "assistant", ""), toolCalls: [{ id: "c", name: "read_file", arguments: { path: "package.json" } }] } as Message;
+  const result = { ...msg("t", "tool", "{}"), toolCallId: "c" } as Message;
+  it("says what he is doing", () => {
+    const at = (messages: Message[], text = "", think = "") => doingNow({ messages, streamingText: text, streamingThink: think }, false);
+    const asked = msg("u", "user", "Why?");
+    expect(doingNow({ messages: [], streamingText: null, streamingThink: "" }, true)).toBe("Writing down what you said");
+    expect(at([asked])).toBe("Reading your question");
+    expect(at([asked], "", "Hmm")).toBe("Thinking it over");
+    expect(at([asked], "It")).toBe("Finding the words");
+    expect(at([asked, calls])).toBe("Reading package.json");
+    expect(at([asked, calls, result])).toBe("Going through what I found");
+    // A call that was cut off long ago is not what he does now.
+    expect(at([asked, calls, asked])).toBe("Reading your question");
+  });
+
+  it("loads the model while the person starts talking", async () => {
+    const t = talk({ model: "ollama::qwen3" });
+    await tick();
+    expect(api.wakeModel).toHaveBeenCalledWith("ollama::qwen3");
+    expect(t.now().phase).toBe("listening");
+  });
+});
+
 describe("sentences", () => {
   it("never change while the answer grows", () => {
     const whole = "Yes. **I found it. It was** the `package.json` file.\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\nHere is the fix:\n```js\nlet a = 1. + 2;\n```\nShall I go on with it?";
     const end = sentences(whole);
-    expect(end).toEqual(["Yes. I found it. It was the package.json file.", "The table is on screen.", "Here is the fix:", "The code is on screen.", "Shall I go on with it?"]);
+    expect(end).toEqual(["Yes.", "I found it. It was the package.json file.", "The table is on screen.", "Here is the fix:", "The code is on screen.", "Shall I go on with it?"]);
     for (let i = 0; i <= whole.length; i++) {
       const soFar = sentences(whole.slice(0, i), true);
       expect(soFar).toEqual(end.slice(0, soFar.length));
