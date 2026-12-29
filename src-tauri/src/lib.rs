@@ -108,6 +108,7 @@ mod ratchet_backlog;
 mod ratchet_learning;
 mod ratchet_log;
 mod ratchet_project;
+mod recall;
 mod recipe_builder;
 mod recipe_builtins;
 pub mod recipe_gallery;
@@ -2000,6 +2001,13 @@ async fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSet
         risk: "Reads the app's sleep records. Changes nothing.".into(),
         source: "Built-in".into(),
         permission: agent::permission_for(&state, dreams::DREAM_TOOL)?,
+    });
+    out.push(ToolSetting {
+        name: recall::RECALL_TOOL.into(),
+        description: "Search and read your earlier chats. Offered when looking back is on in Settings › Memory.".into(),
+        risk: "Reads what you and models wrote in other chats. Changes nothing.".into(),
+        source: "Built-in".into(),
+        permission: agent::permission_for(&state, recall::RECALL_TOOL)?,
     });
     out.push(ToolSetting {
         name: memory::REMEMBER_TOOL.into(),

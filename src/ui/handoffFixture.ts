@@ -18,6 +18,7 @@ const CLOUD = {
   estimate: 0.012,
   messages: 6,
   memories: false,
+  pastChats: false,
 };
 
 /** Nothing bigger on this Mac, so only the cloud is left. */

@@ -114,6 +114,8 @@ export function describeCall(call: ToolCall): string {
       return str("command") ? `Running ${short(str("command"))}` : "Running a command";
     case "web_search":
       return str("query") ? `Searching the web for “${short(str("query"), 40)}”` : "Searching the web";
+    case "past_chats":
+      return str("chat") ? "Rereading an earlier chat" : str("query") ? `Looking back for “${short(str("query"), 40)}”` : "Looking back at earlier chats";
     case "fetch_url":
       return str("url") ? `Reading ${short(str("url"), 50)}` : "Reading a web page";
     case "image_generate":
@@ -176,7 +178,7 @@ export function liveStatus(turn: Message[], maxSteps?: number | null): string {
 export function livePip(turn: Message[]) {
   const call = pendingCall(turn);
   if (!call) return "thinking";
-  if (LOOK.has(call.name) || call.name === "web_search") return "search";
+  if (LOOK.has(call.name) || call.name === "web_search" || call.name === "past_chats") return "search";
   switch (call.name) {
     case "read_file":
     case "fetch_url":

@@ -193,6 +193,18 @@ export function MemorySection({ fixture }: { fixture?: { settings: MemorySetting
               </Box>
             }
           />
+          <FormControlLabel
+            control={<Switch checked={settings.pastChats ?? true} onChange={(e) => save({ ...settings, pastChats: e.target.checked })} />}
+            label={
+              <Box>
+                <Typography sx={{ fontSize: 15 }}>Look back at past chats</Typography>
+                <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
+                  Pip knows your recent chats by title and can search and read earlier ones. Chats you keep out of dreams stay out of this too, and cloud
+                  models get none of it unless you allow it in their settings.
+                </Typography>
+              </Box>
+            }
+          />
         </Box>
 
         <Box role="list" aria-label="Memories" sx={{ mt: 1.5 }}>

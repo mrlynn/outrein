@@ -281,13 +281,15 @@ pub fn gather(conn: &Connection, data_dir: &std::path::Path, opts: &Options) -> 
             }
         }
         // What sleep already knows, read back through dream_journal, and the
-        // answer built on it, are left out: a night must not learn its own
+        // answer built on it, are left out, and so is what a chat looked up in
+        // another one, which the night reads there: a night must not learn its own
         // dreams again (or revive facts it retired).
         let mut echo = false;
         let messages = history[start..]
             .iter()
             .filter_map(|m| {
-                if m.role == "tool" && m.tool_name.as_deref() == Some(crate::dreams::DREAM_TOOL) {
+                let told = [crate::dreams::DREAM_TOOL, crate::recall::RECALL_TOOL];
+                if m.role == "tool" && m.tool_name.as_deref().is_some_and(|t| told.contains(&t)) {
                     echo = true;
                     return None;
                 }

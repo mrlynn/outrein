@@ -1268,6 +1268,22 @@ async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> 
     if use_tools && share_memory && crate::memory::offered(&state.db.lock().unwrap())? {
         tool_defs.push(crate::memory::tool_def());
     }
+    // Looking back at other chats: only with a person there, and only when each
+    // model that may answer is one that may hear about them.
+    let look_back = memory_on() && !crate::runtime::terminal_mode() && {
+        let conn = state.db.lock().unwrap();
+        let routed = profile.iter().flat_map(|p| [&p.fast_model, &p.heavy_model]);
+        let mut models = std::iter::once(&model).chain(routed.flatten());
+        crate::memory::load(&conn)?.past_chats
+            && watched(&conn, &conv)?
+            && !crate::recipes::excludes_memory(&conn, &conv)
+            && models.try_fold(true, |yes, m| {
+                AppResult::Ok(yes && crate::recall::may_send(&conn, m)?)
+            })?
+    };
+    if use_tools && look_back {
+        tool_defs.push(crate::recall::tool_def());
+    }
     if use_tools
         && !crate::runtime::terminal_mode()
         && crate::imageops::enabled(&state.db.lock().unwrap())?
@@ -1432,6 +1448,7 @@ async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> 
                 crate::computer::TOOLS.contains(&n)
                     || crate::connect::TOOLS.contains(&n)
                     || n == crate::toolpick::FIND_TOOLS
+                    || n == crate::recall::RECALL_TOOL
                     || outside.iter().any(|t| {
                         t.exposed_name == n
                             && crate::connect::web::of_server(&t.server_id).is_some()
@@ -1530,6 +1547,9 @@ async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> 
     let dream_tool = tool_defs
         .iter()
         .any(|d| d["function"]["name"] == crate::dreams::DREAM_TOOL);
+    let recall_tool = tool_defs
+        .iter()
+        .any(|d| d["function"]["name"] == crate::recall::RECALL_TOOL);
     // Each layer gets a share of this model's window (budget.rs).
     let budgets =
         crate::budget::Budgets::for_window(crate::effective_prefs(state, &model).await?.num_ctx);
@@ -1627,6 +1647,20 @@ async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> 
         }
         (memory, sleep, project, idea_context)
     };
+    let recall_prompt = look_back
+        .then(|| {
+            let conn = state.db.lock().unwrap();
+            crate::recall::prompt_note(&conn, &conv, recall_tool, (budgets.memory / 4).min(800))
+        })
+        .transpose()?
+        .flatten();
+    if let Some(text) = recall_prompt.as_deref() {
+        seen_layers.push(crate::seen::LayerDraft::new(
+            "memory",
+            "Earlier chats",
+            text,
+        ));
+    }
     let library_prompt = shelf.as_ref().and_then(|s| {
         let copy = tool_defs
             .iter()
@@ -1666,6 +1700,7 @@ async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> 
     }
     let profile_prompt = [
         memory_prompt,
+        recall_prompt,
         sleep_prompt,
         project_prompt,
         wiki_prompt,
@@ -2063,6 +2098,7 @@ async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> 
                     delegation: delegation.as_ref(),
                     subagent: None,
                     model: &model,
+                    look_back,
                     more_tools: shelf_of_tools.as_ref(),
                 };
                 for call in stored {
@@ -2248,6 +2284,7 @@ async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> 
                         delegation: None,
                         subagent: None,
                         model: &model,
+                        look_back: false,
                         more_tools: None,
                     };
                     match run_verify(
@@ -2586,6 +2623,8 @@ struct ToolCtx<'a> {
     subagent: Option<&'a str>,
     /// The chat's model, as a model key.
     model: &'a str,
+    /// Whether this caller may look at the person's other chats.
+    look_back: bool,
     /// The tools this turn left out, when it left some out.
     more_tools: Option<&'a crate::toolpick::Shelf>,
 }
@@ -2768,6 +2807,7 @@ async fn stream_once(
         let conn = env.state.db.lock().unwrap();
         let mut history = db::list_messages(&conn, env.conv)?;
         crate::connect::hold_back(&conn, env.conv, model_key, &mut history)?;
+        crate::recall::hold_back(&conn, model_key, &mut history)?;
         let notes = crate::listen::notes::get(&conn, env.conv)?;
         (
             history,
@@ -3494,6 +3534,7 @@ async fn review_round(
             delegation: None,
             subagent: None,
             model: "",
+            look_back: false,
             more_tools: None,
         };
         let verdict =
@@ -3673,6 +3714,7 @@ async fn plan_phase(
         delegation: None,
         subagent: None,
         model: p.chat_model,
+        look_back: false,
         more_tools: None,
     };
     send(
@@ -4183,6 +4225,7 @@ async fn run_one(
     let web_call = call.name == crate::websearch::WEB_SEARCH_TOOL;
     let memory_call = call.name == crate::memory::REMEMBER_TOOL;
     let dream_call = call.name == crate::dreams::DREAM_TOOL;
+    let recall_call = call.name == crate::recall::RECALL_TOOL;
     let wiki_call = crate::wiki::TOOLS.contains(&call.name.as_str());
     let poetry_call = crate::poetry::TOOLS.contains(&call.name.as_str());
     let recipe_stage_call =
@@ -4205,6 +4248,7 @@ async fn run_one(
         || web_call
         || memory_call
         || dream_call
+        || recall_call
         || wiki_call
         || poetry_call
         || recipe_stage_call
@@ -4816,6 +4860,15 @@ async fn run_one(
         crate::memory::run(&state.db.lock().unwrap(), ctx.conv, &call.arguments)
     } else if dream_call {
         crate::dreams::run(&state.db.lock().unwrap(), &call.arguments)
+    } else if recall_call {
+        if ctx.look_back {
+            crate::recall::run(&state.db.lock().unwrap(), ctx.conv, &call.arguments)
+        } else {
+            (
+                false,
+                "Error: looking back at other chats is off here.".into(),
+            )
+        }
     } else if library_call {
         let conn = state.db.lock().unwrap();
         let own = own_library()?.map(|s| s.texts()).unwrap_or_default();
@@ -5042,6 +5095,7 @@ fn run_subagent<'a>(
             delegation: None,
             subagent: Some(&agent.name),
             model: ctx.model,
+            look_back: false,
             more_tools: None,
         };
         let started = std::time::Instant::now();
@@ -13492,6 +13546,87 @@ for line in sys.stdin:
     }
 
     #[tokio::test]
+    async fn a_new_chat_can_look_back_and_a_cloud_model_cannot() {
+        let (url, seen) = fake_ollama(vec![
+            tool_reply(
+                "past_chats",
+                serde_json::json!({"query": "tomato seedlings"}),
+            ),
+            text_reply("March 12."),
+            text_reply("Sorry."),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let old = db::create_conversation(&conn, None, None).unwrap().id;
+            db::insert_message(&conn, &old, "user", "Tomato seedlings start March 12", None)
+                .unwrap();
+            db::rename_conversation(&conn, &old, "Planting plan").unwrap();
+            db::create_conversation(&conn, None, None).unwrap().id
+        };
+        let (ch, _) = recording_channel();
+        for model in ["m", "m:cloud"] {
+            let args = RunArgs {
+                attachments: Vec::new(),
+                conversation_id: conv.clone(),
+                model: model.into(),
+                content: "When did we say to start?".into(),
+                use_tools: true,
+                images: Vec::new(),
+            };
+            crate::place::asked(run(&state, args, &ch)).await.unwrap();
+        }
+        let seen = seen.lock().unwrap();
+        assert!(request_tool_names(&seen[0]).contains(&"past_chats".to_string()));
+        assert!(seen[0].contains("Planting plan") && !seen[0].contains("start March 12"));
+        assert!(seen[1].contains("start March 12"));
+        // The same chat on a cloud model: no list, no tool, no earlier result.
+        assert!(!request_tool_names(&seen[2]).contains(&"past_chats".to_string()));
+        assert!(!seen[2].contains("Planting plan") && !seen[2].contains("start March 12"));
+        assert!(seen[2].contains("Held back"));
+    }
+
+    #[tokio::test]
+    async fn looking_back_is_off_when_the_person_or_the_work_says_so() {
+        let (url, seen) = fake_ollama(vec![
+            tool_reply("past_chats", serde_json::json!({})),
+            text_reply("Hi."),
+            text_reply("Hi."),
+        ])
+        .await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            let old = db::create_conversation(&conn, None, None).unwrap().id;
+            db::insert_message(&conn, &old, "user", "Hello", None).unwrap();
+            db::rename_conversation(&conn, &old, "Planting plan").unwrap();
+            let off = crate::memory::MemorySettings {
+                past_chats: false,
+                ..Default::default()
+            };
+            crate::memory::save(&conn, off).unwrap();
+            db::create_conversation(&conn, None, None).unwrap().id
+        };
+        let (ch, _) = recording_channel();
+        let ask = || RunArgs {
+            attachments: Vec::new(),
+            conversation_id: conv.clone(),
+            model: "m".into(),
+            content: "Hi".into(),
+            use_tools: true,
+            images: Vec::new(),
+        };
+        run(&state, ask(), &ch).await.unwrap();
+        crate::memory::save(&state.db.lock().unwrap(), Default::default()).unwrap();
+        with_memory(false, run(&state, ask(), &ch)).await.unwrap();
+        // Asking for the tool anyway gets nothing.
+        for body in seen.lock().unwrap().iter() {
+            assert!(!body.contains("Planting plan"), "{body}");
+        }
+    }
+
+    #[tokio::test]
     async fn memory_and_project_reach_the_model_and_remember_saves() {
         let (url, seen) = fake_ollama(vec![
             tool_reply("remember", serde_json::json!({"memory": "Grows tomatoes."})),
@@ -13809,6 +13944,7 @@ for line in sys.stdin:
                     limit: 5.0,
                     models: vec![model],
                     memories: false,
+                    past_chats: false,
                     offer: true,
                 }),
             };
@@ -13925,6 +14061,7 @@ for line in sys.stdin:
                     completion: 1.0,
                 }],
                 memories: false,
+                past_chats: false,
                 offer: true,
             });
             list.push(cloud);

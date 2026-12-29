@@ -252,6 +252,12 @@ function Connected({ status, settings, onChange }: { status: CloudStatus; settin
         help="Off, a cloud model only knows what is in the chat and what it opens."
         onChange={(memories) => void save({ memories })}
       />
+      <Choice
+        on={settings.pastChats ?? false}
+        label="Let it look back at my other chats"
+        help="Off, a cloud model never sees which chats you had or what was said in them."
+        onChange={(pastChats) => void save({ pastChats })}
+      />
       {error && (
         <Typography role="alert" variant="caption" color="error" sx={{ display: "block", mt: 0.5 }}>
           {error}

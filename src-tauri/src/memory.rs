@@ -31,6 +31,8 @@ pub struct MemorySettings {
     pub use_memories: bool,
     /// Offers the `remember` tool, so models can suggest memories.
     pub suggest: bool,
+    /// Lets models look back at earlier chats (recall.rs).
+    pub past_chats: bool,
 }
 
 impl Default for MemorySettings {
@@ -41,6 +43,7 @@ impl Default for MemorySettings {
             style: String::new(),
             use_memories: true,
             suggest: true,
+            past_chats: true,
         }
     }
 }
@@ -546,6 +549,7 @@ mod tests {
                 style: "Short answers.".into(),
                 use_memories: true,
                 suggest: false,
+                past_chats: false,
             },
         )
         .unwrap();

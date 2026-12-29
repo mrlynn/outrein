@@ -51,6 +51,9 @@ it("saves a new limit, which model Pip offers, and what goes along", async () =>
 
   fireEvent.click(screen.getByRole("switch", { name: /Send my memories/ }));
   await waitFor(() => expect(change).toHaveBeenLastCalledWith({ ...settings, memories: true }));
+
+  fireEvent.click(screen.getByRole("switch", { name: /look back at my other chats/ }));
+  await waitFor(() => expect(change).toHaveBeenLastCalledWith({ ...settings, pastChats: true }));
 });
 
 it("asks before disconnecting, and says the key lives on", async () => {

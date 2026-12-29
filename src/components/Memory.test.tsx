@@ -60,6 +60,10 @@ describe("Settings › Memory", () => {
     expect(saveMemorySettings).toHaveBeenCalledWith({ aboutYou: "I work in TypeScript.", style: "", useMemories: true, suggest: true });
     await user.click(screen.getByRole("switch", { name: /Let models suggest memories/ }));
     expect(saveMemorySettings).toHaveBeenLastCalledWith(expect.objectContaining({ suggest: false }));
+    const back = screen.getByRole("switch", { name: /Look back at past chats/ });
+    expect(back).toHaveProperty("checked", true);
+    await user.click(back);
+    expect(saveMemorySettings).toHaveBeenLastCalledWith(expect.objectContaining({ pastChats: false }));
   });
 
   it("lists, adds, edits and forgets memories", async () => {

@@ -2,6 +2,7 @@ import { Pip } from "../art/pip/Pip";
 import { useEffect, useRef, useState } from "react";
 import { isPanelFile, svgUrl } from "../ui/artifacts";
 import { Box, Button, CircularProgress, Collapse, TextField, Typography } from "@mui/material";
+import HistoryIcon from "@mui/icons-material/HistoryRounded";
 import TerminalIcon from "@mui/icons-material/TerminalRounded";
 import DescriptionIcon from "@mui/icons-material/DescriptionOutlined";
 import EditNoteIcon from "@mui/icons-material/EditNoteRounded";
@@ -160,6 +161,10 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
       return { verb: "Search the web", object: a.query ?? "", Icon: PublicIcon };
     case "remember":
       return { verb: "Remember", object: a.memory ?? "", Icon: MemoryIcon };
+    case "past_chats":
+      return a.chat
+        ? { verb: "Reread", object: a.query ? `an earlier chat · “${a.query}”` : "an earlier chat", Icon: HistoryIcon }
+        : { verb: "Look back", object: a.query ? `at earlier chats · “${a.query}”` : "at earlier chats", Icon: HistoryIcon };
     case "library_search":
       return { verb: "Search library", object: a.query ?? "", Icon: SearchIcon };
     case "library_read":
@@ -318,6 +323,8 @@ function askLine(call: ToolCall, model?: string | null): string {
       return `${who} wants to fetch a web page`;
     case "remember":
       return `${who} wants to remember this for later chats (Settings › Memory lists what it keeps)`;
+    case "past_chats":
+      return `${who} wants to look at your earlier chats`;
     case "library_save":
       return `${who} wants to keep this in its library, to have it in later chats`;
     case "library_copy":

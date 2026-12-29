@@ -118,6 +118,9 @@ pub struct Hosted {
     /// Whether saved memories and About you go along.
     #[serde(default)]
     pub memories: bool,
+    /// Whether Pip may look back at other chats for it. Asked separately.
+    #[serde(default)]
+    pub past_chats: bool,
     /// Whether Pip may suggest it when a model here falls short.
     pub offer: bool,
 }
@@ -496,6 +499,7 @@ fn add(conn: &Connection, p: &Provider, key: &str, models: Vec<Model>) -> AppRes
             limit: START_LIMIT,
             models,
             memories: false,
+            past_chats: false,
             offer: true,
         }),
     });
@@ -581,6 +585,7 @@ pub struct Offer {
     /// How many messages of the chat go along.
     pub messages: u32,
     pub memories: bool,
+    pub past_chats: bool,
 }
 
 /// The model Pip may offer for a job in this chat. Nothing is sent to find out.
@@ -613,6 +618,7 @@ pub fn offer(conn: &Connection, conv: &str) -> AppResult<Option<Offer>> {
         estimate: estimate(conn, conv, model)?,
         messages,
         memories: hosted.memories,
+        past_chats: hosted.past_chats,
     }))
 }
 

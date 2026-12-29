@@ -50,3 +50,17 @@ From the inspector you can **Don't remember this**, which forgets the memory, or
 Preview: `?preview=1#memory-view`, `?preview=1#memory-scope`, and `?preview=1#memory-dreams`. The old `#journal` preview still opens Dreams.
 
 Dreaming still proposes memory changes in the Dream Journal, on Memory › Dreams. Morning review is unchanged.
+
+## Looking back at past chats
+
+![Pip finds an answer in an earlier chat](look-back/chat-light.webp)
+
+A new chat starts out knowing your last few chats by title and date. When you mention something from before, Pip calls the read-only `past_chats` tool, which searches everything the two of you wrote and can read one chat. You see each look in the chat, like any other step, and the list of titles is in **What the model saw** as "Earlier chats".
+
+- In a project, the list holds that project's chats. The tool still searches all of them.
+- What tools returned in those chats isn't shown, and common shapes of keys and passwords are taken out.
+- A chat you set to **Don't Dream About This Chat**, a project left out of sleep, and imported chats that Outrein may not learn from all stay out.
+- A cloud model gets neither the list nor the tool. For a connected provider you can allow it with **Let it look back at my other chats** in its settings. If a chat moves to a cloud model later, what was read from other chats is held back. What Pip already wrote in this chat goes along.
+- Goals, project threads, scheduled runs, subagents, and terminal sessions can't look back.
+
+Turn it off with **Look back at past chats** in Settings › Memory. It finds words, not meanings, so a search for "vegetables" won't find a chat that only says "tomatoes".
