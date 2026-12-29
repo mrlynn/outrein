@@ -184,12 +184,15 @@ function DoneRow({
 
 export function ActivityView({
   fixture,
+  active = true,
   onOpenJob,
   onOpenNeed,
   onOpenDone,
   onRetry,
 }: {
   fixture?: ActivityFeed;
+  /** When false the screen stays mounted but hidden, so polling pauses. */
+  active?: boolean;
   onOpenJob: (job: Job) => void;
   onOpenNeed: (item: ActivityNeed) => void;
   onOpenDone: (item: ActivityRecord) => void;
@@ -224,12 +227,13 @@ export function ActivityView({
       setReady(true);
       return;
     }
+    if (!active) return;
     reload();
     void api.activitySeen().catch(() => {});
     const t = setInterval(reload, 1500);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fixture]);
+  }, [fixture, active]);
 
   const shown = useMemo(() => filterFeed(feed, query, kind), [feed, query, kind]);
   const days = useMemo(() => groupByDay(shown.done), [shown.done]);

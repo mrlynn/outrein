@@ -756,13 +756,15 @@ export default function App() {
   }, [loadConversations]);
 
   // Badge on Activity: unseen finished items, plus anything waiting.
+  const sectionRef = useRef(section);
+  sectionRef.current = section;
   useEffect(() => {
     if (!isTauri()) return;
     const look = () => {
       void api
         .activityFeed()
         .then((feed) => {
-          if (section === "activity") {
+          if (sectionRef.current === "activity") {
             return api.activitySeen().then(() => setActivityBadge(feed.needs.length));
           }
           setActivityBadge(feed.badge);
@@ -772,7 +774,7 @@ export default function App() {
     look();
     const t = setInterval(look, 4000);
     return () => clearInterval(t);
-  }, [section]);
+  }, []);
   useEffect(() => {
     if (section === "activity" && isTauri()) {
       void api.activitySeen().then(() => api.activityFeed()).then((feed) => setActivityBadge(feed.needs.length)).catch(() => {});
@@ -1834,7 +1836,6 @@ export default function App() {
     const comparing = !!c?.compareGroup;
     go(comparing ? "compare" : "chat");
     setView(comparing ? "compare" : "chat");
-    setCompareKey((k) => k + 1);
     setError(null);
   };
   /** The start panel, or the call Pip is on already. */
@@ -3625,7 +3626,7 @@ export default function App() {
         )}
         {seen.includes("activity") && (
           <SectionHost active={!learning && section === "activity"}>
-            <ActivityView onOpenJob={openJob} onOpenNeed={openNeed} onOpenDone={openDone} onRetry={retryDone} />
+            <ActivityView active={!learning && section === "activity"} onOpenJob={openJob} onOpenNeed={openNeed} onOpenDone={openDone} onRetry={retryDone} />
           </SectionHost>
         )}
         {seen.includes("meetings") && (
