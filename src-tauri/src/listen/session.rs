@@ -198,6 +198,9 @@ pub fn start(
         stop: stop.clone(),
     });
     drop(slot);
+    // Pip doesn't talk over a call, or write down its own voice.
+    let quiet = app.clone();
+    tauri::async_runtime::spawn(async move { crate::speak::stop(&quiet).await });
     let _ = app.emit("listen-state", Some(now));
     crate::menubar::changed();
     let options = Options {

@@ -775,6 +775,15 @@ export interface Listening {
   seat: string | null;
 }
 
+/** A voice macOS has on this Mac. */
+export interface Voice {
+  id: string;
+  name: string;
+  /** Such as "en-US". */
+  language: string;
+  quality: "standard" | "enhanced" | "premium";
+}
+
 /** Words on their way from the microphone to the message box. */
 export interface Dictation {
   id: number;
@@ -3965,6 +3974,11 @@ export const api = {
   listenStop: () => invoke<void>("listen_stop"),
   /** Opens the page of System Settings that lets Outrein hear this side. */
   listenAllow: (who: Speaker) => invoke<void>("listen_allow", { who }),
+  /** Reads text aloud; how it goes comes as `speak-state`. */
+  speakStart: (id: string, text: string, voice: string | null, rate: number) => invoke<void>("speak_start", { id, text, voice, rate }),
+  speakStop: () => invoke<void>("speak_stop"),
+  /** The voices on this Mac, the best first. */
+  speakVoices: () => invoke<Voice[]>("speak_voices"),
   dictateStart: () => invoke<Dictation>("dictate_start"),
   /** Closes the microphone and has the words written. */
   dictateDone: () => invoke<void>("dictate_done"),

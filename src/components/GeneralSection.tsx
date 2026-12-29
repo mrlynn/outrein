@@ -15,6 +15,7 @@ import { platesLiving, setPlatesLiving } from "../art/plates";
 import { setAppearance, setUsesSystemAccent, useAppearance, usesSystemAccent, type Appearance } from "../theme";
 import { UsageSharingSetting } from "../usage/UsageSharing";
 import { Setting } from "./Setting";
+import { SpeakSettings } from "./SpeakSettings";
 import { CommandLineSetting } from "./CommandLineSetting";
 import type { CliStatus } from "../cli/status";
 import { CloudTag, moreItem, pickOr, useChatModels, useMoreModels } from "./MoreModels";
@@ -310,6 +311,7 @@ export function GeneralSection({
         Adds a microphone to the message box. Say what you want, and Pip writes it there for you to read and send.
         Nothing is sent by itself. The sound stays on this Mac and isn't kept. Needs macOS 14.4 and a speech model of about 1 GB.
       </Setting>
+      <SpeakSettings />
       <Setting
         id="titles-switch-help"
         checked={autoTitles}

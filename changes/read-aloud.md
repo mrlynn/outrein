@@ -1,0 +1,1 @@
+- **Pip reads to you.** Press **Read aloud** under any reply. With **Answer aloud when I dictate** on in **Settings › General**, a question you ask by voice gets its answer by voice. Pip uses the voices already on your Mac, so nothing is downloaded or sent. See [docs/read-aloud.md](docs/read-aloud.md).

@@ -44,6 +44,8 @@ import { CallOffer } from "./components/SendPip";
 import type { CallLink } from "./ui/callLink";
 import { ListenDialog } from "./components/ListenDialog";
 import { CALL, coming, findSaid, HERE, LISTENING, MEETINGS, MISSING, NAMES, NOTES, SOURCES, FOLLOW_UPS } from "./listen.fixture";
+import { SpeakSettings } from "./components/SpeakSettings";
+import { speaker, useSpeakingId } from "./ui/speak";
 import { dictation } from "./ui/dictation";
 import { listenModels } from "./ui/listenModels";
 import { listening } from "./ui/listen";
@@ -2246,6 +2248,8 @@ type Screen =
   | "attach"
   | "dictation"
   | "dictation-model"
+  | "read-aloud"
+  | "read-aloud-settings"
   | "modes"
   | "agent-run"
   | "agent-summary"
@@ -2593,6 +2597,8 @@ function screenFromHash(): Screen {
     case "attach":
     case "dictation":
     case "dictation-model":
+    case "read-aloud":
+    case "read-aloud-settings":
     case "modes":
     case "agent-run":
     case "agent-summary":
@@ -2876,6 +2882,8 @@ function sectionFor(screen: Screen): Section {
     case "attach":
     case "dictation":
     case "dictation-model":
+    case "read-aloud":
+    case "read-aloud-settings":
     case "modes":
     case "agent-run":
     case "agent-summary":
@@ -3186,6 +3194,46 @@ function AttachScreen() {
         notices={[]}
         onDecide={() => {}}
       />
+    </ScreenFrame>
+  );
+}
+
+/** A reply being read aloud. `#read-aloud-settings` shows how Pip sounds. */
+function ReadAloudScreen({ settings }: { settings: boolean }) {
+  const [ready, setReady] = useState(false);
+  const speakingId = useSpeakingId();
+  useEffect(() => {
+    Object.assign(api, {
+      speakVoices: async () => [
+        { id: "zoe", name: "Zoe (Premium)", language: "en-US", quality: "premium" },
+        { id: "samantha", name: "Samantha", language: "en-US", quality: "standard" },
+      ],
+      speakStart: async (id: string) => speaker.set(id),
+      speakStop: async () => speaker.set(null),
+    });
+    speaker.set(ATTACH_CHAT[ATTACH_CHAT.length - 1].id);
+    setReady(true);
+    return () => speaker.set(null);
+  }, []);
+  if (!ready) return null;
+  return (
+    <ScreenFrame title={settings ? "Settings" : "Q3 board report"} active column>
+      {settings ? (
+        <SpeakSettings />
+      ) : (
+        <MessageList
+          messages={ATTACH_CHAT}
+          streamingText={null}
+          streamingModel=""
+          awaiting={new Set()}
+          notices={[]}
+          onDecide={() => {}}
+          onRetry={() => {}}
+          onBranch={() => {}}
+          onSpeak={(id, text) => (speakingId === id ? speaker.stop() : void speaker.read(id, text))}
+          speakingId={speakingId}
+        />
+      )}
     </ScreenFrame>
   );
 }
@@ -4522,6 +4570,7 @@ function PreviewScreens() {
         )}
         {screen === "plugin-install" && <PluginDialog open onClose={() => {}} fixture={PLUGIN_INSTALL_PREVIEW} fixtureTried={PLUGIN_TRIED} />}
         {screen === "attach" && <AttachScreen />}
+        {(screen === "read-aloud" || screen === "read-aloud-settings") && <ReadAloudScreen settings={screen === "read-aloud-settings"} />}
         {(screen === "dictation" || screen === "dictation-model") && <DictationScreen model={screen === "dictation"} />}
         {screen === "modes" && <ModesScreen />}
         {screen === "agent-run" && <AgentRunScreen live />}

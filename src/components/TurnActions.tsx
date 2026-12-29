@@ -5,6 +5,8 @@ import ArrowDownIcon from "@mui/icons-material/KeyboardArrowDownRounded";
 import BranchIcon from "@mui/icons-material/CallSplitRounded";
 import PrevIcon from "@mui/icons-material/ChevronLeftRounded";
 import NextIcon from "@mui/icons-material/ChevronRightRounded";
+import SpeakIcon from "@mui/icons-material/VolumeUpOutlined";
+import StopIcon from "@mui/icons-material/StopRounded";
 import CheckIcon from "@mui/icons-material/CheckRounded";
 import type { TurnVersions } from "../api";
 
@@ -21,6 +23,9 @@ interface Props {
   onRetry?: (model?: string) => void;
   /** Copies the chat up to this reply into a new chat. */
   onBranch?: () => void;
+  /** Reads the reply aloud, or stops. Left out when there is nothing to read. */
+  onSpeak?: () => void;
+  speaking?: boolean;
   versions?: TurnVersions;
   onSwitch?: (branchId: string) => void;
   /** Time and speed of the run that wrote this reply. */
@@ -49,7 +54,7 @@ const actionSx = {
 } as const;
 
 /** Retry, branch and the version navigator, under the last reply of a turn. */
-export function TurnActions({ models = [], currentModel, onRetry, onBranch, versions, onSwitch, stats, disabled, latest }: Props) {
+export function TurnActions({ models = [], currentModel, onRetry, onBranch, onSpeak, speaking, versions, onSwitch, stats, disabled, latest }: Props) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const others = models.filter((m) => m.key !== currentModel);
   const current = models.find((m) => m.key === currentModel);
@@ -96,6 +101,14 @@ export function TurnActions({ models = [], currentModel, onRetry, onBranch, vers
               Branch
             </Box>
           </span>
+        </Tooltip>
+      )}
+      {onSpeak && (
+        <Tooltip describeChild title={speaking ? "Stop (⌘.)" : "Pip reads this reply to you"}>
+          <Box component="button" type="button" onClick={onSpeak} sx={{ ...actionSx, ...(speaking ? { color: "var(--oh-accent)" } : {}) }}>
+            {speaking ? <StopIcon sx={{ fontSize: 17 }} /> : <SpeakIcon sx={{ fontSize: 17 }} />}
+            {speaking ? "Stop reading" : "Read aloud"}
+          </Box>
         </Tooltip>
       )}
       {versions && onSwitch && versions.total > 1 && (

@@ -14,6 +14,7 @@ import { AssistantBird } from "../art/AssistantBird";
 import { addressed, dropToken, keepMentioned, type MentionSource } from "../ui/mentions";
 import { addFiles, droppedFiles, isImage, MAX_FILES, type ReadFile } from "../ui/files";
 import { dictation, placeWords, useDictation } from "../ui/dictation";
+import { speaker } from "../ui/speak";
 import { DictationStrip, MicButton } from "./Dictation";
 import { FileChip } from "./FileChip";
 import { mentionAria, MentionMenu, MentionText, useMentions } from "./MentionMenu";
@@ -139,6 +140,7 @@ export function Composer({
   const visited = useRef(false);
   const spot = useRef({ value: "", start: 0, end: 0 });
   const voice = useDictation(origin, (text) => {
+    speaker.dictated(true);
     const el = field();
     const to = placeWords(value, text, spot.current);
     caretNext.current = to.start + to.insert.length;
@@ -213,6 +215,7 @@ export function Composer({
     caretNext.current = null;
   }, [value]);
   const write = (text: string) => {
+    if (!text) speaker.dictated(false);
     onChange(text);
     // Deleting a mention takes its file along.
     const kept = keepMentioned(text, latest.current.attachedFiles);
