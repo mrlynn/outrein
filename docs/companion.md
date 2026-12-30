@@ -22,7 +22,7 @@ Each message to Outrein has an `id`, a number the other app picks, and a `type`.
 
 | Send | Fields | Ends with |
 | --- | --- | --- |
-| `hello` | `version`: 1. Must come first. | `hello`, with `version` and `outrein`, the app's version |
+| `hello` | `version`: 1. Must come first. `standalone` (optional): `true` when your app brings its own copy of this command and the person may not have Outrein, so an answer never suggests doing something there. | `hello`, with `version` and `outrein`, the app's version |
 | `list` | | `ready`, with `assistants` (`id`, `name`, `about`, `model`), the `model` that answers when no assistant is named, and `voices` (`id`, `name`, `language`). `model` is null when there is none, and `voices` is empty until the natural voice is downloaded in Outrein. |
 | `warm` | `assistant` (optional), `voice`: `true` to load the voice too | `done`, once the model is in memory. Its `voice` says whether the voice is ready too. Send it when someone starts talking. |
 | `ask` | See below | `text` messages as the answer is written, then `done` |

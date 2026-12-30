@@ -545,6 +545,30 @@ async fn the_voice_loads_only_when_asked_for() {
 }
 
 #[tokio::test]
+async fn without_the_app_nobody_is_sent_to_it() {
+    let (url, seen) = fake_ollama_with(
+        vec![reply(&["Yes."]), reply(&["Yes."])],
+        Some(installed(&["m"])),
+    )
+    .await;
+    let state = state_for(&url);
+    with(&state, async |app| {
+        app.ask(json!({ "id": 1, "type": "ask", "text": "Hi" }))
+            .await;
+        let hello = json!({ "id": 2, "type": "hello", "version": VERSION, "standalone": true });
+        app.ask(hello).await;
+        app.ask(json!({ "id": 3, "type": "ask", "text": "Hi" }))
+            .await;
+    })
+    .await;
+    let sent = chat_requests(&seen);
+    let system = |i: usize| sent[i]["messages"][0]["content"].as_str().unwrap();
+    assert!(system(0).contains("suggest doing it in Outrein"));
+    assert!(!system(1).contains("Outrein"), "{}", system(1));
+    assert!(system(1).contains("read aloud") && system(1).contains("say so"));
+}
+
+#[tokio::test]
 async fn hello_comes_first() {
     let state = state_for("http://127.0.0.1:1");
     let (to, lines) = mpsc::unbounded_channel();
