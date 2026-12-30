@@ -6,6 +6,9 @@
 //! is no port to open and no key to share. When the other app goes away its
 //! end of the input closes, and this stops.
 //!
+//! With `say` it also turns text into sound, with Pip's natural voice. The other
+//! app plays it, so it decides when, and when to be quiet.
+//!
 //! It can only talk. A question goes straight to the model, with no tools,
 //! files, hooks, skills or memories around it, so there is nothing to approve.
 //! Only a model on this Mac may answer, whatever an assistant is set to.
@@ -17,6 +20,8 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as B64;
 use futures_util::StreamExt;
 use futures_util::future::LocalBoxFuture;
 use futures_util::stream::FuturesUnordered;
@@ -29,6 +34,8 @@ use crate::context::{self, GenParams};
 use crate::error::{AppError, AppResult};
 use crate::ollama::ChatMessage;
 use crate::place::{self, Place};
+use crate::speak::natural::{self, No};
+use crate::speak::{self, Voice};
 use crate::{AppState, db, profiles, think};
 
 /// The version of the messages. Within one version a message may gain a field,
@@ -39,6 +46,7 @@ pub const SIDE: &str = "companion";
 
 const LONGEST_QUESTION: usize = 20_000;
 const LONGEST_JOB: usize = 2_000;
+const LONGEST_SPEECH: usize = 5_000;
 /// Said aloud, an answer is short. Thinking first needs room of its own.
 const ANSWER_TOKENS: u32 = 1_024;
 const THINKING_TOKENS: u32 = 4_096;
@@ -67,8 +75,13 @@ enum Request {
     /// Loads the model, because someone started talking.
     Warm {
         assistant: Option<String>,
+        /// Loads the natural voice too.
+        #[serde(default)]
+        voice: bool,
     },
     Ask(Ask),
+    /// Turns text into sound.
+    Say(Speech),
     /// Ends another request early.
     Stop {
         of: u64,
@@ -89,6 +102,15 @@ struct Ask {
     /// Whether the chat is kept in Outrein.
     #[serde(default = "yes")]
     save: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct Speech {
+    text: String,
+    /// A voice's id or name. Without one, the first there is.
+    voice: Option<String>,
+    /// 1 is normal.
+    speed: Option<f32>,
 }
 
 fn yes() -> bool {
@@ -117,12 +139,54 @@ impl From<AppError> for Problem {
     }
 }
 
+type Sound = std::sync::Arc<Vec<u8>>;
+
+/// What makes the sound. A test has one that needs no model.
+pub trait Mouth {
+    fn voices(&self) -> Vec<Voice>;
+    fn warm(&self) -> LocalBoxFuture<'_, Result<(), String>>;
+    /// One piece of text as a WAV file. `voice` is an id from `voices`.
+    fn sound<'a>(
+        &'a self,
+        text: &'a str,
+        voice: &'a str,
+        speed: f32,
+    ) -> LocalBoxFuture<'a, Result<Sound, No>>;
+}
+
+/// Pip's natural voice, once it is downloaded in Outrein.
+pub struct Natural<'a>(pub &'a Path);
+
+impl Mouth for Natural<'_> {
+    fn voices(&self) -> Vec<Voice> {
+        natural::voices(self.0)
+    }
+
+    fn warm(&self) -> LocalBoxFuture<'_, Result<(), String>> {
+        Box::pin(natural::warm(self.0))
+    }
+
+    fn sound<'a>(
+        &'a self,
+        text: &'a str,
+        voice: &'a str,
+        speed: f32,
+    ) -> LocalBoxFuture<'a, Result<Sound, No>> {
+        Box::pin(async move {
+            let voice = natural::voice_of(voice)
+                .ok_or_else(|| No::Failed(format!("there is no voice {voice}")))?;
+            natural::sound(self.0, text, voice, speed).await
+        })
+    }
+}
+
 type Answer = Result<Value, Problem>;
 type Say<'a> = &'a dyn Fn(Value);
 
 struct Companion<'a> {
     state: &'a AppState,
     say: Say<'a>,
+    mouth: &'a dyn Mouth,
     /// Chats that aren't kept. They are only ever here, never on disk.
     passing: RefCell<HashMap<String, Vec<ChatMessage>>>,
     /// Chats this command began in Outrein. It goes on with no others.
@@ -130,6 +194,9 @@ struct Companion<'a> {
     models: RefCell<Option<Vec<ModelEntry>>>,
     /// The engine answers one question at a time, so the next one waits here.
     turn: tokio::sync::Mutex<()>,
+    /// The voice has an engine of its own, so it talks while the next words
+    /// are being written.
+    breath: tokio::sync::Mutex<()>,
 }
 
 /// Holds the only seat. Two of these would each load a model.
@@ -194,14 +261,21 @@ pub async fn told_to_quit() {
 }
 
 /// Answers until the input closes. What is still being written then is dropped.
-pub async fn serve(state: &AppState, mut lines: mpsc::UnboundedReceiver<String>, say: Say<'_>) {
+pub async fn serve(
+    state: &AppState,
+    mouth: &dyn Mouth,
+    mut lines: mpsc::UnboundedReceiver<String>,
+    say: Say<'_>,
+) {
     let companion = &Companion {
         state,
         say,
+        mouth,
         passing: RefCell::default(),
         begun: RefCell::default(),
         models: RefCell::default(),
         turn: tokio::sync::Mutex::new(()),
+        breath: tokio::sync::Mutex::new(()),
     };
     let mut greeted = false;
     let mut stops: HashMap<u64, oneshot::Sender<()>> = HashMap::new();
@@ -269,11 +343,19 @@ pub async fn serve(state: &AppState, mut lines: mpsc::UnboundedReceiver<String>,
             Request::List => {
                 going.push(Box::pin(async move { (id, companion.list().await) }));
             }
-            Request::Warm { assistant } => {
+            Request::Warm { assistant, voice } => {
                 let (stop, stopped) = oneshot::channel();
                 stops.insert(id, stop);
                 going.push(Box::pin(async move {
-                    let work = companion.warm(assistant);
+                    let work = companion.warm(assistant, voice);
+                    (id, or_stopped(work, stopped).await)
+                }));
+            }
+            Request::Say(speech) => {
+                let (stop, stopped) = oneshot::channel();
+                stops.insert(id, stop);
+                going.push(Box::pin(async move {
+                    let work = companion.speak(id, speech);
                     (id, or_stopped(work, stopped).await)
                 }));
             }
@@ -337,14 +419,62 @@ impl Companion<'_> {
             "type": "ready",
             "assistants": assistants,
             "model": pick(None, &starting, &models, room),
+            "voices": self.mouth.voices().iter().map(|v| {
+                json!({ "id": v.id, "name": v.name, "language": v.language })
+            }).collect::<Vec<_>>(),
         }))
     }
 
-    async fn warm(&self, assistant: Option<String>) -> Answer {
-        let model = self.model_for(self.assistant(assistant)?.as_ref()).await?;
-        let _turn = self.turn.lock().await;
-        crate::wake(self.state, &model).await?;
-        Ok(json!({ "model": model }))
+    async fn warm(&self, assistant: Option<String>, voice: bool) -> Answer {
+        let model = async {
+            let model = self.model_for(self.assistant(assistant)?.as_ref()).await?;
+            let _turn = self.turn.lock().await;
+            crate::wake(self.state, &model).await?;
+            Ok::<_, Problem>(model)
+        };
+        // Without its voice the model is still of use, so that is no problem.
+        let voice =
+            async { voice && !self.mouth.voices().is_empty() && self.mouth.warm().await.is_ok() };
+        let (model, voice) = tokio::join!(model, voice);
+        Ok(json!({ "model": model?, "voice": voice }))
+    }
+
+    /// Sends the sound of `speech` in pieces, so the first is soon there.
+    async fn speak(&self, id: u64, speech: Speech) -> Answer {
+        if speech.text.len() > LONGEST_SPEECH {
+            return Err(Problem::new("too-long", "That is too long to say at once."));
+        }
+        let pieces = natural::pieces(&speak::breaths(&speech.text));
+        if pieces.is_empty() {
+            return Err(Problem::new("bad-request", "There is nothing to say."));
+        }
+        let speed = speech.speed.filter(|s| s.is_finite()).unwrap_or(1.0);
+        let speed = (speed.clamp(0.6, 1.4) * 100.0).round() / 100.0;
+        let voices = self.mouth.voices();
+        if voices.is_empty() {
+            let why = "The natural voice isn't on this Mac yet. Get it in Outrein, under Settings › General.";
+            return Err(Problem::new("no-voice", why));
+        }
+        let voice = match &speech.voice {
+            None => &voices[0],
+            Some(wanted) => voices
+                .iter()
+                .find(|v| v.id == *wanted || v.name.eq_ignore_ascii_case(wanted))
+                .ok_or_else(|| {
+                    Problem::new("no-voice", format!("Outrein has no voice called {wanted}."))
+                })?,
+        };
+        let _breath = self.breath.lock().await;
+        for piece in &pieces {
+            let wav = self.mouth.sound(piece, &voice.id, speed).await;
+            let wav = wav.map_err(|no| match no {
+                No::Loading => Problem::new("loading", "The voice is still loading."),
+                No::Failed(why) => Problem::new("failed", format!("The voice failed: {why}")),
+            })?;
+            let wav = B64.encode(wav.as_slice());
+            (self.say)(json!({ "id": id, "type": "sound", "text": piece, "wav": wav }));
+        }
+        Ok(json!({ "voice": voice.id }))
     }
 
     async fn ask(&self, id: u64, ask: Ask, mut stopped: oneshot::Receiver<()>) -> Answer {

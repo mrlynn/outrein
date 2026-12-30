@@ -21,6 +21,58 @@ fn installed(names: &[&str]) -> Value {
         .collect()
 }
 
+/// Makes "sound" that says what was asked for, without a model.
+#[derive(Default)]
+struct Parrot {
+    mute: bool,
+    /// What goes wrong at the second piece.
+    trouble: Option<No>,
+    /// Never gets past the first piece.
+    stuck: bool,
+    said: RefCell<Vec<String>>,
+}
+
+impl Mouth for Parrot {
+    fn voices(&self) -> Vec<Voice> {
+        let names = if self.mute {
+            vec![]
+        } else {
+            vec!["Heart", "Emma"]
+        };
+        let voice = |name: &str| Voice {
+            id: format!("kokoro:{name}"),
+            name: name.into(),
+            language: "en-US".into(),
+            quality: speak::Quality::Natural,
+        };
+        names.into_iter().map(voice).collect()
+    }
+
+    fn warm(&self) -> LocalBoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn sound<'a>(
+        &'a self,
+        text: &'a str,
+        voice: &'a str,
+        speed: f32,
+    ) -> LocalBoxFuture<'a, Result<Sound, No>> {
+        Box::pin(async move {
+            let second = !self.said.borrow().is_empty();
+            if second && self.stuck {
+                std::future::pending::<()>().await;
+            }
+            if let Some(no) = self.trouble.clone().filter(|_| second) {
+                return Err(no);
+            }
+            let said = format!("{voice} {speed} {text}");
+            self.said.borrow_mut().push(said.clone());
+            Ok(Sound::new(said.into_bytes()))
+        })
+    }
+}
+
 /// A companion with a pretend other app at the end of the line.
 struct App {
     to: Option<mpsc::UnboundedSender<String>>,
@@ -58,13 +110,17 @@ impl App {
 /// Runs `test` against a companion that was greeted, and waits for it to end
 /// once the test closes its input.
 async fn with(state: &AppState, test: impl AsyncFnOnce(&mut App)) {
+    with_voice(state, &Parrot::default(), test).await;
+}
+
+async fn with_voice(state: &AppState, mouth: &Parrot, test: impl AsyncFnOnce(&mut App)) {
     let (to, lines) = mpsc::unbounded_channel();
     let (out, from) = mpsc::unbounded_channel();
     let say = move |line: Value| {
         let _ = out.send(line);
     };
     let mut app = App { to: Some(to), from };
-    let serve = serve(state, lines, &say);
+    let serve = serve(state, mouth, lines, &say);
     let test = async {
         let (_, hello) = app
             .ask(json!({ "id": 0, "type": "hello", "version": VERSION }))
@@ -201,10 +257,12 @@ async fn only_a_model_on_this_mac_answers() {
     let companion = Companion {
         state: &state,
         say: &say,
+        mouth: &Parrot::default(),
         passing: RefCell::default(),
         begun: RefCell::default(),
         models: RefCell::default(),
         turn: tokio::sync::Mutex::new(()),
+        breath: tokio::sync::Mutex::new(()),
     };
     let asked = place::asked(async { companion.client("ollama::big:cloud").is_err() });
     assert!(asked.await);
@@ -369,6 +427,123 @@ async fn what_it_cannot_do_has_a_code() {
     .await;
 }
 
+/// The pieces of a `say`, decoded, and its last line.
+async fn hear(app: &mut App, line: Value) -> (Vec<String>, Value) {
+    app.send(line);
+    let mut heard = Vec::new();
+    loop {
+        let line = app.next().await;
+        if line["type"] != "sound" {
+            return (heard, line);
+        }
+        let wav = B64.decode(line["wav"].as_str().unwrap()).unwrap();
+        let wav = String::from_utf8(wav).unwrap();
+        assert!(wav.ends_with(line["text"].as_str().unwrap()));
+        heard.push(wav);
+    }
+}
+
+#[tokio::test]
+async fn text_comes_back_as_sound_in_pieces() {
+    let (url, _) = fake_ollama_with(vec![], Some(installed(&["m"]))).await;
+    let state = state_for(&url);
+    with(&state, async |app| {
+        let (_, ready) = app.ask(json!({ "id": 1, "type": "list" })).await;
+        assert_eq!(
+            ready["voices"][1],
+            json!({ "id": "kokoro:Emma", "name": "Emma", "language": "en-US" })
+        );
+        let say = json!({ "id": 2, "type": "say", "text": "Hi there. Sit down.", "voice": "emma", "speed": 9 });
+        let (heard, done) = hear(app, say).await;
+        assert_eq!(heard, ["kokoro:Emma 1.4 Hi there.", "kokoro:Emma 1.4 Sit down."]);
+        assert_eq!((&done["type"], &done["voice"]), (&json!("done"), &json!("kokoro:Emma")));
+        let say = json!({ "id": 3, "type": "say", "text": "Bye." });
+        assert_eq!(hear(app, say).await.0, ["kokoro:Heart 1 Bye."]);
+    })
+    .await;
+    assert!(chats(&state).is_empty());
+}
+
+#[tokio::test]
+async fn a_voice_that_cannot_speak_says_why() {
+    let state = state_for("http://127.0.0.1:1");
+    let say = |id: u32, text: &str| json!({ "id": id, "type": "say", "text": text });
+    with(&state, async |app| {
+        let mut wrong = say(1, "Hi.");
+        wrong["voice"] = json!("Zoe");
+        assert_eq!(hear(app, wrong).await.1["code"], "no-voice");
+        assert_eq!(hear(app, say(2, " - ")).await.1["code"], "bad-request");
+        let long = "a".repeat(LONGEST_SPEECH + 1);
+        assert_eq!(hear(app, say(3, &long)).await.1["code"], "too-long");
+    })
+    .await;
+    let mute = Parrot {
+        mute: true,
+        ..Parrot::default()
+    };
+    with_voice(&state, &mute, async |app| {
+        assert_eq!(hear(app, say(1, "Hi.")).await.1["code"], "no-voice");
+    })
+    .await;
+    for (no, code) in [(No::Loading, "loading"), (No::Failed("x".into()), "failed")] {
+        let hoarse = Parrot {
+            trouble: Some(no),
+            ..Parrot::default()
+        };
+        with_voice(&state, &hoarse, async |app| {
+            let (heard, end) = hear(app, say(1, "One. Two.")).await;
+            assert_eq!((heard.len(), &end["code"]), (1, &json!(code)));
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn it_speaks_while_the_model_writes_and_stops_at_once() {
+    let (url, _) = slow_ollama().await;
+    let state = state_for(&url);
+    let stuck = Parrot {
+        stuck: true,
+        ..Parrot::default()
+    };
+    with_voice(&state, &stuck, async |app| {
+        app.send(json!({ "id": 1, "type": "ask", "text": "Go on", "save": false }));
+        assert_eq!(app.next().await["text"], "Well");
+        app.send(json!({ "id": 2, "type": "say", "text": "Well. Then." }));
+        assert_eq!(app.next().await["type"], "sound");
+        app.send(json!({ "id": 3, "type": "say", "text": "Next." }));
+        for (id, of) in [(4, 3), (5, 2)] {
+            app.send(json!({ "id": id, "type": "stop", "of": of }));
+            let mut ended = [app.next().await, app.next().await];
+            ended.sort_by_key(|l| l["id"].as_u64());
+            assert_eq!(
+                (&ended[0]["id"], &ended[0]["stopped"]),
+                (&json!(of), &json!(true))
+            );
+        }
+    })
+    .await;
+    assert_eq!(stuck.said.borrow().len(), 1);
+}
+
+#[tokio::test]
+async fn the_voice_loads_only_when_asked_for() {
+    let (url, _) = fake_ollama_with(vec![reply(&[]), reply(&[])], Some(installed(&["m"]))).await;
+    let state = state_for(&url);
+    with(&state, async |app| {
+        let (_, done) = app.ask(json!({ "id": 1, "type": "warm" })).await;
+        assert_eq!(
+            (&done["model"], &done["voice"]),
+            (&json!("ollama::m"), &json!(false))
+        );
+        let (_, done) = app
+            .ask(json!({ "id": 2, "type": "warm", "voice": true }))
+            .await;
+        assert_eq!(done["voice"], true);
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn hello_comes_first() {
     let state = state_for("http://127.0.0.1:1");
@@ -378,7 +553,10 @@ async fn hello_comes_first() {
         .unwrap();
     drop(to);
     let said = RefCell::new(Vec::new());
-    serve(&state, lines, &|line| said.borrow_mut().push(line)).await;
+    serve(&state, &Parrot::default(), lines, &|line| {
+        said.borrow_mut().push(line)
+    })
+    .await;
     let said = said.into_inner();
     assert_eq!(said.len(), 2);
     assert!(said.iter().all(|l| l["code"] == "bad-request"));

@@ -65,7 +65,7 @@ static AHEAD: Mutex<Vec<AbortHandle>> = Mutex::new(Vec::new());
 static DESK: Mutex<Desk> = Mutex::new(Desk { now: None, turn: 0 });
 
 /// What the voice reads in one breath, with a short rest after each.
-fn breaths(text: &str) -> Vec<String> {
+pub fn breaths(text: &str) -> Vec<String> {
     text.lines()
         .map(str::trim)
         .filter(|l| l.chars().any(char::is_alphanumeric))

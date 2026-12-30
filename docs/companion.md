@@ -1,6 +1,6 @@
 # Companion connection
 
-`outrein companion` lets another app on the same Mac ask a local model questions and get the answer back as it is written. It is made for small helpers, such as one that floats over your other windows and talks with you.
+`outrein companion` lets another app on the same Mac ask a local model questions, get the answer back as it is written, and have it said with Pip's natural voice. It is made for small helpers, such as one that floats over your other windows and talks with you.
 
 The other app starts the command and keeps it open. They talk through the command's input and output, one JSON message per line. There is no port to open and no key to share. When the other app quits or crashes, its end of the input closes and the command stops, along with the model engine it started.
 
@@ -14,7 +14,7 @@ The `sleep` keeps the input open until the list has arrived.
 
 - **No cloud.** Only a model on this Mac answers. If an assistant is set to a model somewhere else, a model on this Mac answers in its place.
 - **No tools.** A question goes to the model with no tools, files, hooks, skills, web or connected apps, and without your memories. A tool call the model makes anyway is ignored. There is nothing to approve.
-- **No microphone.** The other app turns speech into words and sends the words.
+- **No microphone and no speaker.** The other app turns speech into words and sends the words. It gets sound back and plays it, so it decides when to be quiet.
 
 ## Messages
 
@@ -23,10 +23,11 @@ Each message to Outrein has an `id`, a number the other app picks, and a `type`.
 | Send | Fields | Ends with |
 | --- | --- | --- |
 | `hello` | `version`: 1. Must come first. | `hello`, with `version` and `outrein`, the app's version |
-| `list` | | `ready`, with `assistants` (`id`, `name`, `about`, `model`) and the `model` that answers when no assistant is named. `model` is null when there is none. |
-| `warm` | `assistant` (optional) | `done`, once the model is in memory. Send it when someone starts talking. |
+| `list` | | `ready`, with `assistants` (`id`, `name`, `about`, `model`), the `model` that answers when no assistant is named, and `voices` (`id`, `name`, `language`). `model` is null when there is none, and `voices` is empty until the natural voice is downloaded in Outrein. |
+| `warm` | `assistant` (optional), `voice`: `true` to load the voice too | `done`, once the model is in memory. Its `voice` says whether the voice is ready too. Send it when someone starts talking. |
 | `ask` | See below | `text` messages as the answer is written, then `done` |
-| `stop` | `of`: the `id` of a `warm` or `ask` | `done` for the stop, and `done` with `stopped: true` for the request, if it was still going |
+| `say` | See below | `sound` messages, one for each piece, then `done` |
+| `stop` | `of`: the `id` of a `warm`, `ask` or `say` | `done` for the stop, and `done` with `stopped: true` for the request, if it was still going |
 
 `ask` takes:
 
@@ -41,6 +42,16 @@ Each message to Outrein has an `id`, a number the other app picks, and a `type`.
 
 The last `done` of an `ask` has `chat`, `saved`, `model` and `stopped`. If an answer is stopped partway, the part that was written is kept.
 
+`say` takes:
+
+| Field | Meaning |
+| --- | --- |
+| `text` | What to say, up to 5,000 bytes. Send plain words, since Markdown would be read out. |
+| `voice` | A voice's id or name from `list`, such as `Emma`. Without it, the first one speaks. |
+| `speed` | 1 is normal. Between 0.6 and 1.4. |
+
+Each `sound` has the `text` of one piece and its `wav`, a whole WAV file in Base64. Play them in the order they come. A sentence can be sent while the answer is still being written: the voice has an engine of its own, which leaves the graphics chip to the model. So send each sentence as soon as it is complete, and it is said without a gap.
+
 ```json
 {"id":1,"type":"hello","version":1}
 {"id":1,"type":"hello","version":1,"outrein":"0.8.0"}
@@ -48,6 +59,9 @@ The last `done` of an `ask` has `chat`, `saved`, `model` and `stopped`. If an an
 {"id":2,"type":"text","text":"Use \"Tom and I\" "}
 {"id":2,"type":"text","text":"when you two do something."}
 {"id":2,"type":"done","chat":"5f0c…","saved":true,"model":"engine::Qwen3.5-4B","stopped":false}
+{"id":3,"type":"say","text":"Use \"Tom and I\" when you two do something.","voice":"Emma"}
+{"id":3,"type":"sound","text":"Use \"Tom and I\" when you two do something.","wav":"UklGR…"}
+{"id":3,"type":"done","voice":"kokoro:bf_emma"}
 ```
 
 ## Problems
@@ -61,7 +75,9 @@ A `problem` has a `code` to act on and a `message` to show.
 | `no-assistant` | No assistant has that id or name |
 | `no-chat` | The chat was deleted, was begun elsewhere, or was kept differently. Start a new one. |
 | `busy` | The chat is in use in the app right now |
-| `too-long` | The question or job is too long |
+| `no-voice` | The natural voice isn't downloaded, or there is none by that name. Use one of the Mac's own. |
+| `loading` | The voice is still loading after eight seconds. It goes on loading, so a later `say` will work. |
+| `too-long` | The question, job or speech is too long |
 | `no-answer` | The model said nothing |
 | `bad-request` | The message can't be read, or `hello` hasn't come yet |
 | `failed` | Anything else, such as an engine that wouldn't start |
@@ -71,6 +87,6 @@ Within version 1 a message may gain a field, so ignore the ones you don't know.
 ## Good to know
 
 - **Which model answers.** The assistant's own. Otherwise the one last used in a chat, or else the biggest one here, with the built-in engine's first. Those have to fit in a quarter of this Mac's memory, so the answer starts quickly. If none does, the smallest answers.
-- **One at a time.** Questions wait for each other, and one companion can be connected at a time. A second one waits five seconds for the first to close, then stops with an error.
+- **One at a time.** Questions wait for each other, and so do sentences. Only one companion can be connected at a time. A second one waits five seconds for the first to close, then stops with an error.
 - **Its own engine.** With the built-in engine, the command starts one beside the app's, so a model can be in memory twice while both are in use. An idle model unloads after ten minutes.
 - **Restoring a backup.** Quit the other app first. Like any `outrein` command, this one holds on to the data folder while it runs.
