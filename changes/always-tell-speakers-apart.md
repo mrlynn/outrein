@@ -1,1 +1,0 @@
-- **Meetings always say who said what.** A call no longer starts without the model that tells speakers apart. The first run asks whether Pip should sit in on your meetings, and a yes downloads both models. If telling speakers apart fails, or your copy was built without it, Pip says so.

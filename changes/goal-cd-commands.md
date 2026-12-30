@@ -1,1 +1,0 @@
-- **Fewer needless refusals in Goal mode.** A goal may now run `cd web && npm test` when `web` is inside its own folder, and its check with `2>&1`. When a command is refused, the model is told which part wasn't allowed.

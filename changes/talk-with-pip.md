@@ -1,1 +1,0 @@
-- **Talk with Pip.** A conversation on a screen of its own: you talk, Pip answers aloud when you pause, and then listens again. Turn it on in **Settings › General › Dictation and talking**. Your voice can't approve anything; that still takes a click. See [docs/talk.md](docs/talk.md).

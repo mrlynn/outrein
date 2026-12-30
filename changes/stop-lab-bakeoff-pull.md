@@ -1,1 +1,0 @@
-- **Stop a Lab run, a bake-off or an Ollama download.** Each has a **Stop** button where you started it, and in **Running now** and **Activity**. A stopped Lab run or bake-off saves nothing, and a stopped rerun keeps its earlier results. Ollama picks a stopped download up where it left off. In the terminal, Control-C ends `outrein lab` cleanly.
