@@ -5398,7 +5398,11 @@ function PreviewScreens() {
                     onStop={() => {}}
                     onContinue={() => {}}
                     onDiff={async () => ({ stat: "", patch: "", truncated: false })}
-                    onMerge={() => {}}
+                    onMerge={async () => {
+                      throw new Error(
+                        "Couldn't merge the goal's branch: /Users/you/code/parser has uncommitted changes in README.md. Commit or stash them, then merge again.",
+                      );
+                    }}
                     onDiscard={() => {}}
                     onOpenTrace={() => {}}
                   />
