@@ -64,10 +64,12 @@ impl Kind {
     /// The speech engine offers whatever is in its own folder, so the other
     /// model has another.
     fn folder(self, data_dir: &Path) -> PathBuf {
-        data_dir.join("speech").join(match self {
-            Kind::Words => "models",
-            Kind::Voices => "voices",
-        })
+        crate::modelslocation::home_for(data_dir)
+            .join("speech")
+            .join(match self {
+                Kind::Words => "models",
+                Kind::Voices => "voices",
+            })
     }
 
     pub fn path(self, data_dir: &Path) -> PathBuf {
@@ -99,7 +101,7 @@ impl Kind {
         progress: impl FnMut(Progress),
     ) -> Result<(), String> {
         let folder = self.folder(data_dir);
-        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+        crate::modelslocation::ensure_dir(data_dir, &folder)?;
         Download {
             http: hub,
             hub: HUB,

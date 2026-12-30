@@ -108,7 +108,9 @@ fn root(data_dir: &Path) -> PathBuf {
 }
 
 fn folder(data_dir: &Path) -> PathBuf {
-    root(data_dir).join("models")
+    crate::modelslocation::home_for(data_dir)
+        .join("voice")
+        .join("models")
 }
 
 fn request() -> GgufRequest {
@@ -128,6 +130,7 @@ fn engine(data_dir: &Path) -> &'static LlamaEngine {
         // A companion says each sentence while the model still writes the next.
         let beside = std::env::var(SIDE_ENGINE).is_ok_and(|s| s == crate::companion::SIDE);
         LlamaEngine::new(root(data_dir), locate_binary())
+            .follow_location(data_dir.to_path_buf(), "voice/models", None)
             .with_context(CONTEXT)
             .on_processor(beside)
     })
@@ -208,8 +211,8 @@ pub async fn get(data_dir: &Path, hub: &reqwest::Client, tell: impl Fn(Natural))
     }
     tell(state(data_dir));
     let models = folder(data_dir);
-    let result = match std::fs::create_dir_all(&models) {
-        Err(e) => Err(e.to_string()),
+    let result = match crate::modelslocation::ensure_dir(data_dir, &models) {
+        Err(e) => Err(e),
         Ok(()) => Download {
             http: hub,
             hub: HUB,
@@ -278,6 +281,13 @@ pub async fn remove(data_dir: &Path) -> Result<(), String> {
 pub fn stop_now() {
     if let Some(engine) = ENGINE.get() {
         engine.stop_now();
+    }
+}
+
+/// Stops the voice engine so it can start again from a new models folder.
+pub async fn stop_engine() {
+    if let Some(engine) = ENGINE.get() {
+        engine.stop().await;
     }
 }
 

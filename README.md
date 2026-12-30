@@ -293,7 +293,7 @@ Build a `.app` and `.dmg` (unsigned for now):
 npm run tauri build
 ```
 
-The database lives at `~/Library/Application Support/com.outrein.app/outrein.db`.
+The database lives at `~/Library/Application Support/com.outrein.app/outrein.db`. Models Outrein stores itself (the built-in engine, lookup tables, voice, listening and image weights) start in that same folder. **Settings › Models › Models location** can put them on another disk; the database stays where it is. Ollama, LM Studio and other servers keep their own folders.
 
 ### App icon
 

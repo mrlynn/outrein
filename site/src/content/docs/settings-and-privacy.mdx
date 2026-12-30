@@ -104,7 +104,10 @@ Everything Outrein keeps is in its data folder:
 | `wikis/` | One folder per project wiki. |
 | `worktrees/` | Worktrees for goals and threads. |
 | `skillpacks/`, `plugins/`, `plugin-data/` | Installed skill packs and plugins, and plugins' own data. |
-| `engine/` | The built-in image engine, if you set it up. |
+| `engine/` | The built-in image engine, if you set it up. Image-model weights can live with the other models; see below. |
+| `llm/`, `voice/`, `speech/` | Built-in chat models, lookup tables, Pip's voice and listening models, unless you chose another models folder. |
+
+**Settings › Models › Models location** can keep those weights on another disk. The database and settings stay in the folder above. If that disk is unplugged, Outrein says so and does not download into the default folder.
 
 Secrets don't go in that folder. Sensitive plugin settings and MCP auth tokens are kept in the macOS Keychain under `com.outrein.app`.
 

@@ -85,7 +85,7 @@ pub fn side_cap(ram_bytes: Option<u64>) -> u32 {
 }
 
 pub fn models_dir(engine_root: &Path) -> PathBuf {
-    engine_root.join("models")
+    crate::modelslocation::image_weights_root(engine_root).join("models")
 }
 
 pub fn model_dir(engine_root: &Path, id: &str) -> PathBuf {

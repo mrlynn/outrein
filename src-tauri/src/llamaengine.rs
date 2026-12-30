@@ -61,7 +61,13 @@ pub fn llama_tag() -> Option<String> {
 
 /// Sets the engine up under the app data folder. The first call wins.
 pub fn init(data_dir: &Path) {
-    let _ = ENGINE.set(LlamaEngine::new(data_dir.join("llm"), locate_binary()));
+    let _ = ENGINE.set(
+        LlamaEngine::new(data_dir.join("llm"), locate_binary()).follow_location(
+            data_dir.to_path_buf(),
+            "llm/models",
+            Some("llm/tables"),
+        ),
+    );
 }
 
 /// The engine, once `init` ran.
@@ -283,6 +289,15 @@ pub struct LlamaEngine {
     context: Option<u32>,
     /// Set for an engine that leaves the graphics chip alone.
     on_processor: bool,
+    /// When set, models and tables follow the models-location setting.
+    follow: Option<Follow>,
+}
+
+/// Paths under the models home, while runtime files stay under `root`.
+struct Follow {
+    data_dir: PathBuf,
+    models_rel: &'static str,
+    tables_rel: Option<&'static str>,
 }
 
 impl LlamaEngine {
@@ -299,7 +314,24 @@ impl LlamaEngine {
             cancel: std::sync::atomic::AtomicBool::new(false),
             context: None,
             on_processor: false,
+            follow: None,
         }
+    }
+
+    /// Models and tables live under the models location for this data folder.
+    /// API keys, logs and pid files stay under `root`.
+    pub fn follow_location(
+        mut self,
+        data_dir: PathBuf,
+        models_rel: &'static str,
+        tables_rel: Option<&'static str>,
+    ) -> Self {
+        self.follow = Some(Follow {
+            data_dir,
+            models_rel,
+            tables_rel,
+        });
+        self
     }
 
     pub fn with_context(mut self, tokens: u32) -> Self {
@@ -328,11 +360,33 @@ impl LlamaEngine {
     }
 
     pub fn models_dir(&self) -> PathBuf {
-        self.root.join("models")
+        if let Some(follow) = &self.follow {
+            crate::modelslocation::home_for(&follow.data_dir).join(follow.models_rel)
+        } else {
+            self.root.join("models")
+        }
     }
 
     pub fn tables_dir(&self) -> PathBuf {
-        self.root.join("tables")
+        if let Some(follow) = &self.follow {
+            let home = crate::modelslocation::home_for(&follow.data_dir);
+            match follow.tables_rel {
+                Some(rel) => home.join(rel),
+                None => home.join(follow.models_rel).join("tables"),
+            }
+        } else {
+            self.root.join("tables")
+        }
+    }
+
+    /// Makes the models folder, unless a chosen location is missing.
+    pub fn ensure_models_dir(&self) -> Result<PathBuf, String> {
+        if let Some(follow) = &self.follow {
+            crate::modelslocation::require(&follow.data_dir)?;
+        }
+        let dir = self.models_dir();
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        Ok(dir)
     }
 
     pub fn log_path(&self) -> PathBuf {
@@ -393,8 +447,8 @@ impl LlamaEngine {
     }
 
     pub fn status(&self) -> EngineStatus {
-        let _ = std::fs::create_dir_all(self.models_dir());
-        let problem = self.problem();
+        let location_problem = self.ensure_models_dir().err();
+        let problem = self.problem().or(location_problem);
         EngineStatus {
             available: problem.is_none(),
             running: self.pid.lock().unwrap().is_some(),
@@ -514,8 +568,7 @@ impl LlamaEngine {
             return Err(p);
         }
         let bin = self.binary.clone().ok_or("no engine binary")?;
-        let models = self.models_dir();
-        std::fs::create_dir_all(&models).map_err(|e| e.to_string())?;
+        let models = self.ensure_models_dir()?;
         self.stop_leftover();
         let port = free_port().ok_or("could not find a free port for the engine")?;
         let key = self.api_key();
@@ -672,8 +725,7 @@ impl LlamaEngine {
                     .into(),
             );
         }
-        let dir = self.models_dir();
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let dir = self.ensure_models_dir()?;
         let dest = dir.join(&name);
         if dest.exists() {
             return Err(format!("{name} is already in the engine's models."));

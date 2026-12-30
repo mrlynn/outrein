@@ -34,6 +34,7 @@ import { ReleaseSourcesSection } from "../discover/ReleaseSourcesSection";
 import { CloudSection } from "./CloudSection";
 import { BackendsSection } from "./BackendsSection";
 import { LlamaEngineSection } from "./LlamaEngineSection";
+import { ModelsLocationSection } from "./ModelsLocationSection";
 import { CommandRulesSection } from "./CommandRulesSection";
 import { GitSection } from "./GitSection";
 import { PhoneSection } from "./PhoneSection";
@@ -428,6 +429,7 @@ export function SettingsDialog({ open, onClose, workspace, initialTab, onCliInst
                     : "Not indexed yet."}
               </Typography>
             </Stack>
+            <ModelsLocationSection onModelsChanged={onModelsChanged} />
             <LlamaEngineSection onManage={onManageModels} onModelsChanged={onModelsChanged} />
             <BackendsSection backends={backends} onChange={setBackends} />
             <Box sx={{ mt: 3 }}>

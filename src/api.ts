@@ -268,6 +268,34 @@ export interface LlamaModel {
 }
 
 /** The built-in llama.cpp engine. */
+/** Where Outrein keeps the models it stores itself. */
+export interface ModelsLocationStatus {
+  path: string;
+  defaultPath: string;
+  custom: boolean;
+  available: boolean;
+  message: string | null;
+  bytes: number;
+  pendingRemove: string | null;
+  moving: boolean;
+}
+
+export interface ModelsMovePreview {
+  from: string;
+  to: string;
+  bytes: number;
+  freeBytes: number | null;
+  enoughSpace: boolean;
+  needsMove: boolean;
+  destAvailable: boolean;
+  message: string | null;
+}
+
+export type ModelsMoveEvent =
+  | { event: "progress"; data: { label: string; done: number; total: number } }
+  | { event: "waiting"; data: { message: string } }
+  | { event: "finished"; data: { pendingRemove: string | null } };
+
 export interface LlamaStatus {
   available: boolean;
   problem: string | null;
@@ -4369,6 +4397,16 @@ export const api = {
   },
   engineCancelDownload: () => invoke<void>("engine_cancel_download"),
   enginePartialBytes: (request: GgufRequest) => invoke<number>("engine_partial_bytes", { request }),
+  modelsLocationStatus: () => invoke<ModelsLocationStatus>("models_location_status"),
+  modelsLocationPreview: (path: string | null) => invoke<ModelsMovePreview>("models_location_preview", { path }),
+  modelsLocationApply: (path: string | null, onEvent: (e: ModelsMoveEvent) => void) => {
+    const channel = new Channel<ModelsMoveEvent>();
+    channel.onmessage = onEvent;
+    return invoke<ModelsLocationStatus>("models_location_apply", { path, onEvent: channel });
+  },
+  modelsLocationCancel: () => invoke<void>("models_location_cancel"),
+  modelsLocationRemoveOld: () => invoke<ModelsLocationStatus>("models_location_remove_old"),
+  modelsLocationKeepOld: () => invoke<ModelsLocationStatus>("models_location_keep_old"),
   getMemorySettings: () => invoke<MemorySettings>("get_memory_settings"),
   saveMemorySettings: (settings: MemorySettings) => invoke<MemorySettings>("save_memory_settings", { settings }),
   listMemories: () => invoke<Memory[]>("list_memories"),

@@ -70,6 +70,7 @@ import { CloudSection } from "./components/CloudSection";
 import { CLOUD_CATALOG, CLOUD_CONNECTED, CLOUD_ENTRIES, CLOUD_OFF, CLOUD_SERVER } from "./ui/cloudFixture";
 import { Chooser, MoreModelsProvider } from "./components/MoreModels";
 import { LlamaEngineSection } from "./components/LlamaEngineSection";
+import { ModelsLocationSection } from "./components/ModelsLocationSection";
 import { BackendsSection } from "./components/BackendsSection";
 import { WebSearchSection } from "./components/WebSearchSection";
 import { IMAGE_GEN_DEFAULTS, ImageGenSection } from "./components/ImageGenSection";
@@ -2241,6 +2242,9 @@ type Screen =
   | "computer-locate"
   | "folders"
   | "engine"
+  | "models-location"
+  | "models-location-moving"
+  | "models-location-missing"
   | "runs-subagent"
   | "tokens"
   | "tokens-popover"
@@ -2574,6 +2578,9 @@ function screenFromHash(): Screen {
     case "computer-locate":
     case "folders":
     case "engine":
+    case "models-location":
+    case "models-location-moving":
+    case "models-location-missing":
     case "cloud-connect":
     case "cloud-connected":
     case "cloud-models":
@@ -2884,6 +2891,9 @@ function sectionFor(screen: Screen): Section {
     case "computer-locate":
     case "folders":
     case "engine":
+    case "models-location":
+    case "models-location-moving":
+    case "models-location-missing":
     case "cloud-connect":
     case "cloud-connected":
     case "cloud-models":
@@ -5349,6 +5359,41 @@ function PreviewScreens() {
                   { id: "omlx", name: "OMLX", kind: "omlx", baseUrl: "http://localhost:8000/v1", apiKey: null, enabled: false, builtin: true },
                 ]}
                 onChange={() => {}}
+              />
+            </Box>
+          </ScreenFrame>
+        )}
+        {(screen === "models-location" || screen === "models-location-moving" || screen === "models-location-missing") && (
+          <ScreenFrame title="Settings · Models" active width={860}>
+            <Box sx={{ p: 2 }}>
+              <ModelsLocationSection
+                fixture={
+                  screen === "models-location-missing"
+                    ? {
+                        path: "/Volumes/SSD/OutreinModels",
+                        defaultPath: "~/Library/Application Support/com.outrein.app",
+                        custom: true,
+                        available: false,
+                        message:
+                          "Models are expected in /Volumes/SSD/OutreinModels, which isn't available. Connect the drive, choose another folder, or go back to the default. Outrein won't download models into the default folder while this one is chosen.",
+                        bytes: 0,
+                        pendingRemove: null,
+                        moving: false,
+                      }
+                    : {
+                        path: screen === "models-location-moving" ? "/Volumes/SSD/OutreinModels" : "~/Library/Application Support/com.outrein.app",
+                        defaultPath: "~/Library/Application Support/com.outrein.app",
+                        custom: screen === "models-location-moving",
+                        available: true,
+                        message: null,
+                        bytes: 9_200_000_000,
+                        pendingRemove: null,
+                        moving: screen === "models-location-moving",
+                      }
+                }
+                progressFixture={
+                  screen === "models-location-moving" ? { label: "Qwen3-8B-Q4_K_M.gguf", done: 3_200_000_000, total: 9_200_000_000 } : undefined
+                }
               />
             </Box>
           </ScreenFrame>

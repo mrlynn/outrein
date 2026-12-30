@@ -56,7 +56,9 @@ impl Ears {
         let folder = data_dir.join("speech");
         let seat = take_seat(&folder)?;
         Ok(Self {
-            engine: LlamaEngine::new(folder, locate_binary()).with_context(CONTEXT),
+            engine: LlamaEngine::new(folder, locate_binary())
+                .follow_location(data_dir.to_path_buf(), "speech/models", None)
+                .with_context(CONTEXT),
             http,
             _seat: seat,
         })

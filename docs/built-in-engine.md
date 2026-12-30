@@ -10,7 +10,9 @@ OpenAI-compatible servers still work alongside it.
   sidecar, signed and notarized with the app). It is universal: Metal on Apple
   silicon, CPU with Accelerate on Intel.
 - It runs in llama.cpp's **router mode** over one folder,
-  `~/Library/Application Support/com.outrein.app/llm/models/`. The router holds
+  `~/Library/Application Support/com.outrein.app/llm/models/` by default, or
+  `llm/models/` under the folder chosen in **Settings › Models › Models location**.
+  The router holds
   no model itself; the first request for a model loads it, and with
   `--models-max 1` switching models unloads the last one. A loaded model
   sleeps after ten idle minutes.
@@ -29,6 +31,19 @@ OpenAI-compatible servers still work alongside it.
 - When graphics memory runs out, llama.cpp answers "Compute error." to every
   request until the model is loaded again. Outrein stops the router, starts a
   fresh one and sends the request once more if none of the reply had arrived.
+
+## Where models live
+
+By default the engine reads `llm/models/` in the app data folder. **Settings ›
+Models › Models location** can move Outrein's own weights to another folder,
+such as an external disk: GGUF files, lookup tables (`llm/tables/`), Pip's
+voice, listening models and image-model weights. The database, settings, engine
+logs and the image engine's Python runtime stay in the app data folder.
+`OUTREIN_DATA_DIR` still moves the whole store, database included.
+
+If the chosen folder isn't there (the drive is unplugged), Outrein says where
+models are expected. It does not download into the default folder. Plug the
+drive back in, choose another folder, or go back to the default.
 
 ## Models
 

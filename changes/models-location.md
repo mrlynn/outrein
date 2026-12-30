@@ -1,0 +1,1 @@
+- **Models location.** Settings › Models can keep Outrein's own models on another disk. The database stays in the app data folder. If that disk is unplugged, Outrein says where models are expected instead of downloading into the default folder.
