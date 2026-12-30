@@ -4,7 +4,7 @@ export const PLATE_SPECIMENS = [
   { feather: "primary", caption: "Memory", note: "Saved facts you can search, pin, forget, and scope." },
   { feather: "covert", caption: "Tools", note: "Writes, shell and the web ask first." },
   { feather: "tail", caption: "Assistants", note: "A name, a job, a voice, and limits." },
-  { feather: "down", caption: "Dreaming", note: "Overnight it learns from your work. Nothing changes until you keep it." },
+  { feather: "down", caption: "Dreaming", note: "Overnight it learns from your work, and you decide what it keeps." },
   { feather: "quill", caption: "Adaptive harness", note: "The harness adapts to the model on this Mac." },
 ] as const;
 

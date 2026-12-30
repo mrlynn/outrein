@@ -1,0 +1,2 @@
+- **Home page copy.** The hero, Pip's study, and the three promise cards now use the approved lines: a free Mac app for local models, with the harness in view, and you decide what it keeps.
+- **Hero proof line.** Under the download buttons, the home page now says that on an M4 Pro the first-run model, Qwen3.5 4B, passed 60 of 60 first-hour tasks.

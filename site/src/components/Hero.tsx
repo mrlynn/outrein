@@ -42,7 +42,7 @@ export function Hero() {
           </Typography>
         </Box>
         <Typography sx={{ mt: 3, fontSize: { xs: 18, md: 21 }, lineHeight: 1.5, color: "var(--oh-label-2)", textWrap: "pretty", maxWidth: 720, mx: "auto" }}>
-          Outrein is a native Mac app for open models. Everything runs on this machine. There is no account and no subscription. Overnight it learns from your work, and nothing changes until you keep it.
+          Outrein is a free Mac app for local models, with the harness in view. It runs on your Mac, with no account. Overnight it learns from your work, and you decide what it keeps.
         </Typography>
         <Box sx={{ display: "flex", gap: 1.5, justifyContent: "center", flexWrap: "wrap", mt: 4 }} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
           <Button variant="contained" size="large" href={DOWNLOAD_URL} startIcon={<AppleIcon />} sx={{ minHeight: 50, px: 3, fontSize: 17 }}>
@@ -67,6 +67,7 @@ export function Hero() {
           </Link>
         </Typography>
         <Typography sx={{ mt: 1.25, fontSize: 14, color: "var(--oh-label-3)" }}>macOS 13 or later · Free and MIT licensed · No account</Typography>
+        <Typography sx={{ mt: 1.25, fontSize: 14, color: "var(--oh-label-3)" }}>On an M4 Pro, the first-run model, Qwen3.5 4B, passed 60 of 60 first-hour tasks.</Typography>
       </Box>
     </Box>
   );
