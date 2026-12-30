@@ -42,6 +42,8 @@ const NOT_HERE: &str = "This phone can’t write down speech by itself yet. Turn
 const NO_SOUND: &str = "No microphone is free right now. Try again in a moment.";
 const STOPPED: &str = "The phone stopped listening. What you said is kept.";
 
+const NOTHING: &str = "I didn’t hear anything. Tap the microphone to try again.";
+
 /// Words it would otherwise spell its own way. The same for everyone.
 const WORDS: [&str; 10] = [
     "Outrein",
@@ -237,8 +239,11 @@ fn watch(
 ) -> Vec<Retained<ProtocolObject<dyn NSObjectProtocol>>> {
     let on = |app: AppHandle, always: bool| {
         RcBlock::new(move |_: NonNull<NSNotification>| {
-            let over = EAR.with_borrow(|ear| {
-                ear.as_ref()
+            // Told while this file is busy with it, it is already ending.
+            let over = EAR.with(|ear| {
+                let ear = ear.try_borrow().ok();
+                ear.as_deref()
+                    .and_then(Option::as_ref)
                     .filter(|e| !e.finishing)
                     // SAFETY: a plain yes or no.
                     .is_some_and(|e| always || !unsafe { e.engine.isRunning() })
@@ -305,7 +310,10 @@ fn heard(
                 Some(done) => drop(done.send(())),
                 // It gave up by itself, for instance after a long silence.
                 None if !ear.finishing => {
-                    let why = failed.then(|| STOPPED.to_string());
+                    let why = match ear.page.all().is_empty() {
+                        true => Some(NOTHING.to_string()),
+                        false => failed.then(|| STOPPED.to_string()),
+                    };
                     news = Some(Heard::Over { why });
                 }
                 None => {}
