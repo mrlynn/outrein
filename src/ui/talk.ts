@@ -56,7 +56,7 @@ const lastAsked = (messages: Message[]) => {
 export function useTalk({ on, model, messages, streamingText, streamingThink, busy, asks, error, send, stop }: Options) {
   const mic = useMicrophone();
   const [muted, setMuted] = useState(false);
-  const [problem, setProblem] = useState<{ text: string; denied?: boolean } | null>(null);
+  const [problem, setProblem] = useState<{ text: string; denied?: boolean; failed?: boolean } | null>(null);
   const [heard, setHeard] = useState<string | undefined>();
   const [said, setSaid] = useState<string[]>([]);
   /** The sentence being said, and the next one to say. */
@@ -72,9 +72,9 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
   const asked = useRef<{ before: string | null; taken: number[] } | null>(null);
   const turn = useRef(0);
 
-  const halt = useCallback((why: string, denied?: boolean) => {
+  const halt = useCallback((why: string, how: { denied?: boolean; failed?: boolean } = {}) => {
     setMuted(true);
-    setProblem({ text: why, denied });
+    setProblem({ text: why, ...how });
   }, []);
 
   // A new conversation starts clean, and one that is over leaves nothing open.
@@ -145,7 +145,7 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
 
   useEffect(() => {
     // One from before this conversation is no news.
-    if (on && error && asked.current) halt(error);
+    if (on && error && asked.current) halt(error, { failed: true });
   }, [on, error, halt]);
 
   // One sentence after the other.
@@ -160,7 +160,7 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
         if (turn.current !== mine) return;
         // The words are on screen all the same.
         setNext(Number.MAX_SAFE_INTEGER);
-        halt(String(e));
+        halt(String(e), { failed: true });
       })
       .finally(() => {
         if (turn.current === mine) setAt(null);
@@ -182,8 +182,8 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
       (end) => {
         if (end.how === "nothing" && !end.waited) setAgain((n) => n + 1);
         else if (end.how === "nothing") halt(QUIET);
-        else if (end.how === "failed") halt(end.why);
-        else if (end.how === "denied") halt("macOS doesn't let Outrein use the microphone.", true);
+        else if (end.how === "failed") halt(end.why, { failed: true });
+        else if (end.how === "denied") halt("macOS doesn't let Outrein use the microphone.", { denied: true });
         else setMuted(true);
       },
     );

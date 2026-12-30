@@ -1,0 +1,1 @@
+- **A full disk is said plainly.** Outrein used to show a file path and an error number, and Talk with Pip blamed the microphone. Now it says the disk is full and what to do.
