@@ -22,10 +22,11 @@ interface Props {
   /** Disables actions while something else is in flight. */
   busy?: boolean;
   onStop: () => void;
-  onContinue: () => void;
+  /** These three may be refused. The panel shows why, beside the button that was pressed. */
+  onContinue: () => void | Promise<void>;
   onDiff: () => Promise<GoalDiff>;
-  onMerge: () => void;
-  onDiscard: () => void;
+  onMerge: () => void | Promise<void>;
+  onDiscard: () => void | Promise<void>;
   onOpenTrace: (traceId: string) => void;
 }
 
@@ -246,7 +247,8 @@ export function GoalPanel({ goal, busy, onStop, onContinue, onDiff, onMerge, onD
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const [diff, setDiff] = useState<GoalDiff | null>(null);
-  const [diffError, setDiffError] = useState<string | null>(null);
+  const [refused, setRefused] = useState<string | null>(null);
+  const [settling, setSettling] = useState(false);
   const status = STATUS[goal.status];
   const running = goal.status === "running";
   const resumable = ["ready", "stopped", "budget", "stuck", "failed"].includes(goal.status);
@@ -255,12 +257,27 @@ export function GoalPanel({ goal, busy, onStop, onContinue, onDiff, onMerge, onD
   const entries = [...goal.progress].reverse();
 
   const openDiff = async () => {
-    setDiffError(null);
+    setRefused(null);
     try {
       setDiff(await onDiff());
     } catch (e) {
-      setDiffError(String(e));
+      setRefused(String(e));
     }
+  };
+
+  const attempt = async (action: () => void | Promise<void>) => {
+    setRefused(null);
+    try {
+      await action();
+    } catch (e) {
+      setRefused(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const settle = async (action: () => void | Promise<void>) => {
+    setSettling(true);
+    await attempt(action);
+    setSettling(false);
   };
 
   return (
@@ -345,7 +362,11 @@ export function GoalPanel({ goal, busy, onStop, onContinue, onDiff, onMerge, onD
               )}
             </>
           )}
-          {diffError && <Typography sx={{ fontSize: 13, mt: 0.5, color: "var(--oh-red)" }}>{diffError}</Typography>}
+          {refused && (
+            <Typography role="alert" sx={{ fontSize: 13, mt: 0.5, color: "var(--oh-red)", overflowWrap: "anywhere" }}>
+              {refused}
+            </Typography>
+          )}
         </Box>
         <Box sx={{ display: "flex", gap: 0.75, flexShrink: 0, alignItems: "center" }}>
           {running && (
@@ -359,7 +380,7 @@ export function GoalPanel({ goal, busy, onStop, onContinue, onDiff, onMerge, onD
             </Button>
           )}
           {resumable && (
-            <Button size="small" disabled={busy} onClick={onContinue}>
+            <Button size="small" disabled={busy || settling} onClick={() => void attempt(onContinue)}>
               Continue
             </Button>
           )}
@@ -376,7 +397,7 @@ export function GoalPanel({ goal, busy, onStop, onContinue, onDiff, onMerge, onD
                   disabled={busy}
                   onClick={() => {
                     setConfirmDiscard(false);
-                    onDiscard();
+                    void settle(onDiscard);
                   }}
                 >
                   Delete Branch
@@ -384,14 +405,14 @@ export function GoalPanel({ goal, busy, onStop, onContinue, onDiff, onMerge, onD
               </>
             ) : (
               <>
-                <Button size="small" disabled={busy} onClick={() => setConfirmDiscard(true)}>
+                <Button size="small" disabled={busy || settling} onClick={() => setConfirmDiscard(true)}>
                   Discard
                 </Button>
                 <Button
                   size="small"
                   variant={goal.status === "passed" ? "contained" : "outlined"}
-                  disabled={busy || goal.turns === 0}
-                  onClick={onMerge}
+                  disabled={busy || settling || goal.turns === 0}
+                  onClick={() => void settle(onMerge)}
                 >
                   Merge into {goal.baseBranch ?? "checkout"}
                 </Button>

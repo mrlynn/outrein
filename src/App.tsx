@@ -2043,6 +2043,8 @@ export default function App() {
     }
   };
 
+  // The goal panel shows why continuing, merging or discarding was refused. A
+  // note at the top of a long chat is out of sight from its buttons.
   const continueGoal = async () => {
     const goal = run.goal;
     if (!goal || !model || busy) return;
@@ -2050,7 +2052,7 @@ export default function App() {
       scroll.pin();
       await run.runGoal(goal.id, model);
     } catch (e) {
-      setError(`Couldn't continue the goal: ${e}`);
+      throw new Error(`Couldn't continue the goal: ${e}`);
     } finally {
       refreshGit();
     }
@@ -2066,7 +2068,7 @@ export default function App() {
       loadConversations();
       refreshGit();
     } catch (e) {
-      setError(how === "merge" ? `Couldn't merge the goal's branch: ${e}` : `Couldn't discard the goal's branch: ${e}`);
+      throw new Error(how === "merge" ? `Couldn't merge the goal's branch: ${e}` : `Couldn't discard the goal's branch: ${e}`);
     }
   };
 

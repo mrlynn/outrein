@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { formatDuration, formatTokens, GoalPanel, goalStatusLabel, goalTitle } from "./GoalPanel";
@@ -48,6 +48,20 @@ describe("GoalPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: "Review Changes" }));
     expect(await screen.findByText("Changes on the goal's branch")).toBeTruthy();
     expect(screen.getByText("+new")).toBeTruthy();
+  });
+
+  it("says beside the buttons why a merge was refused, and clears it on the next try", async () => {
+    const h = handlers();
+    h.onMerge.mockRejectedValueOnce(new Error("Couldn't merge the goal's branch: it has uncommitted changes in a.txt."));
+    render(<GoalPanel goal={GOAL_PASSED} {...h} />);
+    const merge = screen.getByRole("button", { name: "Merge into main" }) as HTMLButtonElement;
+    await userEvent.click(merge);
+    const panel = within(screen.getByRole("region", { name: "Goal" }));
+    expect((await panel.findByRole("alert")).textContent).toContain("uncommitted changes in a.txt");
+    expect(merge.disabled).toBe(false);
+    await userEvent.click(merge);
+    expect(h.onMerge).toHaveBeenCalledTimes(2);
+    expect(panel.queryByRole("alert")).toBeNull();
   });
 
   it("lets a stuck goal continue", async () => {

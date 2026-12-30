@@ -292,10 +292,11 @@ pub fn merge_branch(main_root: &Path, branch: &str, message: &str) -> Result<Str
         &["status", "--porcelain", "--untracked-files=no"],
     )?;
     if !dirty.trim().is_empty() {
-        return Err(
-            "the main checkout has uncommitted changes; commit or stash them, then merge again"
-                .into(),
-        );
+        return Err(format!(
+            "{} has uncommitted changes in {}. Commit or stash them, then merge again.",
+            main_root.display(),
+            name_files(&dirty)
+        ));
     }
     if let Err(e) = git(main_root, &["merge", "--no-ff", "-m", message, branch]) {
         let _ = git(main_root, &["merge", "--abort"]);
@@ -304,6 +305,17 @@ pub fn merge_branch(main_root: &Path, branch: &str, message: &str) -> Result<Str
         ));
     }
     git(main_root, &["rev-parse", "--short", "HEAD"])
+}
+
+/// The files in `git status --porcelain` output, the first three by name.
+fn name_files(status: &str) -> String {
+    // Each line is two letters of state, a space, then the path.
+    let files: Vec<&str> = status.lines().filter_map(|l| l.get(3..)).collect();
+    let shown = files[..files.len().min(3)].join(", ");
+    match files.len().saturating_sub(3) {
+        0 => shown,
+        more => format!("{shown} and {more} more"),
+    }
 }
 
 /// Removes a linked worktree even with uncommitted changes, then deletes its
@@ -342,6 +354,15 @@ pub(crate) mod tests {
         git(&dir, &["add", "."]).ok()?;
         git(&dir, &["commit", "-q", "-m", "init"]).ok()?;
         Some(dir)
+    }
+
+    #[test]
+    fn names_the_files_in_the_way() {
+        assert_eq!(name_files(" M a.txt\n M dir/b c.txt"), "a.txt, dir/b c.txt");
+        assert_eq!(
+            name_files(" M a\nMM b\n D c\n M d\n M e"),
+            "a, b, c and 2 more"
+        );
     }
 
     #[test]
@@ -427,7 +448,8 @@ pub(crate) mod tests {
 
         // A dirty main checkout refuses the merge.
         std::fs::write(dir.join("b.txt"), "dirty\n").unwrap();
-        assert!(merge_branch(&dir, &wt.branch, "Merge goal").is_err());
+        let refused = merge_branch(&dir, &wt.branch, "Merge goal").unwrap_err();
+        assert!(refused.contains("changes in b.txt. Commit"), "{refused}");
         git(&dir, &["checkout", "--", "b.txt"]).unwrap();
         merge_branch(&dir, &wt.branch, "Merge goal").unwrap();
         assert_eq!(

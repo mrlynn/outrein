@@ -1,0 +1,1 @@
+- **A goal says why it can't merge.** When Merge, Discard or Continue is refused, the reason shows beside the button instead of at the top of the chat, and a merge that is held up by uncommitted changes names the files.

@@ -8,7 +8,7 @@ This is an early version, off until you turn it on. It needs macOS 14.4 or later
 
 ## Try it
 
-1. Turn on **Settings › General › Dictation**.
+1. Turn on **Settings › General › Dictation and talking**.
 2. Press the microphone beside Send, or ⇧⌘D. The first time, download the speech model.
 3. macOS asks once about the microphone. Allow it.
 4. Talk. Press **Done** or ⇧⌘D again, and the words appear where your caret was. ⌘Z takes them out again.

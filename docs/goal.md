@@ -22,7 +22,7 @@ check: cargo test --manifest-path src-tauri/Cargo.toml && npm test
    - several turns in a row (3 by default) change no files or leave the check failing exactly the same way (**stuck**),
    - you press Stop or reject the plan (**stopped**),
    - the model errors twice in a row, or setup fails (**failed**).
-7. **Review.** You get the diff from where the goal started, the progress log, and each turn's trace. **Merge** merges the branch into the checkout it came from (with a merge commit; it refuses if that checkout has uncommitted changes or is on another branch, and undoes a merge that conflicts), then removes the worktree and branch. **Discard** deletes both. A goal that stopped can **Continue** with a fresh budget.
+7. **Review.** You get the diff from where the goal started, the progress log, and each turn's trace. **Merge** merges the branch into the checkout it came from (with a merge commit; it refuses if that checkout has uncommitted changes or is on another branch, and undoes a merge that conflicts; the goal says why, beside its buttons), then removes the worktree and branch. **Discard** deletes both. A goal that stopped can **Continue** with a fresh budget.
 
 ## Guard rails
 
