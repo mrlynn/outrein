@@ -639,7 +639,7 @@ enum Command {
     /// Turn a call into text as it happens, on this Mac: Zoom, Meet in a
     /// browser, and others. Nothing is saved unless you ask.
     Listen(ListenCmd),
-    /// Let another app on this Mac ask a local model questions.
+    /// Let another app on this Mac ask a local model questions and have it speak.
     /// Reads and writes one JSON message per line until its input closes. See
     /// docs/companion.md.
     Companion,
@@ -3561,14 +3561,16 @@ async fn run_listen(state: &AppState, cmd: ListenCmd, out: Out) -> AppResult<Out
 async fn run_companion(state: &AppState) -> AppResult<Outcome> {
     let _seat = crate::companion::take_seat(&state.data_dir)?;
     let say = |line: Value| print_line(&line.to_string());
+    let mouth = crate::companion::Natural(&state.data_dir);
     tokio::select! {
-        () = crate::companion::serve(state, crate::companion::input(), &say) => {}
+        () = crate::companion::serve(state, &mouth, crate::companion::input(), &say) => {}
         // The other app may end this command instead of closing its input.
         () = crate::companion::told_to_quit() => {}
     }
     if let Some(engine) = crate::llamaengine::get() {
         engine.stop().await;
     }
+    crate::speak::natural::stop_now();
     Outcome::plain(json!({ "closed": true }))
 }
 

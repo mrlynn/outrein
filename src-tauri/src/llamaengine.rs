@@ -281,6 +281,8 @@ pub struct LlamaEngine {
     pub cancel: std::sync::atomic::AtomicBool,
     /// A fixed context window, instead of one picked for this Mac's memory.
     context: Option<u32>,
+    /// Set for an engine that leaves the graphics chip alone.
+    on_processor: bool,
 }
 
 impl LlamaEngine {
@@ -296,11 +298,19 @@ impl LlamaEngine {
             downloading: std::sync::atomic::AtomicBool::new(false),
             cancel: std::sync::atomic::AtomicBool::new(false),
             context: None,
+            on_processor: false,
         }
     }
 
     pub fn with_context(mut self, tokens: u32) -> Self {
         self.context = Some(tokens);
+        self
+    }
+
+    /// Runs on the processor, for a small model that works beside a big one
+    /// and would otherwise wait for its turn on the graphics chip.
+    pub fn on_processor(mut self, yes: bool) -> Self {
+        self.on_processor = yes;
         self
     }
 
@@ -523,6 +533,7 @@ impl LlamaEngine {
             ctx,
             cache,
         ))
+        .args(self.on_processor.then(processor_args).unwrap_or_default())
         .stdin(Stdio::null())
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(log2))
@@ -697,6 +708,16 @@ impl LlamaEngine {
     }
 }
 
+/// Half the processor, and no waiting in a loop, so it copes on a busy Mac.
+fn processor_args() -> Vec<String> {
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let threads = (cores / 2).max(1).to_string();
+    let args = "--device none --n-gpu-layers 0 --no-mmproj-offload --poll 0 --threads";
+    let args = args.split(' ').map(String::from);
+    args.chain([threads.clone(), "--threads-batch".into(), threads])
+        .collect()
+}
+
 fn pid_file(side: Option<String>) -> String {
     match side.as_deref() {
         None => "engine.pid".into(),
@@ -774,6 +795,16 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn an_engine_can_leave_the_graphics_chip_alone() {
+        let args = processor_args().join(" ");
+        assert!(args.starts_with("--device none --n-gpu-layers 0 --no-mmproj-offload"));
+        let threads: usize = args.rsplit(' ').next().unwrap().parse().unwrap();
+        assert!(threads >= 1);
+        let engine = LlamaEngine::new(PathBuf::from("/x"), None);
+        assert!(!engine.on_processor, "only one that asks for it");
     }
 
     #[test]

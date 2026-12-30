@@ -13,7 +13,7 @@ use serde::Serialize;
 use tokio::sync::OnceCell;
 
 use super::{Quality, Voice};
-use crate::llamaengine::{LlamaEngine, locate_binary};
+use crate::llamaengine::{LlamaEngine, SIDE_ENGINE, locate_binary};
 use crate::llamamodels::{
     CANCELLED, Download, GgufRequest, HUB, Progress, STAGING, final_path, is_installed,
     partial_bytes,
@@ -124,7 +124,13 @@ fn request() -> GgufRequest {
 }
 
 fn engine(data_dir: &Path) -> &'static LlamaEngine {
-    ENGINE.get_or_init(|| LlamaEngine::new(root(data_dir), locate_binary()).with_context(CONTEXT))
+    ENGINE.get_or_init(|| {
+        // A companion says each sentence while the model still writes the next.
+        let beside = std::env::var(SIDE_ENGINE).is_ok_and(|s| s == crate::companion::SIDE);
+        LlamaEngine::new(root(data_dir), locate_binary())
+            .with_context(CONTEXT)
+            .on_processor(beside)
+    })
 }
 
 fn is_here(data_dir: &Path) -> bool {
@@ -390,6 +396,11 @@ fn cell(made: &mut Made, wanted: &Wanted) -> Arc<OnceCell<Sound>> {
 
 fn loaded() -> bool {
     LAST.lock().unwrap().is_some_and(|t| t.elapsed() < STAYS)
+}
+
+/// Loads the voice ahead of the first sentence.
+pub async fn warm(data_dir: &Path) -> Result<(), String> {
+    load(data_dir).await
 }
 
 /// Starts the engine and has it say a word, unless it did not long ago.
