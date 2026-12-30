@@ -4,9 +4,11 @@
 //! a winner goes through the changeset review flow.
 
 use std::collections::BTreeMap;
+use std::convert::Infallible;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
@@ -30,6 +32,8 @@ pub enum BakeoffEvent {
     Started {
         bakeoff_id: String,
         total: u32,
+        /// What to stop it by in Running now. A stopped bake-off sends no `Finished`.
+        job_id: String,
     },
     #[serde(rename_all = "camelCase")]
     RunStarted {
@@ -320,11 +324,15 @@ fn send(ch: &Channel<BakeoffEvent>, ev: BakeoffEvent) -> AppResult<()> {
         .map_err(|e| AppError::Other(format!("UI channel closed: {e}")))
 }
 
+/// Runs the prompt on each model in turn and saves the bake-off. `None` when
+/// `cancel` was set, by Stop or by the caller: some of the models is not a
+/// comparison, so nothing of it is kept.
 pub async fn execute(
     state: &AppState,
     spec: Spec,
     on_event: &Channel<BakeoffEvent>,
-) -> AppResult<BakeoffDetail> {
+    cancel: Arc<AtomicBool>,
+) -> AppResult<Option<BakeoffDetail>> {
     let prompt = spec.prompt.trim().to_string();
     if prompt.is_empty() {
         return Err(AppError::Other("enter a prompt to bake off".into()));
@@ -357,16 +365,22 @@ pub async fn execute(
         )?;
     }
     let total = spec.models.len() as u32;
-    let listed = crate::activity::begin(crate::activity::Kind::Bakeoff, "Model bake-off");
+    let listed = crate::activity::begin(crate::activity::Kind::Bakeoff, "Model bake-off")
+        .stop_flag(cancel.clone());
     listed.detail(crate::goal::short_title(&prompt));
     send(
         on_event,
         BakeoffEvent::Started {
             bakeoff_id: id.clone(),
             total,
+            job_id: listed.id(),
         },
     )?;
+    let stopped = || cancel.load(Ordering::SeqCst);
     for (index, model) in spec.models.iter().enumerate() {
+        if stopped() {
+            break;
+        }
         listed.on_model(model);
         listed.progress(index as u64, u64::from(total));
         send(
@@ -377,13 +391,20 @@ pub async fn execute(
                 total,
             },
         )?;
-        let mut run = run_one(state, &spec, &id, model, index as u32).await;
+        let mut run = run_one(state, &spec, &id, model, index as u32, &cancel).await;
+        if stopped() {
+            break;
+        }
         run.repro = repro_for(state, model, &spec).await;
         {
             let conn = state.db.lock().unwrap();
             save_run(&conn, &id, &run)?;
         }
         send(on_event, BakeoffEvent::RunFinished { run })?;
+    }
+    if stopped() {
+        discard(&state.db.lock().unwrap(), &id)?;
+        return Ok(None);
     }
     let detail = {
         let conn = state.db.lock().unwrap();
@@ -395,7 +416,34 @@ pub async fn execute(
             bakeoff: detail.clone(),
         },
     )?;
-    Ok(detail)
+    Ok(Some(detail))
+}
+
+/// Takes back what a stopped bake-off wrote.
+fn discard(conn: &Connection, id: &str) -> AppResult<()> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "DELETE FROM bakeoff_files WHERE run_id IN
+            (SELECT id FROM bakeoff_runs WHERE bakeoff_id = ?1)",
+        params![id],
+    )?;
+    tx.execute(
+        "DELETE FROM bakeoff_runs WHERE bakeoff_id = ?1",
+        params![id],
+    )?;
+    tx.execute("DELETE FROM bakeoffs WHERE id = ?1", params![id])?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Stops the turn in `conv_id` once `cancel` is set. It repeats, because a turn
+/// can only be stopped after it has registered itself.
+async fn pass_stop_on(state: &AppState, conv_id: &str, cancel: &AtomicBool) -> Infallible {
+    crate::ollama::wait_cancelled(cancel).await;
+    loop {
+        crate::stop_chat(state, conv_id);
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
 }
 
 async fn run_one(
@@ -404,6 +452,7 @@ async fn run_one(
     _bakeoff_id: &str,
     model: &str,
     ordinal: u32,
+    cancel: &AtomicBool,
 ) -> BakeoffRunView {
     let id = uuid::Uuid::new_v4().to_string();
     let copy = match TempCopy::create(&spec.workspace) {
@@ -430,7 +479,7 @@ async fn run_one(
     };
     let (ch, tps) = tps_channel();
     let started = Instant::now();
-    let run_result = agent::run_unattended(
+    let turn = agent::run_unattended(
         state,
         RunArgs {
             conversation_id: conv_id.clone(),
@@ -442,8 +491,13 @@ async fn run_one(
         },
         agent::Unattended::BAKEOFF,
         &ch,
-    )
-    .await;
+    );
+    // The turn ends by itself after a stop, so its tools are not cut off midway.
+    let run_result = tokio::select! {
+        biased;
+        result = turn => result,
+        never = pass_stop_on(state, &conv_id, cancel) => match never {},
+    };
     let wall_ms = started.elapsed().as_millis() as u64;
     let (messages, agent_error) = {
         let conn = state.db.lock().unwrap();
@@ -451,6 +505,9 @@ async fn run_one(
         let _ = db::delete_conversation(&conn, &conv_id);
         (messages, run_result.err().map(|e| e.to_string()))
     };
+    if cancel.load(Ordering::SeqCst) {
+        return failed(id, model, ordinal, "stopped".into());
+    }
     let score = score_transcript(&messages);
     let tree = diff_trees(&spec.workspace, &copy.path).unwrap_or_else(|e| TreeDiff {
         additions: 0,
@@ -986,8 +1043,10 @@ mod tests {
                 use_tools: true,
             },
             &ch,
+            Arc::new(AtomicBool::new(false)),
         )
         .await
+        .unwrap()
         .unwrap();
 
         assert!(!ws.join("out.txt").exists());

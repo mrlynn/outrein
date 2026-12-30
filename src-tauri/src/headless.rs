@@ -2170,13 +2170,20 @@ async fn run_probes(state: &AppState, cmd: ProbesCmd, out: Out) -> AppResult<Out
 }
 
 async fn run_lab(state: &AppState, cmd: LabCmd, out: Out) -> AppResult<Outcome> {
-    let spec: lab::LabSpec = match (&cmd.source.spec, &cmd.source.rerun) {
-        (Some(file), _) => serde_json::from_str(&read_text(file)?)
-            .map_err(|e| AppError::Other(format!("could not read the Lab spec: {e}")))?,
-        (None, Some(id)) => crate::rerun_spec(state, id.clone())?,
+    let experiment = match (&cmd.source.spec, &cmd.source.rerun) {
+        (Some(file), _) => {
+            let spec: lab::LabSpec = serde_json::from_str(&read_text(file)?)
+                .map_err(|e| AppError::Other(format!("could not read the Lab spec: {e}")))?;
+            crate::execute_lab(state, spec, &out.channel(), stop_on_ctrl_c()).await?
+        }
+        (None, Some(id)) => {
+            crate::rerun_lab_with(state, id.clone(), &out.channel(), stop_on_ctrl_c()).await?
+        }
         (None, None) => return Err(AppError::Other("pass --spec or --rerun".into())),
     };
-    let experiment = crate::execute_lab(state, spec, &out.channel()).await?;
+    let Some(experiment) = experiment else {
+        return Outcome::plain(json!({ "experiment": null, "card": null, "cancelled": true }));
+    };
     let card = if cmd.save_card {
         let card = cards::from_experiment(&experiment);
         cards::insert_card(&state.db.lock().unwrap(), &card)?;
@@ -2184,7 +2191,7 @@ async fn run_lab(state: &AppState, cmd: LabCmd, out: Out) -> AppResult<Outcome> 
     } else {
         None
     };
-    Outcome::plain(json!({ "experiment": experiment, "card": card }))
+    Outcome::plain(json!({ "experiment": experiment, "card": card, "cancelled": false }))
 }
 
 async fn run_card(state: &AppState, cmd: CardCmd, out: Out) -> AppResult<Outcome> {

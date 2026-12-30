@@ -144,6 +144,8 @@ export function ModelDetail({
   const [error, setError] = useState<string | null>(null);
   const [pullError, setPullError] = useState<string | null>(fixturePullError ?? null);
   const [pulling, setPulling] = useState<string | null>(null);
+  /** The pull's id in Running now, once it has started. */
+  const [pullJob, setPullJob] = useState<string | null>(null);
   const [pulled, setPulled] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [plan, setPlan] = useState<FingerprintPlan | null>(fixtureFingerprint ?? null);
@@ -219,9 +221,11 @@ export function ModelDetail({
 
   const pull = (name: string) => {
     setPulling("Starting…");
+    setPullJob(null);
     setPullError(null);
     api
       .pullModel(name, (event: PullEvent) => {
+        if (event.event === "started") setPullJob(event.data.jobId);
         if (event.event === "progress") {
           const { completed, total, status } = event.data;
           setPulling(total && completed != null ? `${status} · ${Math.round((completed / total) * 100)}%` : status);
@@ -230,6 +234,9 @@ export function ModelDetail({
           setPulling(null);
           setPulled(true);
         }
+      })
+      .then((installed) => {
+        if (!installed) setPulling(null);
       })
       .catch((e: unknown) => {
         setPulling(null);
@@ -298,6 +305,7 @@ export function ModelDetail({
               onChat={onChat}
               onPullWithOllama={pull}
               pulling={pulling}
+              onStopPull={pullJob ? () => void api.activityStop(pullJob).catch((e: unknown) => setPullError(String(e))) : undefined}
               fixtureEngine={fixtureEngine}
             />
           )}

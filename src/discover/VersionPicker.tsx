@@ -19,12 +19,14 @@ interface Props {
   onPullWithOllama: (pullName: string) => void;
   /** Ollama's progress line while it pulls. */
   pulling: string | null;
+  /** Stops that pull. Left out until it can be stopped. */
+  onStopPull?: () => void;
   /** Fixed engine answer for the preview and tests: the models it holds, or null without an engine. */
   fixtureEngine?: LlamaModel[] | null;
 }
 
 /** Choose a version of a model by size, and download it into the built-in engine. */
-export function VersionPicker({ profile, budgetGb, onChat, onPullWithOllama, pulling, fixtureEngine }: Props) {
+export function VersionPicker({ profile, budgetGb, onChat, onPullWithOllama, pulling, onStopPull, fixtureEngine }: Props) {
   const versions = useMemo(() => versionsOf(profile, budgetGb), [profile, budgetGb]);
   const best = useMemo(() => pickVersion(versions), [versions]);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -234,6 +236,11 @@ export function VersionPicker({ profile, budgetGb, onChat, onPullWithOllama, pul
           </Button>
         )}
         {!engine && pulling && <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>{pulling}</Typography>}
+        {pulling && onStopPull && (
+          <Button variant="text" onClick={onStopPull} sx={{ fontSize: 13, minHeight: 26 }}>
+            Stop
+          </Button>
+        )}
         {error && (
           <Typography role="alert" sx={{ fontSize: 13, color: "var(--oh-red)", mt: 0.5 }}>
             {error}

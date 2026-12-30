@@ -115,6 +115,9 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
   const [liveTrials, setLiveTrials] = useState<LabTrial[]>([]);
   const [running, setRunning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The run's id in Running now, once it has started. */
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [stopNote, setStopNote] = useState<string | null>(null);
   const [cardNote, setCardNote] = useState<string | null>(null);
   const [history, setHistory] = useState<LabExperimentSummary[]>([]);
   const totalRef = useRef(0);
@@ -144,6 +147,7 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
     if (event.event === "started") {
       totalRef.current = event.data.total;
       countRef.current = 0;
+      setJobId(event.data.jobId);
       setDraftId(event.data.experimentId);
       setRunning(`0 of ${event.data.total}`);
       setLiveTrials([]);
@@ -169,6 +173,21 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
     return unexpected;
   }
 
+  function begin() {
+    setError(null);
+    setStopNote(null);
+    setJobId(null);
+    setRunning("Starting…");
+    setLiveTrials([]);
+    setPhase("results");
+  }
+
+  function stop() {
+    if (!jobId) return;
+    setRunning("Stopping…");
+    api.activityStop(jobId).catch((err: unknown) => setError(String(err)));
+  }
+
   function run() {
     if (quiet) {
       setError("This preview does not call a model.");
@@ -186,10 +205,7 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
     }
     const reps = clampReps(repetitions);
     setRepetitions(reps);
-    setError(null);
-    setRunning("Starting…");
-    setLiveTrials([]);
-    setPhase("results");
+    begin();
     api
       .runLab(
         {
@@ -203,6 +219,14 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
         },
         onLabEvent,
       )
+      .then((saved) => {
+        if (saved) return;
+        // Stopped, here or in Running now: back to the setup, with the same picks.
+        setRunning(null);
+        setLiveTrials([]);
+        setPhase("setup");
+        setStopNote("Stopped. Nothing was saved.");
+      })
       .catch((err: unknown) => {
         setRunning(null);
         setPhase("setup");
@@ -256,15 +280,27 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
 
   function rerun(id: string) {
     if (quiet || running) return;
-    setError(null);
-    setRunning("Starting…");
-    setLiveTrials([]);
-    setPhase("results");
-    api.rerunLab(id, onLabEvent).catch((err: unknown) => {
-      setRunning(null);
-      setError(String(err));
-    });
+    begin();
+    api
+      .rerunLab(id, onLabEvent)
+      .then(async (saved) => {
+        if (saved) return;
+        setExperiment(await api.getLabExperiment(id));
+        setRunning(null);
+        setLiveTrials([]);
+        setStopNote("Stopped. The earlier results are kept.");
+      })
+      .catch((err: unknown) => {
+        setRunning(null);
+        setError(String(err));
+      });
   }
+
+  const stopButton = (
+    <Button variant="outlined" size="small" disabled={!jobId || running === "Stopping…"} onClick={stop}>
+      Stop
+    </Button>
+  );
 
   const intro = (
     <Typography sx={{ fontSize: 16, lineHeight: 1.5, color: "var(--oh-label-2)", maxWidth: 640, mb: 0.5 }}>
@@ -277,6 +313,11 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
       <Box sx={{ maxWidth: 1040, width: "100%", mx: "auto", px: 5, pt: 1, pb: 6 }}>
         {error && <ErrorNote>{error}</ErrorNote>}
         <ProveView models={models} fixture={proveFixture} offline={offline || !!fixture} />
+        {stopNote && (
+          <Typography role="status" sx={{ fontSize: 15, color: "var(--oh-label-2)", mb: 1.5 }}>
+            {stopNote}
+          </Typography>
+        )}
         {!proveFixture && showSetup && (
           <>
             <Box sx={{ display: "flex", gap: 2, alignItems: "center" }}>
@@ -345,6 +386,7 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
                 {running ? "Running…" : "Run"}
               </Button>
               {running && <Typography sx={{ fontSize: 15, color: "var(--oh-label-2)" }}>{running}</Typography>}
+              {running && stopButton}
             </Box>
           </>
         )}
@@ -355,6 +397,7 @@ export function LabView({ models, profiles, probes, onOpenTraces, fixture, offli
         {!proveFixture && !showSetup && !shown && running && (
           <Typography sx={{ fontSize: 16, mb: 2 }}>{running}</Typography>
         )}
+        {!proveFixture && !showSetup && running && <Box sx={{ mt: -1, mb: 2 }}>{stopButton}</Box>}
 
         {!proveFixture && showScore && (
           <Box sx={{ mt: showSetup ? 4 : 0 }}>

@@ -311,6 +311,8 @@ pub enum LabEvent {
     Started {
         experiment_id: String,
         total: u32,
+        /// What to stop it by in Running now. A stopped run sends no `Finished`.
+        job_id: String,
     },
     TrialFinished {
         trial: TrialView,
@@ -1574,6 +1576,44 @@ pub fn clear_trials(conn: &Connection, experiment_id: &str) -> AppResult<()> {
         "UPDATE lab_experiments SET updated_at = ?2 WHERE id = ?1",
         params![experiment_id, chrono::Utc::now().to_rfc3339()],
     )?;
+    Ok(())
+}
+
+/// Takes back what a stopped run wrote: its trials and their traces, and the
+/// experiment too when that run made it.
+pub fn discard_run(conn: &Connection, experiment_id: &str, made_here: bool) -> AppResult<()> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "DELETE FROM harness_traces WHERE id IN
+            (SELECT trace_id FROM lab_trials WHERE experiment_id = ?1)",
+        params![experiment_id],
+    )?;
+    tx.execute(
+        "DELETE FROM lab_trials WHERE experiment_id = ?1",
+        params![experiment_id],
+    )?;
+    if made_here {
+        tx.execute(
+            "DELETE FROM lab_experiments WHERE id = ?1",
+            params![experiment_id],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// Puts an experiment's results back as they were before a rerun that was stopped.
+pub fn put_back(conn: &Connection, before: &ExperimentView) -> AppResult<()> {
+    let tx = conn.unchecked_transaction()?;
+    for trial in &before.trials {
+        insert_trial(&tx, &before.id, trial)?;
+    }
+    set_repro(&tx, &before.id, &before.repro)?;
+    tx.execute(
+        "UPDATE lab_experiments SET model_digest = ?2, updated_at = ?3 WHERE id = ?1",
+        params![before.id, before.model_digest, before.updated_at],
+    )?;
+    tx.commit()?;
     Ok(())
 }
 

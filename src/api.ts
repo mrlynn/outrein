@@ -2310,7 +2310,7 @@ export interface BakeoffDetail {
 }
 
 export type BakeoffEvent =
-  | { event: "started"; data: { bakeoffId: string; total: number } }
+  | { event: "started"; data: { bakeoffId: string; total: number; jobId: string } }
   | { event: "runStarted"; data: { model: string; index: number; total: number } }
   | { event: "runFinished"; data: { run: BakeoffRun } }
   | { event: "finished"; data: { bakeoff: BakeoffDetail } };
@@ -3088,6 +3088,7 @@ export interface QuickMessage {
 export type QuickEvent = { event: "delta"; data: { text: string } } | { event: "done" } | { event: "error"; data: { message: string } };
 
 export type PullEvent =
+  | { event: "started"; data: { jobId: string } }
   | { event: "progress"; data: { status: string; completed: number | null; total: number | null } }
   | { event: "finished"; data: { name: string } };
 
@@ -3689,7 +3690,7 @@ export interface LabExperimentSummary {
 }
 
 export type LabEvent =
-  | { event: "started"; data: { experimentId: string; total: number } }
+  | { event: "started"; data: { experimentId: string; total: number; jobId: string } }
   | { event: "trialFinished"; data: { trial: LabTrial } }
   | { event: "finished"; data: { experiment: LabExperiment } };
 
@@ -4095,6 +4096,7 @@ export const api = {
   getBakeoff: (id: string) => invoke<BakeoffDetail>("get_bakeoff", { id }),
   stageBakeoffWinner: (runId: string) =>
     invoke<ChangesetView>("stage_bakeoff_winner", { runId }),
+  /** Null when someone stopped it: then nothing was saved. */
   startBakeoff: (
     prompt: string,
     workspace: string,
@@ -4105,7 +4107,7 @@ export const api = {
   ) => {
     const channel = new Channel<BakeoffEvent>();
     channel.onmessage = onEvent;
-    return invoke<BakeoffDetail>("start_bakeoff", {
+    return invoke<BakeoffDetail | null>("start_bakeoff", {
       prompt,
       workspace,
       profileId,
@@ -4480,10 +4482,11 @@ export const api = {
   listExplainers: () => invoke<Explainer[]>("list_explainers"),
   compareSpecs: (ids: string[]) => invoke<SpecRow[]>("compare_specs", { ids }),
   saveComparisonProbe: (prompt: string) => invoke<ProbeSummary>("save_comparison_probe", { prompt }),
+  /** False when someone stopped it. */
   pullModel: (name: string, onEvent: (e: PullEvent) => void) => {
     const channel = new Channel<PullEvent>();
     channel.onmessage = onEvent;
-    return invoke<void>("pull_model", { name, onEvent: channel });
+    return invoke<boolean>("pull_model", { name, onEvent: channel });
   },
   listProbes: () => invoke<ProbeSummary[]>("list_probes"),
   probeDirectory: () => invoke<string>("probe_directory"),
@@ -4499,15 +4502,17 @@ export const api = {
   },
   listProbeSessions: () => invoke<ProbeSession[]>("list_probe_sessions"),
   getProbeSession: (id: string) => invoke<ProbeSession>("get_probe_session", { id }),
+  /** Null when someone stopped it: then nothing was saved. */
   runLab: (spec: LabSpec, onEvent: (event: LabEvent) => void) => {
     const channel = new Channel<LabEvent>();
     channel.onmessage = onEvent;
-    return invoke<LabExperiment>("run_lab", { spec, onEvent: channel });
+    return invoke<LabExperiment | null>("run_lab", { spec, onEvent: channel });
   },
+  /** Null when someone stopped it: then the earlier results are back. */
   rerunLab: (id: string, onEvent: (event: LabEvent) => void) => {
     const channel = new Channel<LabEvent>();
     channel.onmessage = onEvent;
-    return invoke<LabExperiment>("rerun_lab", { id, onEvent: channel });
+    return invoke<LabExperiment | null>("rerun_lab", { id, onEvent: channel });
   },
   listLabExperiments: () => invoke<LabExperimentSummary[]>("list_lab_experiments"),
   getLabExperiment: (id: string) => invoke<LabExperiment>("get_lab_experiment", { id }),
