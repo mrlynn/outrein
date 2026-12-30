@@ -52,6 +52,10 @@ describe("plate and field-guide copy", () => {
       "Outrein is a free Mac app for local models, with the harness in view. It runs on your Mac, with no account. Overnight it learns from your work, and you decide what it keeps.",
     );
     expect(hero).toContain("macOS 13 or later · Free and MIT licensed · No account");
+    expect(hero).toContain("On an M4 Pro, the first-run model, Qwen3.5 4B, passed 60 of 60 first-hour tasks.");
+    expect(hero).not.toContain("GitHub");
+    expect(PLATE_SPECIMENS).toHaveLength(5);
+    expect(PLATE_SPECIMENS.map((s) => s.caption)).toEqual(["Memory", "Tools", "Assistants", "Dreaming", "Adaptive harness"]);
     expect(PLATE_SPECIMENS.find((s) => s.caption === "Dreaming")?.note).toBe(
       "Overnight it learns from your work, and you decide what it keeps.",
     );

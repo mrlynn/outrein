@@ -67,6 +67,7 @@ export function Hero() {
           </Link>
         </Typography>
         <Typography sx={{ mt: 1.25, fontSize: 14, color: "var(--oh-label-3)" }}>macOS 13 or later · Free and MIT licensed · No account</Typography>
+        <Typography sx={{ mt: 1.25, fontSize: 14, color: "var(--oh-label-3)" }}>On an M4 Pro, the first-run model, Qwen3.5 4B, passed 60 of 60 first-hour tasks.</Typography>
       </Box>
     </Box>
   );
