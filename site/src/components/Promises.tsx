@@ -6,7 +6,7 @@ const PROMISES = [
   {
     id: "private",
     eyebrow: "Private",
-    title: "Everything runs on your Mac.",
+    title: "Runs on your Mac.",
     body: "Chats, files, memory, Listen and the models themselves stay here. Nothing from those tools is uploaded. Web search and remote servers stay off or on Ask until you choose otherwise.",
     shot: "welcome-chat",
     alt: "The first chat: Where should we pick up, and starters including Private by default.",
@@ -14,15 +14,15 @@ const PROMISES = [
   {
     id: "free",
     eyebrow: "Free",
-    title: "Open source. No account. No subscription.",
-    body: "Outrein is MIT licensed. Download the disk image or install with Homebrew. There is no Outrein cloud model and no sign-in. You bring a Mac and a model that fits.",
+    title: "Open source, no account.",
+    body: "Outrein is MIT licensed and runs open-weight, open-source models. The source is on GitHub. Download the disk image or install with Homebrew. There is no Outrein cloud model and no sign-in. You bring a Mac and a model that fits.",
     shot: "home",
     alt: "Home: the living plate, Where should we pick up, assistants on the composer, and Listen to a call.",
   },
   {
     id: "smarter",
     eyebrow: "Gets smarter",
-    title: "It learns, and you decide what it keeps.",
+    title: "You decide what it keeps.",
     body: "The adaptive harness tunes settings from how a model did on this Mac. Each answer can show what the model saw. Dreaming reads the day overnight and proposes memory changes. Morning review is where you keep, edit or drop each one.",
     shot: "journal",
     alt: "Memory › Dreams after a night: Good morning, chats read, facts filed, and memory changes waiting for review.",

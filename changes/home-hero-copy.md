@@ -1,0 +1,1 @@
+- **Home page copy.** The hero, Pip's study, and the three promise cards now use the approved lines: a free Mac app for local models, with the harness in view, and you decide what it keeps.

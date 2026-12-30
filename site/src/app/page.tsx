@@ -27,7 +27,7 @@ export default function Home() {
         <QuillDivider />
         <FieldGuide />
         <QuillDivider />
-        <Section id="promises" eyebrow="Three promises" title="Private. Free. Gets smarter." lede="A local assistant for people who want the work to stay on this Mac, without an account, and with a harness that learns from how the model actually behaves here.">
+        <Section id="promises" eyebrow="Three promises" title="Private. Free. Gets smarter." lede="A free Mac app for local models, for people who want the work to stay on this Mac, with no account, and with a harness that learns from how the model behaves here.">
           <PromiseSections />
         </Section>
         <QuillDivider />
