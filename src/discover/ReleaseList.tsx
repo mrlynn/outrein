@@ -326,14 +326,18 @@ function OllamaPull({ release, check }: { release: Release; check: CheckContext 
   const [checkSize, setCheckSize] = useState<string | null>(null);
   const best = bestFitSize(release.sizes, check.memoryGb);
   const [status, setStatus] = useState<Record<string, string>>({});
+  /** The pulls that can be stopped: their ids in Running now, by size. */
+  const [jobs, setJobs] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const pull = (size: string | null) => {
     const name = size ? `${release.pullName}:${size}` : release.pullName!;
     const key = size ?? "latest";
     setError(null);
     setStatus((cur) => ({ ...cur, [key]: "Starting…" }));
+    const over = () => setJobs(({ [key]: _, ...rest }) => rest);
     api
       .pullModel(name, (event: PullEvent) => {
+        if (event.event === "started") setJobs((cur) => ({ ...cur, [key]: event.data.jobId }));
         if (event.event === "progress") {
           const { completed, total, status: text } = event.data;
           const label = total && completed != null ? `${Math.round((completed / total) * 100)}%` : text;
@@ -341,10 +345,14 @@ function OllamaPull({ release, check }: { release: Release; check: CheckContext 
         }
         if (event.event === "finished") setStatus((cur) => ({ ...cur, [key]: "Installed" }));
       })
+      .then((installed) => {
+        if (!installed) setStatus((cur) => ({ ...cur, [key]: "" }));
+      })
       .catch((e: unknown) => {
         setStatus((cur) => ({ ...cur, [key]: "" }));
         setError(String(e));
-      });
+      })
+      .finally(over);
   };
   const sizes = release.sizes.length > 0 ? release.sizes : [null];
   return (
@@ -363,6 +371,16 @@ function OllamaPull({ release, check }: { release: Release; check: CheckContext 
           >
             {state ? `${size ?? "Latest"} · ${state}` : `Pull ${size ?? "latest"}`}
           </Button>
+        );
+      })}
+      {sizes.map((size) => {
+        const job = jobs[size ?? "latest"];
+        return (
+          job && (
+            <Button key={job} size="small" onClick={() => void api.activityStop(job).catch((e: unknown) => setError(String(e)))}>
+              Stop{sizes.length > 1 ? ` ${size}` : ""}
+            </Button>
+          )
         );
       })}
       {!checkSize && (

@@ -22,7 +22,7 @@ Labels below are suggestions. Create `good first issue` on the repository if it 
 
 - Add `site/src/content/docs/activity.mdx`, following an existing page such as `listen.mdx`.
 - Register it in `site/src/lib/docs.ts` and in `CONTENT` in `site/src/app/docs/[slug]/page.tsx`.
-- Cover Running, Needs you, Done, quit confirm, and the limits in `docs/activity.md` (Lab, bake-off, and Ollama downloads have no Stop yet).
+- Cover Running, Needs you, Done, quit confirm, and the limits in `docs/activity.md`.
 
 **Done when:** `/docs/activity` builds, appears in the docs sidebar, and matches `docs/activity.md`. No invented features.
 
@@ -128,53 +128,6 @@ Labels below are suggestions. Create `good first issue` on the repository if it 
 **Do:** add `mentions.mdx`, register it, and link it from Chat. Keep the limits: a mentioned recipe does not start a guided run.
 
 **Done when:** `/docs/mentions` builds and matches `docs/mentions.md`.
-
----
-
-## 10. Stop a Lab run from Running now
-
-**Labels:** `good first issue`
-
-**Why:** `src-tauri/src/lib.rs` starts a Lab job with `activity::begin(activity::Kind::Lab, …)` and never calls `stop_with` or `stop_flag`. `src/components/LabView.tsx` shows **Running…** and no Stop. The site menu-bar docs say Lab tests have no Stop yet. Recall already uses `stop_flag` (`cancel_recall_map`).
-
-**Do:**
-
-- Give the Lab loop a cancel flag, checked between trials.
-- Call `.stop_flag` (or `.stop_with`) on the activity job.
-- Add **Stop** on the Lab screen if that is the smallest honest UI, and make Running now / Activity Stop work.
-- Add a Rust test that a cancelled Lab run ends without writing a finished experiment as success.
-
-**Done when:** Stop on Running now ends a Lab run, the Lab screen can start another, and CHANGELOG / menu-bar docs no longer say Lab cannot be stopped.
-
-**Note:** add the `mac-ci` label if you touch macOS-only code. Lab itself is not macOS-only.
-
----
-
-## 11. Stop a bake-off from Running now
-
-**Labels:** `good first issue`
-
-**Why:** `src-tauri/src/bakeoff.rs` lists `Kind::Bakeoff` with no stop hook. `src/components/BakeoffView.tsx` shows **Running…** and no Stop. The menu-bar docs say bake-offs have no Stop yet.
-
-**Do:** the same shape as issue 10: cancel between models, wire Activity Stop, add a test.
-
-**Done when:** Stop ends a bake-off, leftover temporary workspace copies are cleaned up the way a finished bake-off already cleans them, and the docs are updated.
-
----
-
-## 12. Stop an Ollama pull from Running now
-
-**Labels:** `good first issue`
-
-**Why:** built-in engine downloads call `.stop_with` (`engine_cancel_download`). `pull_model` in `src-tauri/src/lib.rs` lists `Kind::Download` with no stop. `Ollama::pull` in `src-tauri/src/ollama.rs` streams `/api/pull` with no cancel flag. The menu-bar docs say Ollama downloads have no Stop yet.
-
-**Do:**
-
-- Let the pull loop abort when a flag is set, the way chat streams already watch `cancel` in `ollama.rs`.
-- Wire Activity Stop and a Stop on the download UI if one is missing.
-- Test against the fake Ollama server already used in Rust tests. No network.
-
-**Done when:** Stop cancels an Ollama pull, a partial download does not show as a finished model, and the docs are updated.
 
 ---
 

@@ -17,7 +17,7 @@ const issues = [
     labels: ["good first issue", "documentation"],
     body: `Activity is in the app (docs/activity.md, src/components/ActivityView.tsx) but site/src/lib/docs.ts has no Activity page.
 
-Add site/src/content/docs/activity.mdx, register it in site/src/lib/docs.ts and site/src/app/docs/[slug]/page.tsx, and match docs/activity.md, including the current limits (Lab, bake-off, and Ollama downloads have no Stop yet).
+Add site/src/content/docs/activity.mdx, register it in site/src/lib/docs.ts and site/src/app/docs/[slug]/page.tsx, and match docs/activity.md.
 
 Done when /docs/activity builds and appears in the docs sidebar.`,
   },
@@ -92,42 +92,6 @@ Done when the chat docs name Auto and link to the Auto page or docs/auto.md.`,
 Add mentions.mdx, register it, and link it from Chat. A mentioned recipe does not start a guided run.
 
 Done when /docs/mentions builds and matches docs/mentions.md.`,
-  },
-  {
-    title: "Stop a Lab run from Running now",
-    labels: ["good first issue"],
-    body: `src-tauri/src/lib.rs starts Kind::Lab with activity::begin and never calls stop_with or stop_flag. src/components/LabView.tsx shows Running… and no Stop. Recall already uses stop_flag.
-
-Add a cancel flag between trials, wire Activity Stop, and add a test that a cancelled Lab run is not saved as a finished success.
-
-Done when Stop on Running now ends a Lab run.`,
-  },
-  {
-    title: "Stop a bake-off from Running now",
-    labels: ["good first issue"],
-    body: `src-tauri/src/bakeoff.rs lists Kind::Bakeoff with no stop hook. src/components/BakeoffView.tsx has no Stop.
-
-Cancel between models, wire Activity Stop, clean up temporary workspace copies, and add a test.
-
-Done when Stop ends a bake-off.`,
-  },
-  {
-    title: "Stop an Ollama pull from Running now",
-    labels: ["good first issue"],
-    body: `Built-in engine downloads call stop_with. pull_model in src-tauri/src/lib.rs lists Kind::Download with no stop. Ollama::pull in src-tauri/src/ollama.rs has no cancel flag.
-
-Abort the pull when a flag is set, wire Activity Stop, and test against the fake Ollama server. No network.
-
-Done when Stop cancels an Ollama pull and a partial download is not shown as a finished model.`,
-  },
-  {
-    title: "Stop a probe suite from Running now",
-    labels: ["good first issue"],
-    body: `Probe runs list Kind::Probes without stop_flag. src/components/TestView.tsx has no Stop. Recall and prove already cancel.
-
-Add a cancel flag between probes, wire Activity Stop, and keep a cancelled suite from being saved as a complete scorecard.
-
-Done when Stop ends a probe run and a test covers cancel.`,
   },
 ];
 

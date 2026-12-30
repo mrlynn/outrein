@@ -44,25 +44,35 @@ export function QuickCheck({
   fixture?: Phase;
 }) {
   const [phase, setPhase] = useState<Phase>(fixture ?? { kind: "idle" });
+  /** What can be stopped now: the pull, then the probes. */
+  const [jobId, setJobId] = useState<string | null>(null);
   const newKey = normalizeModelKey(pullName);
   const mine = yours && normalizeModelKey(yours) !== newKey ? normalizeModelKey(yours) : null;
 
   const run = async () => {
+    setJobId(null);
     try {
       if (!installed) {
         setPhase({ kind: "pulling", status: "Starting…" });
-        await api.pullModel(pullName, (event: PullEvent) => {
+        const pulled = await api.pullModel(pullName, (event: PullEvent) => {
+          if (event.event === "started") setJobId(event.data.jobId);
           if (event.event === "progress") {
             const { completed, total, status } = event.data;
             setPhase({ kind: "pulling", status: total && completed != null ? `${Math.round((completed / total) * 100)}%` : status });
           }
         });
+        setJobId(null);
+        if (pulled === false) {
+          setPhase({ kind: "idle" });
+          return;
+        }
       }
       const probes = pickQuickProbes(await api.listProbes());
       const models = mine ? [newKey, mine] : [newKey];
       const total = probes.length * models.length;
       setPhase({ kind: "running", done: 0, total });
       const session = await api.runProbes(probes, models, (event: ProbeEvent) => {
+        if (event.event === "started") setJobId(event.data.jobId);
         if (event.event === "probeStarted") setPhase({ kind: "running", done: event.data.index, total: event.data.total });
       });
       if (!session) {
@@ -138,6 +148,14 @@ export function QuickCheck({
         {(phase.kind === "idle" || phase.kind === "failed") && (
           <Button variant="contained" disableElevation startIcon={<BoltIcon />} onClick={() => void run()}>
             {phase.kind === "failed" ? "Try again" : installed ? "Run the quick check" : `Pull and check ${shortKey(newKey)}`}
+          </Button>
+        )}
+        {(phase.kind === "pulling" || phase.kind === "running") && jobId && (
+          <Button
+            variant="outlined"
+            onClick={() => void api.activityStop(jobId).catch((e: unknown) => setPhase({ kind: "failed", message: String(e) }))}
+          >
+            Stop
           </Button>
         )}
         {phase.kind === "done" && (

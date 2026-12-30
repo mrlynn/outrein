@@ -44,6 +44,9 @@ export function BakeoffView({ models, workspace, profile, useTools, onChooseWork
   const [progress, setProgress] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The run's id in Running now, once it has started. */
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [stopped, setStopped] = useState(false);
   const [cardNote, setCardNote] = useState<string | null>(null);
   const [openDiff, setOpenDiff] = useState<string | null>(null);
   const [review, setReview] = useState<ChangesetView | null>(null);
@@ -62,6 +65,8 @@ export function BakeoffView({ models, workspace, profile, useTools, onChooseWork
     setError(null);
     setReview(null);
     setDetail(null);
+    setStopped(false);
+    setJobId(null);
     setProgress("Starting…");
     try {
       const done = await api.startBakeoff(
@@ -71,6 +76,7 @@ export function BakeoffView({ models, workspace, profile, useTools, onChooseWork
         picked,
         useTools,
         (ev) => {
+          if (ev.event === "started") setJobId(ev.data.jobId);
           if (ev.event === "runStarted") {
             setProgress(`Running ${modelName(ev.data.model)} (${ev.data.index + 1} of ${ev.data.total})`);
           }
@@ -92,13 +98,20 @@ export function BakeoffView({ models, workspace, profile, useTools, onChooseWork
       );
       setDetail(done);
       setProgress(null);
-      setHistory(await api.listBakeoffs());
+      setStopped(!done);
+      if (done) setHistory(await api.listBakeoffs());
     } catch (e) {
       setError(String(e));
       setProgress(null);
     } finally {
       setBusy(false);
     }
+  };
+
+  const stop = () => {
+    if (!jobId) return;
+    setProgress("Stopping…");
+    api.activityStop(jobId).catch((e: unknown) => setError(String(e)));
   };
 
   const stage = async (runId: string) => {
@@ -197,6 +210,16 @@ export function BakeoffView({ models, workspace, profile, useTools, onChooseWork
           >
             {busy ? "Running…" : "Run bake-off"}
           </Button>
+          {busy && (
+            <Button size="small" disabled={!jobId || progress === "Stopping…"} onClick={stop}>
+              Stop
+            </Button>
+          )}
+          {stopped && (
+            <Typography role="status" sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>
+              Stopped. No bake-off was saved.
+            </Typography>
+          )}
           {progress && (
             <Typography sx={{ fontSize: 13, color: "var(--oh-label-2)" }}>{progress}</Typography>
           )}

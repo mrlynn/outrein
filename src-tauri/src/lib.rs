@@ -3863,7 +3863,7 @@ async fn start_bakeoff(
     models: Vec<String>,
     use_tools: bool,
     on_event: Channel<bakeoff::BakeoffEvent>,
-) -> AppResult<bakeoff::BakeoffDetail> {
+) -> AppResult<Option<bakeoff::BakeoffDetail>> {
     place::asked(bakeoff::execute(
         &state,
         bakeoff::Spec {
@@ -3874,6 +3874,7 @@ async fn start_bakeoff(
             use_tools,
         },
         &on_event,
+        Arc::new(AtomicBool::new(false)),
     ))
     .await
 }
@@ -6119,6 +6120,11 @@ fn list_explainers() -> Vec<catalog::Explainer> {
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase", tag = "event", content = "data")]
 enum PullEvent {
+    /// What to stop it by in Running now. A stopped pull sends no `Finished`.
+    #[serde(rename_all = "camelCase")]
+    Started {
+        job_id: String,
+    },
     #[serde(rename_all = "camelCase")]
     Progress {
         status: String,
@@ -6135,7 +6141,18 @@ async fn pull_model(
     state: State<'_, AppState>,
     name: String,
     on_event: Channel<PullEvent>,
-) -> AppResult<()> {
+) -> AppResult<bool> {
+    execute_pull(&state, name, &on_event, Arc::new(AtomicBool::new(false))).await
+}
+
+/// Installs a model with Ollama. False when `cancel` was set first, by Stop:
+/// Ollama then lists no such model, and a later pull picks up where it left off.
+async fn execute_pull(
+    state: &AppState,
+    name: String,
+    on_event: &Channel<PullEvent>,
+    cancel: Arc<AtomicBool>,
+) -> AppResult<bool> {
     let name = name.trim().to_string();
     if name.is_empty() || name.len() > 200 {
         return Err(AppError::Other("that is not an Ollama model name".into()));
@@ -6147,9 +6164,18 @@ async fn pull_model(
         .cloned()
         .ok_or_else(|| AppError::Other("no Ollama server is enabled in Settings".into()))?;
     let client = ollama::Ollama::new(&ollama.base_url);
-    let listed = activity::begin(activity::Kind::Download, &name);
-    if let Err(e) = client
-        .pull(&name, |progress| {
+    let listed = activity::begin(activity::Kind::Download, &name).stop_flag(cancel.clone());
+    on_event
+        .send(PullEvent::Started {
+            job_id: listed.id(),
+        })
+        .map_err(|e| AppError::Other(format!("UI channel closed: {e}")))?;
+    let installed = AtomicBool::new(false);
+    let pulled = {
+        let pull = client.pull(&name, |progress| {
+            if progress.done {
+                installed.store(true, Ordering::SeqCst);
+            }
             match (progress.completed, progress.total) {
                 (Some(done), Some(total)) => listed.bytes(done, total),
                 _ => listed.detail(&progress.status),
@@ -6161,18 +6187,29 @@ async fn pull_model(
                     total: progress.total,
                 })
                 .map_err(|e| AppError::Other(format!("UI channel closed: {e}")))
-        })
-        .await
-    {
+        });
+        // Dropping the pull closes the request, which is how Ollama is told to stop.
+        tokio::select! {
+            biased;
+            result = pull => result,
+            () = ollama::wait_cancelled(&cancel) => {
+                if !installed.load(Ordering::SeqCst) {
+                    return Ok(false);
+                }
+                Ok(())
+            }
+        }
+    };
+    if let Err(e) = pulled {
         let id = listed.id();
         drop(listed);
-        record_job_failure(&state, &id, &e.to_string());
+        record_job_failure(state, &id, &e.to_string());
         return Err(e);
     }
     on_event
         .send(PullEvent::Finished { name: name.clone() })
         .map_err(|e| AppError::Other(format!("UI channel closed: {e}")))?;
-    Ok(())
+    Ok(true)
 }
 
 #[tauri::command]
@@ -6508,11 +6545,14 @@ async fn lookup_digest(state: &AppState, model_key: &str) -> Option<String> {
         .flatten()
 }
 
+/// Runs the experiment and saves it. `None` when `cancel` was set, by Stop or by
+/// the caller: part of a comparison is not a result, so nothing of it is kept.
 pub(crate) async fn execute_lab(
     state: &AppState,
     spec: lab::LabSpec,
     on_event: &Channel<lab::LabEvent>,
-) -> AppResult<lab::ExperimentView> {
+    cancel: Arc<AtomicBool>,
+) -> AppResult<Option<lab::ExperimentView>> {
     let mut spec = spec;
     lab::resolve_skills(&mut spec, &state.data_dir)?;
     let repetitions = lab::check_repetitions(spec.repetitions)?;
@@ -6524,7 +6564,7 @@ pub(crate) async fn execute_lab(
         .title
         .clone()
         .unwrap_or_else(|| lab::experiment_title(&spec.model, &pairing));
-    let id = {
+    let (id, made_here) = {
         let conn = state.db.lock().unwrap();
         if let Some(existing) = spec.id.clone() {
             if lab::get_experiment(&conn, &existing).is_ok() {
@@ -6539,7 +6579,7 @@ pub(crate) async fn execute_lab(
                     &spec.variant_b,
                     &spec.probe_ids,
                 )?;
-                existing
+                (existing, false)
             } else {
                 lab::insert_experiment(
                     &conn,
@@ -6553,7 +6593,7 @@ pub(crate) async fn execute_lab(
                     &spec.variant_b,
                     &spec.probe_ids,
                 )?;
-                existing
+                (existing, true)
             }
         } else {
             let fresh = uuid::Uuid::new_v4().to_string();
@@ -6569,7 +6609,7 @@ pub(crate) async fn execute_lab(
                 &spec.variant_b,
                 &spec.probe_ids,
             )?;
-            fresh
+            (fresh, true)
         }
     };
     {
@@ -6611,13 +6651,16 @@ pub(crate) async fn execute_lab(
     let total = (probes.len() as u32)
         .saturating_mul(repetitions)
         .saturating_mul(2);
+    let listed = activity::begin(activity::Kind::Lab, &title)
+        .model(&spec.model)
+        .stop_flag(cancel.clone());
     on_event
         .send(lab::LabEvent::Started {
             experiment_id: id.clone(),
             total,
+            job_id: listed.id(),
         })
         .map_err(|err| AppError::Other(format!("UI channel closed: {err}")))?;
-    let listed = activity::begin(activity::Kind::Lab, &title).model(&spec.model);
     let mut done = 0;
     for probe in &probes {
         for repetition in 0..repetitions {
@@ -6625,7 +6668,7 @@ pub(crate) async fn execute_lab(
                 listed.detail(&probe.title);
                 listed.progress(done, u64::from(total));
                 done += 1;
-                let draft = lab::run_trial(lab::TrialInput {
+                let trial = lab::run_trial(lab::TrialInput {
                     client: &client,
                     model_name: &model_name,
                     model_key: &spec.model,
@@ -6640,8 +6683,16 @@ pub(crate) async fn execute_lab(
                             .map(|prefs| db::token_lens_enabled(&prefs.token_lens))
                             .unwrap_or(true)
                     },
-                })
-                .await;
+                });
+                // Dropping the trial also ends the request to the model.
+                let draft = tokio::select! {
+                    biased;
+                    () = ollama::wait_cancelled(&cancel) => {
+                        lab::discard_run(&state.db.lock().unwrap(), &id, made_here)?;
+                        return Ok(None);
+                    }
+                    draft = trial => draft,
+                };
                 let trace_id = {
                     let conn = state.db.lock().unwrap();
                     trace::persist(
@@ -6664,6 +6715,10 @@ pub(crate) async fn execute_lab(
             }
         }
     }
+    if cancel.load(Ordering::SeqCst) {
+        lab::discard_run(&state.db.lock().unwrap(), &id, made_here)?;
+        return Ok(None);
+    }
     let experiment = {
         let conn = state.db.lock().unwrap();
         lab::get_experiment(&conn, &id)?
@@ -6673,7 +6728,7 @@ pub(crate) async fn execute_lab(
             experiment: experiment.clone(),
         })
         .map_err(|err| AppError::Other(format!("UI channel closed: {err}")))?;
-    Ok(experiment)
+    Ok(Some(experiment))
 }
 
 #[tauri::command]
@@ -6681,8 +6736,9 @@ async fn run_lab(
     state: State<'_, AppState>,
     spec: lab::LabSpec,
     on_event: Channel<lab::LabEvent>,
-) -> AppResult<lab::ExperimentView> {
-    place::asked(execute_lab(&state, spec, &on_event)).await
+) -> AppResult<Option<lab::ExperimentView>> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    place::asked(execute_lab(&state, spec, &on_event, cancel)).await
 }
 
 #[tauri::command]
@@ -6690,13 +6746,29 @@ async fn rerun_lab(
     state: State<'_, AppState>,
     id: String,
     on_event: Channel<lab::LabEvent>,
-) -> AppResult<lab::ExperimentView> {
-    let spec = rerun_spec(&state, id)?;
-    place::asked(execute_lab(&state, spec, &on_event)).await
+) -> AppResult<Option<lab::ExperimentView>> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    place::asked(rerun_lab_with(&state, id, &on_event, cancel)).await
+}
+
+/// Runs a saved experiment again. Stopped, it keeps the results it had.
+pub(crate) async fn rerun_lab_with(
+    state: &AppState,
+    id: String,
+    on_event: &Channel<lab::LabEvent>,
+    cancel: Arc<AtomicBool>,
+) -> AppResult<Option<lab::ExperimentView>> {
+    let before = lab::get_experiment(&state.db.lock().unwrap(), &id)?;
+    let spec = rerun_spec(state, id)?;
+    let done = execute_lab(state, spec, on_event, cancel).await?;
+    if done.is_none() {
+        lab::put_back(&state.db.lock().unwrap(), &before)?;
+    }
+    Ok(done)
 }
 
 /// Clears an experiment's trials and returns its spec, ready to run again.
-pub(crate) fn rerun_spec(state: &AppState, id: String) -> AppResult<lab::LabSpec> {
+fn rerun_spec(state: &AppState, id: String) -> AppResult<lab::LabSpec> {
     let conn = state.db.lock().unwrap();
     let existing = lab::get_experiment(&conn, &id)?;
     lab::clear_trials(&conn, &id)?;
@@ -7411,8 +7483,8 @@ async fn rerun_card(state: State<'_, AppState>, id: String) -> AppResult<Option<
 }
 
 /// Re-runs a card's recipe and compares the fresh scores with the saved ones.
-/// The headless runner passes channels that print each event. `None` when its
-/// probes were stopped.
+/// The headless runner passes channels that print each event. `None` when it was
+/// stopped.
 pub(crate) async fn rerun_card_with(
     state: &AppState,
     id: &str,
@@ -7467,7 +7539,9 @@ pub(crate) async fn rerun_card_with(
                 probe_ids: probe_ids.clone(),
                 title: Some(format!("Re-run · {}", card.title)),
             };
-            let experiment = execute_lab(state, spec, lab_events).await?;
+            let Some(experiment) = execute_lab(state, spec, lab_events, cancel).await? else {
+                return Ok(None);
+            };
             cards::from_experiment(&experiment).points
         }
         cards::RerunRecipe::Bakeoff { .. } => {
@@ -8705,6 +8779,9 @@ pub fn run() {
             _ => {}
         });
 }
+
+#[cfg(test)]
+mod stop_tests;
 
 #[cfg(test)]
 mod tests {

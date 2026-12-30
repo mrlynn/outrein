@@ -312,6 +312,15 @@ impl Job {
     }
 }
 
+/// Presses Stop on one of this process's jobs, as [`stop`] does.
+#[cfg(test)]
+pub(crate) fn press(id: &str) -> bool {
+    live()
+        .iter()
+        .find(|j| j.lock().unwrap().view.id == id)
+        .is_some_and(press_stop)
+}
+
 fn press_stop(job: &Shared) -> bool {
     let stop = {
         let mut e = job.lock().unwrap();

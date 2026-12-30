@@ -34,7 +34,7 @@ Open **Library**, then **Recipes**. Open a built-in starter, or **Shared**. Say 
 
 ## 2:30–3:10  Activity
 
-Start a longer job: a recipe, a download, or a probe if the Lab is visible. Switch to another chat. Open **Library**, then **Activity**. Show Running, and Done if something finished. Mention that Lab, bake-off, and Ollama downloads cannot be stopped from the list yet, if that is still true.
+Start a longer job: a recipe, a download, or a probe if the Lab is visible. Switch to another chat. Open **Library**, then **Activity**. Show Running, and Done if something finished.
 
 ## 3:10–3:50  Import and backup
 
