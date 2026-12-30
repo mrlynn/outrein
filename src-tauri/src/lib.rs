@@ -20,6 +20,7 @@ mod checkpoint;
 mod claudehooks;
 mod cli_install;
 mod compact;
+mod companion;
 mod completion;
 mod computer;
 mod connect;
@@ -1124,8 +1125,12 @@ pub(crate) async fn effective_prefs(state: &AppState, model: &str) -> AppResult<
 /// person's own computers: a cloud model has nothing to load.
 #[tauri::command]
 async fn wake_model(state: State<'_, AppState>, model: String) -> AppResult<()> {
-    let (cfg, _) = state.server_of(&model)?;
-    let (client, name) = state.client_about(&model)?;
+    wake(&state, &model).await
+}
+
+pub(crate) async fn wake(state: &AppState, model: &str) -> AppResult<()> {
+    let (cfg, _) = state.server_of(model)?;
+    let (client, name) = state.client_about(model)?;
     if place::of_model(&cfg, &name) == place::Place::Cloud {
         return Ok(());
     }
@@ -1143,13 +1148,13 @@ async fn wake_model(state: State<'_, AppState>, model: String) -> AppResult<()> 
             vec![ollama::ChatMessage::text("user", "Hi")]
         }
     };
-    let prefs = effective_prefs(&state, &model).await?;
+    let prefs = effective_prefs(state, model).await?;
     let params = context::GenParams {
         num_ctx: prefs.num_ctx,
         max_tokens: 1,
         num_predict: Some(1),
         think: Some(false),
-        keep_alive: Some(agent::load_keep_alive(&state)),
+        keep_alive: Some(agent::load_keep_alive(state)),
         logprobs: false,
         ..context::GenParams::default()
     };

@@ -41,7 +41,8 @@ const LOG_LIMIT: u64 = 5 * 1024 * 1024;
 const IDLE_SECONDS: u32 = 600;
 
 static ENGINE: OnceLock<LlamaEngine> = OnceLock::new();
-/// Set for a helper the app starts, which runs an engine beside the app's own.
+/// Set for a process that runs an engine beside the app's own. The value names
+/// the engine, so two such processes don't take each other's for a leftover.
 pub const SIDE_ENGINE: &str = "OUTREIN_SIDE_ENGINE";
 /// A context window to use instead of this Mac's own. The starter gate runs
 /// with the window a smaller Mac would get (docs/starter-models.md).
@@ -337,11 +338,7 @@ impl LlamaEngine {
     fn pid_path(&self) -> PathBuf {
         // A second Outrein on the same folder must not take the first one's
         // engine for a leftover and stop it.
-        self.root.join(if std::env::var_os(SIDE_ENGINE).is_some() {
-            "engine-side.pid"
-        } else {
-            "engine.pid"
-        })
+        self.root.join(pid_file(std::env::var(SIDE_ENGINE).ok()))
     }
 
     pub fn problem(&self) -> Option<String> {
@@ -700,6 +697,14 @@ impl LlamaEngine {
     }
 }
 
+fn pid_file(side: Option<String>) -> String {
+    match side.as_deref() {
+        None => "engine.pid".into(),
+        Some("1") => "engine-side.pid".into(),
+        Some(name) => format!("engine-{name}.pid"),
+    }
+}
+
 fn free_port() -> Option<u16> {
     std::net::TcpListener::bind("127.0.0.1:0")
         .ok()?
@@ -769,6 +774,16 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn engines_beside_each_other_keep_their_own_note() {
+        let names = [None, Some("1"), Some(crate::companion::SIDE)];
+        let files = names.map(|n| pid_file(n.map(String::from)));
+        assert_eq!(
+            files,
+            ["engine.pid", "engine-side.pid", "engine-companion.pid"]
+        );
     }
 
     #[test]
