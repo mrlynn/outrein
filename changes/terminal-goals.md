@@ -1,1 +1,0 @@
-- **Goals started in a terminal are safe in the app.** While one runs, its chat shows it as running, with a Stop that works, instead of saying it was cut off. Merge, Discard and Continue wait until it is over, so nothing removes its folder under it. A goal whose folder is removed anyway stops and says so.

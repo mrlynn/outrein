@@ -1,1 +1,0 @@
-- **Faster sidebar and chat switching.** Clicking Library pages, chats, or New chat no longer waits on the window thread for database reads, recipe reinstalls, or a hidden Activity poll.

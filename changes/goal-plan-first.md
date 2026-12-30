@@ -1,1 +1,0 @@
-- **A goal with Plan first on no longer starts work without a plan.** A model that kept reading, or answered with a remark, is asked once more for the plan alone. If there is still no plan after a second turn, the goal stops and says so, with nothing changed.

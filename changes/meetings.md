@@ -1,1 +1,0 @@
-- **Meetings have their own page.** **Library › Meetings** lists every call Pip has listened to, with the ones you already have. Search every word that was said and open the call at that moment, or narrow the list by person, project or time. A finished call leaves Recents. See [docs/meetings.md](docs/meetings.md).

@@ -6,6 +6,39 @@ To add a note, put a file in [changes/](changes/README.md) instead of editing th
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-30
+
+- **Other apps on your Mac can ask your local model.** `outrein companion` lets another app, such as a small helper you talk to, get answers from a model on this Mac, said with Pip's natural voice. It can only talk: no cloud models, no tools and no files. The chats show up in Outrein unless the other app keeps them out. See [docs/companion.md](docs/companion.md).
+- **Home page copy.** The hero, Pip's study, and the three promise cards now use the approved lines: a free Mac app for local models, with the harness in view, and you decide what it keeps.
+- **Hero proof line.** Under the download buttons, the home page now says that on an M4 Pro the first-run model, Qwen3.5 4B, passed 60 of 60 first-hour tasks.
+- **A goal says why it can't merge.** When Merge, Discard or Continue is refused, the reason shows beside the button instead of at the top of the chat, and a merge that is held up by uncommitted changes names the files.
+- **Goals started in a terminal are safe in the app.** While one runs, its chat shows it as running, with a Stop that works, instead of saying it was cut off. Merge, Discard and Continue wait until it is over, so nothing removes its folder under it. A goal whose folder is removed anyway stops and says so.
+- **A full disk is said plainly.** Outrein used to show a file path and an error number, and Talk with Pip blamed the microphone. Now it says the disk is full and what to do.
+- **Stop a Lab run, a bake-off or an Ollama download.** Each has a **Stop** button where you started it, and in **Running now** and **Activity**. A stopped Lab run or bake-off saves nothing, and a stopped rerun keeps its earlier results. Ollama picks a stopped download up where it left off. In the terminal, Control-C ends `outrein lab` cleanly.
+- **Faster sidebar and chat switching.** Clicking Library pages, chats, or New chat no longer waits on the window thread for database reads, recipe reinstalls, or a hidden Activity poll.
+- **Pip has a natural voice.** Get it under Settings › General, or while you talk with Pip. It is one free download of about 270 MB, runs on your Mac, and has eight English voices to choose from. Until then, and in other languages, Pip uses the voices macOS has.
+- **Pip remembers your earlier chats.** A new chat starts out knowing which chats came before it, and Pip can search and read them when you mention something from before. It stays on your own computers: cloud models get none of it unless you allow it. Chats you keep out of dreams stay out of this too. Turn it off with **Look back at past chats** in Settings › Memory. See [docs/memory-and-context.md](docs/memory-and-context.md).
+- **Pip answers sooner when you talk.** The model loads while you say your first words, a turn ends after about a second of quiet, and Pip skips the silent thinking unless you turned it on for the model. While you wait you see what Pip is doing, and for how long. See [docs/talk.md](docs/talk.md).
+- **Talk with Pip.** A conversation on a screen of its own: you talk, Pip answers aloud when you pause, and then listens again. Turn it on in **Settings › General › Dictation and talking**. Your voice can't approve anything; that still takes a click. See [docs/talk.md](docs/talk.md).
+- **Pip reads to you.** Press **Read aloud** under any reply. With **Answer aloud when I dictate** on in **Settings › General**, a question you ask by voice gets its answer by voice. Pip uses the voices already on your Mac, so nothing is downloaded or sent. See [docs/read-aloud.md](docs/read-aloud.md).
+- **Say it instead of typing it.** Turn on **Dictation** in **Settings › General**, press the microphone in the message box, and talk. Pip writes your words there for you to read and send; nothing is sent by itself, and the sound never leaves your Mac. It is an early version. See [docs/dictation.md](docs/dictation.md).
+- **A goal with Plan first on no longer starts work without a plan.** A model that kept reading, or answered with a remark, is asked once more for the plan alone. If there is still no plan after a second turn, the goal stops and says so, with nothing changed.
+- **Stop a test run.** The Test screen has a **Stop** button while probes run, and so do **Running now** and **Activity**. What was under way ends, and nothing half-finished is saved. In the terminal, Control-C ends `outrein probes` cleanly.
+- **Meetings always say who said what.** A call no longer starts without the model that tells speakers apart. The first run asks whether Pip should sit in on your meetings, and a yes downloads both models. If telling speakers apart fails, or your copy was built without it, Pip says so.
+- **Send Pip to a call.** Paste a Google Meet, Zoom or Teams link in a chat, and Pip offers to sit in as a guest. You press Join in Pip's own window once; after that you don't have to stay. Pip writes down who said what and leaves when you press **Stop** or the call goes quiet. It needs no account, and has no microphone or camera. See [docs/listen/send-pip.md](docs/listen/send-pip.md).
+- **Pip tells people apart when no call app is open.** Listening used to wait for an app to start a call, so a recording or a webinar was only heard through your microphone and every line said You. Now Pip listens to everything this Mac plays until a call starts, then to that call alone.
+- **Pip writes the notes of a call by itself.** When a call ends you get a summary, what was decided, the follow-ups and what is still open, each with a link to the moment it was said. Your own follow-ups from every call are at the top of **Library › Meetings**, to tick off. Long calls are read in parts, so nothing in the middle is left out. Notes for older calls are one click away. If a call's model isn't on this Mac, Pip asks before sending anything. See [docs/meetings.md](docs/meetings.md).
+- **Meetings have their own page.** **Library › Meetings** lists every call Pip has listened to, with the ones you already have. Search every word that was said and open the call at that moment, or narrow the list by person, project or time. A finished call leaves Recents. See [docs/meetings.md](docs/meetings.md).
+- **Goals review their own change.** Once the check passes, a goal takes one more turn to read its whole change again and fix what the check can't see. You can turn it off in the Goal dialog, or with `--self-review off`.
+- **Fewer needless refusals in Goal mode.** A goal may now run `cd web && npm test` when `web` is inside its own folder, and its check with `2>&1`. When a command is refused, the model is told which part wasn't allowed.
+- **Connect Contacts.** Connect apps can look up a name, email, phone or birthday in Contacts on this Mac. Pip can search and read; it can't add, change or delete a contact. macOS asks you once. A model that runs somewhere else sees nothing from Contacts until you say so.
+- **The README badge is ours now.** The download badge is an SVG Outrein renders itself instead of a Shields.io image. When a stable release is published, a small pull request moves it to the new version; drafts and prereleases leave it alone.
+- **Show Pip a photo from your iPhone.** The new + in the phone's chat box takes photos, PDFs and text files, and so does Outrein in the share sheet of Photos, Files and other apps. Photos are made smaller first, without the place they were taken. They wait on the phone until your Mac has them. A new chat with a photo picks a model that can see.
+- **Try again on the phone.** A message your Mac wouldn't take can be sent again with one tap, also after you pick another model.
+- **Larger letters on the phone.** The app follows the text size set on your iPhone, and VoiceOver starts at the top of each new screen.
+- **Back in touch sooner.** When your phone changes networks, it checks at once that your Mac still answers, and looks for it again if it doesn't.
+- **Running from source: no more password prompts after every build.** `npm run tauri dev` signs the app with your own Apple certificate when you have one, so **Always Allow** on a saved key lasts. See [docs/dev-signing.md](docs/dev-signing.md).
+
 ## [0.7.0] - 2026-12-27
 
 - **Pip is lighter on the battery.** While Pip sat still, the eyes were drawn again 60 times a second. Now only when they move, on the Mac and on the phone.
@@ -213,13 +246,14 @@ The first public release. Outrein is a native Mac agent harness for open-weight 
 - macOS 13 or later only. The app is built as one universal binary for Apple Silicon and Intel.
 - No automatic updates yet: download new versions from the Releases page.
 
+[0.8.0]: https://github.com/mrlynn/outrein/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/mrlynn/outrein/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/mrlynn/outrein/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/mrlynn/outrein/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/mrlynn/outrein/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/mrlynn/outrein/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/mrlynn/outrein/compare/v0.3.0...v0.4.0
-[Unreleased]: https://github.com/mrlynn/outrein/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/mrlynn/outrein/compare/v0.8.0...HEAD
 [0.3.0]: https://github.com/mrlynn/outrein/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mrlynn/outrein/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mrlynn/outrein/releases/tag/v0.1.0

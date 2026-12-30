@@ -1,1 +1,0 @@
-- **Pip tells people apart when no call app is open.** Listening used to wait for an app to start a call, so a recording or a webinar was only heard through your microphone and every line said You. Now Pip listens to everything this Mac plays until a call starts, then to that call alone.
