@@ -6,6 +6,10 @@ To add a note, put a file in [changes/](changes/README.md) instead of editing th
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-30
+
+- **Helpers can work on their own.** An app that carries its own copy of `outrein companion` can say so, and its answers no longer suggest opening Outrein.
+
 ## [0.8.0] - 2026-12-30
 
 - **Other apps on your Mac can ask your local model.** `outrein companion` lets another app, such as a small helper you talk to, get answers from a model on this Mac, said with Pip's natural voice. It can only talk: no cloud models, no tools and no files. The chats show up in Outrein unless the other app keeps them out. See [docs/companion.md](docs/companion.md).
@@ -246,6 +250,7 @@ The first public release. Outrein is a native Mac agent harness for open-weight 
 - macOS 13 or later only. The app is built as one universal binary for Apple Silicon and Intel.
 - No automatic updates yet: download new versions from the Releases page.
 
+[0.8.1]: https://github.com/mrlynn/outrein/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/mrlynn/outrein/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/mrlynn/outrein/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/mrlynn/outrein/compare/v0.5.2...v0.6.0
@@ -253,7 +258,7 @@ The first public release. Outrein is a native Mac agent harness for open-weight 
 [0.5.1]: https://github.com/mrlynn/outrein/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/mrlynn/outrein/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/mrlynn/outrein/compare/v0.3.0...v0.4.0
-[Unreleased]: https://github.com/mrlynn/outrein/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/mrlynn/outrein/compare/v0.8.1...HEAD
 [0.3.0]: https://github.com/mrlynn/outrein/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mrlynn/outrein/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mrlynn/outrein/releases/tag/v0.1.0
