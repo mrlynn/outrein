@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolCall } from "../api";
@@ -12,6 +12,46 @@ vi.mock("../api", async (importOriginal) => {
 const { ToolCallCard } = await import("./ToolCallCard");
 
 const CALL: ToolCall = { id: "c1", name: "run_shell", arguments: { command: "npm test -- --watch" } };
+
+describe("Approval card focus", () => {
+  function Chat({ asking, onDecide }: { asking: boolean; onDecide: (d: string) => void }) {
+    return (
+      <>
+        <textarea aria-label="Message" />
+        <ToolCallCard call={CALL} result={undefined} awaitingApproval={asking} running onDecide={onDecide} />
+      </>
+    );
+  }
+
+  it("never lets typing answer a card that arrives meanwhile", async () => {
+    const user = userEvent.setup();
+    const onDecide = vi.fn();
+    const { rerender } = render(<Chat asking={false} onDecide={onDecide} />);
+    const field = screen.getByRole("textbox", { name: "Message" });
+    await user.type(field, "also");
+    rerender(<Chat asking onDecide={onDecide} />);
+    await user.keyboard(" check{Enter}this");
+    expect(onDecide).not.toHaveBeenCalled();
+    expect(field).toHaveProperty("value", "also check\nthis");
+    // The card says it is waiting, and doesn't promise that Return allows.
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.queryByText(/Return to allow/)).toBeNull();
+    // Moving to the button makes the keys work again.
+    act(() => screen.getByRole("button", { name: "Allow once" }).focus());
+    expect(screen.getByText(/Return to allow/)).toBeTruthy();
+    await user.keyboard("{Enter}");
+    expect(onDecide).toHaveBeenCalledExactlyOnceWith("approve");
+  });
+
+  it("takes the focus when nobody is typing", async () => {
+    const user = userEvent.setup();
+    const onDecide = vi.fn();
+    const { rerender } = render(<Chat asking={false} onDecide={onDecide} />);
+    rerender(<Chat asking onDecide={onDecide} />);
+    await user.keyboard("{Enter}");
+    expect(onDecide).toHaveBeenCalledExactlyOnceWith("approve");
+  });
+});
 
 describe("Approval card rules", () => {
   beforeEach(() => {

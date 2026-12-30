@@ -1455,7 +1455,15 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
             goal.phase = Some("setup".into());
             persist(state, &mut goal, &emit)?;
             emit_notice(&emit, &format!("Goal setup: running `{cmd}`…"));
-            let setup = run_command(state, &ws, &cmd, goal.spec.check_timeout_secs).await;
+            // The person wrote it and no turn has run yet, so it may install
+            // git hooks, as many projects' setup does.
+            let setup = crate::tools::with_git_settings(run_command(
+                state,
+                &ws,
+                &cmd,
+                goal.spec.check_timeout_secs,
+            ))
+            .await;
             if !setup.passed {
                 let reason = failure_summary("setup command", &cmd, &setup.code, &setup.output);
                 goal.setup_output = Some(tail(&setup.output, SETUP_OUTPUT_CHARS));

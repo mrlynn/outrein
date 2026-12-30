@@ -3796,6 +3796,8 @@ export interface RevertReport {
   restored: string[];
   removed: string[];
   skipped: string[];
+  /** Files changed after the turn. When there are any, nothing was restored. */
+  changed: string[];
   summary: string;
 }
 
@@ -4077,8 +4079,9 @@ export const api = {
   setScratchSettings: (settings: ScratchSettings) => invoke<ScratchSettings>("set_scratch_settings", { settings }),
   listTurnEdits: (conversationId: string) =>
     invoke<TurnEdit[]>("list_turn_edits", { conversationId }),
-  revertTurn: (conversationId: string, messageId: string) =>
-    invoke<RevertReport>("revert_turn", { conversationId, messageId }),
+  /** Without `overwrite`, stops and names the files that have changed since the turn. */
+  revertTurn: (conversationId: string, messageId: string, overwrite: boolean) =>
+    invoke<RevertReport>("revert_turn", { conversationId, messageId, overwrite }),
   respondToolCall: (callId: string, decision: Decision) =>
     invoke<void>("respond_tool_call", { callId, decision }),
   setConversationReview: (id: string, mode: boolean | null) =>

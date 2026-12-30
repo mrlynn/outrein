@@ -1,5 +1,6 @@
 import { Pip } from "../art/pip/Pip";
 import { useEffect, useRef, useState } from "react";
+import { isEditable } from "./Composer";
 import { isPanelFile, svgUrl } from "../ui/artifacts";
 import { Box, Button, CircularProgress, Collapse, TextField, Typography } from "@mui/material";
 import HistoryIcon from "@mui/icons-material/HistoryRounded";
@@ -516,10 +517,18 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
   const interrupted = !awaitingApproval && !running && (!result || result.content === INTERRUPTED_STEP);
   const state = awaitingApproval ? "ask" : interrupted ? "fail" : result ? (result.toolOk ? "ok" : "fail") : running ? "running" : "idle";
 
+  // Whether Return answers the card. Never while someone is typing: the next
+  // Space or Return of their message would allow the call unseen.
+  const [returnAllows, setReturnAllows] = useState(true);
+
   // A call can be asked about twice (branch, then the edit), so refocus on each ask.
   useEffect(() => {
-    if (awaitingApproval) allowRef.current?.focus();
+    if (!awaitingApproval) return;
+    const typing = isEditable(document.activeElement);
+    setReturnAllows(!typing);
+    if (!typing) allowRef.current?.focus();
   }, [awaitingApproval, approvalHint]);
+  const allowProps = { ref: allowRef, onFocus: () => setReturnAllows(true) };
 
   const expanded = open || awaitingApproval;
   const file = savedFile(call, result);
@@ -556,7 +565,10 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
         }}
       >
         {awaitingApproval && (
-          <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, px: 1.25, pt: 1, pb: 0.75 }}>
+          <Box
+            role={returnAllows ? undefined : "alert"}
+            sx={{ display: "flex", alignItems: "center", gap: 0.75, px: 1.25, pt: 1, pb: 0.75 }}
+          >
             <Pip state="listening" size={36} />
             <Typography sx={{ fontWeight: 600, fontSize: 15 }}>
               {approvalHint?.connect
@@ -759,9 +771,15 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
             {awaitingApproval && approvalHint?.folder && (
               <Box sx={{ display: "flex", gap: 1, mt: 1.25, alignItems: "center", justifyContent: "flex-end" }}>
                 <Typography variant="caption" sx={{ color: "var(--oh-label-2)", flex: 1, lineHeight: 1.3 }}>
-                  Return: this chat
-                  <br />
-                  Esc: deny
+                  {returnAllows ? (
+                    <>
+                      Return: this chat
+                      <br />
+                      Esc: deny
+                    </>
+                  ) : (
+                    "Waiting for you"
+                  )}
                 </Typography>
                 <Button variant="outlined" onClick={() => onDecide("deny")}>
                   Deny
@@ -772,7 +790,7 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
                 <Button variant="outlined" onClick={() => onDecide("alwaysFolder")}>
                   Always allow
                 </Button>
-                <Button ref={allowRef} variant="contained" onClick={() => onDecide("allowFolder")}>
+                <Button {...allowProps} variant="contained" onClick={() => onDecide("allowFolder")}>
                   Allow for this chat
                 </Button>
               </Box>
@@ -785,9 +803,15 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
                 </Typography>
                 <Box sx={{ display: "flex", gap: 1, mt: 1.25, alignItems: "center", justifyContent: "flex-end" }}>
                   <Typography variant="caption" sx={{ color: "var(--oh-label-2)", flex: 1, lineHeight: 1.3 }}>
-                    Return: this chat
-                    <br />
-                    Esc: deny
+                    {returnAllows ? (
+                      <>
+                        Return: this chat
+                        <br />
+                        Esc: deny
+                      </>
+                    ) : (
+                      "Waiting for you"
+                    )}
                   </Typography>
                   <Button variant="outlined" onClick={() => onDecide("deny")}>
                     Deny
@@ -798,7 +822,7 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
                   <Button variant="outlined" onClick={() => onDecide("alwaysApp")}>
                     Always allow
                   </Button>
-                  <Button ref={allowRef} variant="contained" onClick={() => onDecide("allowApp")}>
+                  <Button {...allowProps} variant="contained" onClick={() => onDecide("allowApp")}>
                     Allow for this chat
                   </Button>
                 </Box>
@@ -807,12 +831,12 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
             {awaitingApproval && approvalHint?.branch && (
               <Box sx={{ display: "flex", gap: 1, mt: 1.25, alignItems: "center" }}>
                 <Typography variant="caption" sx={{ color: "var(--oh-label-2)", flex: 1 }}>
-                  Return to branch, Esc to stay
+                  {returnAllows ? "Return to branch, Esc to stay" : "Waiting for you"}
                 </Typography>
                 <Button variant="outlined" onClick={() => onDecide("stay")}>
                   Stay on {approvalHint.branch.current}
                 </Button>
-                <Button ref={allowRef} variant="contained" onClick={() => onDecide("branch")}>
+                <Button {...allowProps} variant="contained" onClick={() => onDecide("branch")}>
                   Make branch
                 </Button>
               </Box>
@@ -820,7 +844,7 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
             {awaitingApproval && !approvalHint?.folder && !approvalHint?.branch && !approvalHint?.app && (
               <Box sx={{ display: "flex", gap: 1, mt: 1.25, alignItems: "center" }}>
                 <Typography variant="caption" sx={{ color: "var(--oh-label-2)", flex: 1 }}>
-                  Return to allow, Esc to deny
+                  {returnAllows ? "Return to allow, Esc to deny" : "Waiting for you"}
                 </Typography>
                 <Button variant="outlined" onClick={() => onDecide("deny")}>
                   Deny
@@ -830,7 +854,7 @@ export function ToolCallCard({ call, result, awaitingApproval, approvalHint, run
                     Always allow
                   </Button>
                 )}
-                <Button ref={allowRef} variant="contained" onClick={() => onDecide("approve")}>
+                <Button {...allowProps} variant="contained" onClick={() => onDecide("approve")}>
                   {approvalHint?.connect ? "Allow" : "Allow once"}
                 </Button>
               </Box>

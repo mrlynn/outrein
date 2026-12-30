@@ -20,6 +20,13 @@ vi.mock("./api", async (importOriginal) => {
       goalForConversation: vi.fn(async () => null),
       autoChoices: vi.fn(async (): Promise<AutoPick[]> => []),
       listTurnEdits: vi.fn(async () => []),
+      revertTurn: vi.fn(async (_id: string, _turn: string, overwrite: boolean) => ({
+        restored: overwrite ? ["a.txt"] : [],
+        removed: [],
+        skipped: [],
+        changed: overwrite ? [] : ["a.txt"],
+        summary: overwrite ? "Restored 1 file." : "Nothing was restored.",
+      })),
       pendingChangeset: vi.fn(async () => null),
       turnVersions: vi.fn(async () => []),
       getStepLimit: vi.fn(async () => ({ maxSteps: 0 })),
@@ -275,4 +282,23 @@ it("says when a message was never saved", async () => {
   const pending = startNewChat(hook, "blind");
   await act(async () => runs.get("blind")!.done());
   await act(async () => expect(await pending).toBe(false));
+});
+
+describe("Reverting a turn whose files changed since", () => {
+  it("asks first, and reverts only after a yes", async () => {
+    const { result } = renderHook(() => useAgentRun("a"));
+    await act(() => result.current.revert("m1"));
+    expect(result.current.revertAsk?.files).toEqual(["a.txt"]);
+    expect(result.current.notices).toEqual([]);
+
+    await act(() => result.current.answerRevert(false));
+    expect(result.current.revertAsk).toBeNull();
+    expect(api.revertTurn).toHaveBeenCalledTimes(1);
+
+    await act(() => result.current.revert("m1"));
+    await act(() => result.current.answerRevert(true));
+    expect(api.revertTurn).toHaveBeenLastCalledWith("a", "m1", true);
+    expect(result.current.revertAsk).toBeNull();
+    expect(result.current.notices).toEqual(["Restored 1 file."]);
+  });
 });

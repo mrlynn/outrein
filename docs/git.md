@@ -33,6 +33,8 @@ Small local models forget rules and get git flags wrong, so the app does the boo
 | other force pushes, remote branch deletes | Ask |
 | `reset --hard`, `clean -f`, `branch -D`, `checkout -- …`, `restore`, `rebase`, `stash drop/clear`, `filter-branch`, `--no-verify`, `git config` writes, `git remote add/remove` | Ask, even if shell commands are allowed, and "Always allow" isn't offered |
 
+With the macOS shell sandbox on, commands can't change the repository's own git settings or hooks, because those decide which programs git runs. `git config` and `git remote` still work once you approve them. The agent's file tools can't change these files either.
+
 Headless and goal runs have nobody to ask, so those commands are refused there. Goals keep their own rules and per-turn commits and don't get the git tools.
 
 ## Headless

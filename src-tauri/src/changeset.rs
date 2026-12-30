@@ -780,7 +780,20 @@ fn snapshot_then_write(
         std::fs::create_dir_all(parent).map_err(|e| AppError::Other(e.to_string()))?;
     }
     std::fs::write(&abs, text).map_err(|e| AppError::Other(e.to_string()))?;
-    Ok(())
+    record_after(conn, header, workspace, file)
+}
+
+/// Notes what the file looks like now, for "Revert this turn".
+fn record_after(
+    conn: &Connection,
+    header: &Header,
+    workspace: &Path,
+    file: &RowFile,
+) -> AppResult<()> {
+    match (&header.conversation_id, &header.message_id) {
+        (Some(conv), Some(msg)) => checkpoint::record_after(conn, conv, msg, workspace, &file.path),
+        _ => Ok(()),
+    }
 }
 
 fn snapshot_then_remove(
@@ -792,10 +805,11 @@ fn snapshot_then_remove(
     save_checkpoint(conn, header, workspace, file)?;
     let abs = tools::resolve(workspace, &file.path).map_err(AppError::Other)?;
     match std::fs::remove_file(&abs) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(AppError::Other(e.to_string())),
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(AppError::Other(e.to_string())),
     }
+    record_after(conn, header, workspace, file)
 }
 
 fn save_checkpoint(
