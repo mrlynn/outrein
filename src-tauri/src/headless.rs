@@ -54,6 +54,7 @@ const COMMANDS: &[&str] = &[
     "kits",
     "route",
     "listen",
+    "companion",
     "import",
     "recipe",
     "backup",
@@ -638,6 +639,10 @@ enum Command {
     /// Turn a call into text as it happens, on this Mac: Zoom, Meet in a
     /// browser, and others. Nothing is saved unless you ask.
     Listen(ListenCmd),
+    /// Let another app on this Mac ask a local model questions.
+    /// Reads and writes one JSON message per line until its input closes. See
+    /// docs/companion.md.
+    Companion,
     /// Import chats from a ChatGPT or Claude export. --dry-run writes nothing.
     Import(ImportCmd),
     /// Export or import a recipe as one `.outrein-recipe` file.
@@ -1320,6 +1325,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         Command::Kits(_) => "kits",
         Command::Route(_) => "route",
         Command::Listen(_) => "listen",
+        Command::Companion => "companion",
         Command::Import(_) => "import",
         Command::Recipe(_) => "recipe",
         Command::Backup(_) => "backup",
@@ -1364,6 +1370,10 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         let target = crate::ratchet::target_dir(&dir);
         // SAFETY: single-threaded here; the runtime is built below.
         unsafe { std::env::set_var("CARGO_TARGET_DIR", &target) };
+    }
+    if matches!(cli.command, Command::Companion) {
+        // SAFETY: single-threaded here; the runtime is built below.
+        unsafe { std::env::set_var(crate::llamaengine::SIDE_ENGINE, crate::companion::SIDE) };
     }
     crate::activity::in_terminal(&dir);
     let state = match AppState::open(dir) {
@@ -1444,6 +1454,7 @@ async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Out
         Command::Kits(cmd) => asked(Box::pin(run_kits(state, cmd, out))).await,
         Command::Route(cmd) => Box::pin(run_route(state, cmd)).await,
         Command::Listen(cmd) => Box::pin(run_listen(state, cmd, out)).await,
+        Command::Companion => Box::pin(run_companion(state)).await,
         Command::Import(cmd) => run_import(state, cmd),
         Command::Recipe(cmd) => run_recipe(state, cmd),
         Command::Backup(cmd) => run_backup(state, cmd).await,
@@ -3545,6 +3556,20 @@ async fn run_listen(state: &AppState, cmd: ListenCmd, out: Out) -> AppResult<Out
         .await
         .map_err(AppError::Other)?;
     Outcome::plain(report)
+}
+
+async fn run_companion(state: &AppState) -> AppResult<Outcome> {
+    let _seat = crate::companion::take_seat(&state.data_dir)?;
+    let say = |line: Value| print_line(&line.to_string());
+    tokio::select! {
+        () = crate::companion::serve(state, crate::companion::input(), &say) => {}
+        // The other app may end this command instead of closing its input.
+        () = crate::companion::told_to_quit() => {}
+    }
+    if let Some(engine) = crate::llamaengine::get() {
+        engine.stop().await;
+    }
+    Outcome::plain(json!({ "closed": true }))
 }
 
 async fn list(state: &AppState, what: ListWhat) -> AppResult<Outcome> {

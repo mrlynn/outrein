@@ -1,0 +1,444 @@
+use super::*;
+use crate::agent::tests::{fake_ollama_with, state_for};
+use std::sync::{Arc, Mutex};
+
+fn reply(words: &[&str]) -> String {
+    let mut lines: Vec<String> = words
+        .iter()
+        .map(|w| json!({ "message": { "role": "assistant", "content": w }, "done": false }))
+        .map(|v| v.to_string())
+        .collect();
+    lines.push(
+        json!({ "message": { "role": "assistant", "content": "" }, "done": true }).to_string(),
+    );
+    lines.join("\n") + "\n"
+}
+
+fn installed(names: &[&str]) -> Value {
+    names
+        .iter()
+        .map(|n| json!({ "name": n, "size": 1_000 }))
+        .collect()
+}
+
+/// A companion with a pretend other app at the end of the line.
+struct App {
+    to: Option<mpsc::UnboundedSender<String>>,
+    from: mpsc::UnboundedReceiver<Value>,
+}
+
+impl App {
+    fn send(&self, line: Value) {
+        self.to.as_ref().unwrap().send(line.to_string()).unwrap();
+    }
+
+    async fn next(&mut self) -> Value {
+        tokio::time::timeout(Duration::from_secs(20), self.from.recv())
+            .await
+            .expect("an answer in time")
+            .expect("the companion is still there")
+    }
+
+    /// Sends a request and returns its text and its last line.
+    async fn ask(&mut self, line: Value) -> (String, Value) {
+        let id = line["id"].clone();
+        self.send(line);
+        let mut text = String::new();
+        loop {
+            let line = self.next().await;
+            assert_eq!(line["id"], id);
+            match line["type"].as_str().unwrap() {
+                "text" => text += line["text"].as_str().unwrap(),
+                _ => return (text, line),
+            }
+        }
+    }
+}
+
+/// Runs `test` against a companion that was greeted, and waits for it to end
+/// once the test closes its input.
+async fn with(state: &AppState, test: impl AsyncFnOnce(&mut App)) {
+    let (to, lines) = mpsc::unbounded_channel();
+    let (out, from) = mpsc::unbounded_channel();
+    let say = move |line: Value| {
+        let _ = out.send(line);
+    };
+    let mut app = App { to: Some(to), from };
+    let serve = serve(state, lines, &say);
+    let test = async {
+        let (_, hello) = app
+            .ask(json!({ "id": 0, "type": "hello", "version": VERSION }))
+            .await;
+        assert_eq!(hello["type"], "hello");
+        test(&mut app).await;
+        app.to = None;
+    };
+    tokio::time::timeout(Duration::from_secs(60), async { tokio::join!(serve, test) })
+        .await
+        .expect("it ends when its input closes");
+}
+
+fn chats(state: &AppState) -> Vec<db::Conversation> {
+    db::list_conversations(&state.db.lock().unwrap()).unwrap()
+}
+
+fn chat_requests(seen: &Arc<Mutex<Vec<String>>>) -> Vec<Value> {
+    let seen = seen.lock().unwrap();
+    seen.iter()
+        .filter_map(|b| serde_json::from_str::<Value>(b).ok())
+        .filter(|b| b["messages"].is_array())
+        .collect()
+}
+
+fn set_assistant(state: &AppState, name: &str, prompt: &str, model: &str) {
+    let conn = state.db.lock().unwrap();
+    conn.execute(
+        "UPDATE profiles SET name = ?1, system_prompt = ?2, model = ?3 WHERE id = (SELECT id FROM profiles LIMIT 1)",
+        [name, prompt, model],
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn an_answer_comes_word_by_word_and_the_chat_goes_on() {
+    let (url, seen) = fake_ollama_with(
+        vec![reply(&["Hello", " there."]), reply(&["Still here."])],
+        Some(installed(&["m"])),
+    )
+    .await;
+    let state = state_for(&url);
+    with(&state, async |app| {
+        let (text, done) = app
+            .ask(json!({ "id": 1, "type": "ask", "text": "Hi", "job": "You are Wren." }))
+            .await;
+        assert_eq!(text, "Hello there.");
+        assert_eq!(done["type"], "done", "{done}");
+        assert_eq!(done["saved"], true);
+        let again = json!({ "id": 2, "type": "ask", "text": "And now?", "chat": done["chat"] });
+        let (text, more) = app.ask(again).await;
+        assert_eq!(text, "Still here.");
+        assert_eq!(more["chat"], done["chat"]);
+    })
+    .await;
+
+    let sent = chat_requests(&seen);
+    let said: Vec<_> = sent[1]["messages"].as_array().unwrap()[1..]
+        .iter()
+        .map(|m| m["content"].as_str().unwrap())
+        .collect();
+    assert_eq!(said, ["Hi", "Hello there.", "And now?"]);
+    let system = sent[0]["messages"][0]["content"].as_str().unwrap();
+    assert!(system.starts_with("You are Wren.") && system.contains("read aloud"));
+    assert_eq!(sent[0]["think"], false);
+
+    let kept = chats(&state);
+    assert_eq!((kept.len(), kept[0].title.as_str()), (1, "Hi"));
+    let messages = db::list_messages(&state.db.lock().unwrap(), &kept[0].id).unwrap();
+    assert_eq!(messages.len(), 4);
+}
+
+#[tokio::test]
+async fn a_chat_that_is_not_kept_never_reaches_the_disk() {
+    let (url, seen) = fake_ollama_with(
+        vec![reply(&["One."]), reply(&["Two."])],
+        Some(installed(&["m"])),
+    )
+    .await;
+    let state = state_for(&url);
+    with(&state, async |app| {
+        let ask = json!({ "id": 1, "type": "ask", "text": "Secret", "save": false });
+        let (_, done) = app.ask(ask).await;
+        assert_eq!(done["saved"], false);
+        let chat = done["chat"].clone();
+        let again = json!({ "id": 2, "type": "ask", "text": "More", "save": false, "chat": chat });
+        app.ask(again).await;
+        // Turning saving on doesn't bring the earlier words along.
+        let kept = json!({ "id": 3, "type": "ask", "text": "Now", "chat": chat });
+        assert_eq!(app.ask(kept).await.1["code"], "no-chat");
+    })
+    .await;
+    assert!(chat_requests(&seen)[1].to_string().contains("Secret"));
+    let conn = state.db.lock().unwrap();
+    for table in ["conversations", "messages"] {
+        let rows: i64 = conn
+            .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 0, "{table}");
+    }
+}
+
+#[tokio::test]
+async fn only_a_model_on_this_mac_answers() {
+    let (url, seen) = fake_ollama_with(
+        vec![reply(&["Home."])],
+        Some(installed(&["big:cloud", "m"])),
+    )
+    .await;
+    let state = state_for(&url);
+    profiles::install_starters(&state.db.lock().unwrap()).unwrap();
+    set_assistant(&state, "Tester", "You write.", "ollama::big:cloud");
+    with(&state, async |app| {
+        let (_, ready) = app.ask(json!({ "id": 1, "type": "list" })).await;
+        assert_eq!(ready["type"], "ready");
+        let all = ready["assistants"].as_array().unwrap();
+        let tester = all.iter().find(|a| a["name"] == "Tester").unwrap();
+        assert_eq!(tester["model"], "ollama::m");
+        let ask = json!({ "id": 2, "type": "ask", "text": "Hi", "assistant": "tester" });
+        let (text, done) = app.ask(ask).await;
+        assert_eq!(
+            (text.as_str(), &done["model"]),
+            ("Home.", &json!("ollama::m"))
+        );
+    })
+    .await;
+    let sent = chat_requests(&seen);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["model"], "m");
+    assert!(sent[0]["messages"][0].to_string().contains("You write."));
+
+    // Even asked for by name, and even for work a person started.
+    let say = |_| {};
+    let companion = Companion {
+        state: &state,
+        say: &say,
+        passing: RefCell::default(),
+        begun: RefCell::default(),
+        models: RefCell::default(),
+        turn: tokio::sync::Mutex::new(()),
+    };
+    let asked = place::asked(async { companion.client("ollama::big:cloud").is_err() });
+    assert!(asked.await);
+}
+
+#[tokio::test]
+async fn it_only_talks() {
+    let call = json!({ "message": { "role": "assistant", "content": "", "tool_calls": [
+        { "function": { "name": "run_shell", "arguments": { "command": "touch gone" } } }
+    ] }, "done": true });
+    let (url, seen) = fake_ollama_with(vec![format!("{call}\n")], Some(installed(&["m"]))).await;
+    let state = state_for(&url);
+    with(&state, async |app| {
+        let ask = json!({ "id": 1, "type": "ask", "text": "Create me an assistant that cooks" });
+        let (text, end) = app.ask(ask).await;
+        assert_eq!((text.as_str(), &end["code"]), ("", &json!("no-answer")));
+    })
+    .await;
+    let sent = chat_requests(&seen);
+    assert_eq!(sent.len(), 1, "a tool call is not run or answered");
+    assert!(sent[0]["tools"].is_null());
+    assert!(chats(&state).is_empty(), "no answer leaves nothing behind");
+}
+
+#[tokio::test]
+async fn thinking_is_not_said_or_kept() {
+    let (url, seen) = fake_ollama_with(
+        vec![reply(&["<thi", "nk>hmm</think>\n\n", "Four", "."])],
+        Some(installed(&["m"])),
+    )
+    .await;
+    let state = state_for(&url);
+    with(&state, async |app| {
+        let ask = json!({ "id": 1, "type": "ask", "text": "2+2?", "think": true });
+        assert_eq!(app.ask(ask).await.0, "Four.");
+    })
+    .await;
+    assert_eq!(chat_requests(&seen)[0]["think"], true);
+    let id = &chats(&state)[0].id;
+    let messages = db::list_messages(&state.db.lock().unwrap(), id).unwrap();
+    assert_eq!(messages[1].content, "Four.");
+}
+
+/// Says one word and then nothing more, and counts the callers that hang up.
+async fn slow_ollama() -> (String, Arc<Mutex<usize>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", server.local_addr().unwrap());
+    let gone = Arc::new(Mutex::new(0));
+    let count = gone.clone();
+    tokio::spawn(async move {
+        while let Ok((mut sock, _)) = server.accept().await {
+            let count = count.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0; 65_536];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                if !buf[..n].starts_with(b"POST /api/chat") {
+                    let models = json!({ "models": installed(&["m"]) }).to_string();
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        models.len()
+                    );
+                    let _ = sock.write_all((head + &models).as_bytes()).await;
+                    return;
+                }
+                let word =
+                    json!({ "message": { "role": "assistant", "content": "Well" }, "done": false });
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\n\r\n";
+                let _ = sock.write_all(format!("{head}{word}\n").as_bytes()).await;
+                while sock.read(&mut buf).await.unwrap_or(0) > 0 {}
+                *count.lock().unwrap() += 1;
+            });
+        }
+    });
+    (url, gone)
+}
+
+async fn hung_up(gone: &Arc<Mutex<usize>>, wanted: usize) {
+    for _ in 0..500 {
+        if *gone.lock().unwrap() >= wanted {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the model was left writing");
+}
+
+#[tokio::test]
+async fn stop_ends_the_answer_and_the_model() {
+    let (url, gone) = slow_ollama().await;
+    let state = state_for(&url);
+    with(&state, async |app| {
+        app.send(json!({ "id": 1, "type": "ask", "text": "Go on" }));
+        assert_eq!(app.next().await["text"], "Well");
+        // One that is still waiting for its turn can be stopped too.
+        app.send(json!({ "id": 2, "type": "ask", "text": "Next" }));
+        app.send(json!({ "id": 3, "type": "stop", "of": 2 }));
+        app.send(json!({ "id": 4, "type": "stop", "of": 1 }));
+        let mut ends = HashMap::new();
+        while ends.len() < 4 {
+            let line = app.next().await;
+            assert_eq!(line["type"], "done", "{line}");
+            ends.insert(line["id"].as_u64().unwrap(), line);
+        }
+        assert_eq!(ends[&1]["stopped"], true);
+        assert_eq!(ends[&2]["stopped"], true);
+        assert!(ends[&2]["chat"].is_null());
+        hung_up(&gone, 1).await;
+    })
+    .await;
+    let kept = chats(&state);
+    assert_eq!(kept.len(), 1, "what was said before the stop is kept");
+}
+
+#[tokio::test]
+async fn it_ends_when_the_other_app_goes_away() {
+    let (url, gone) = slow_ollama().await;
+    let state = state_for(&url);
+    with(&state, async |app| {
+        app.send(json!({ "id": 1, "type": "ask", "text": "Go on" }));
+        assert_eq!(app.next().await["text"], "Well");
+    })
+    .await;
+    hung_up(&gone, 1).await;
+    assert!(chats(&state).is_empty());
+}
+
+#[tokio::test]
+async fn what_it_cannot_do_has_a_code() {
+    let (url, _) = fake_ollama_with(vec![], Some(json!([]))).await;
+    let state = state_for(&url);
+    let long = "a".repeat(LONGEST_QUESTION + 1);
+    with(&state, async |app| {
+        for (i, (line, code)) in [
+            (json!({ "type": "ask", "text": "Hi" }), "no-model"),
+            (json!({ "type": "warm" }), "no-model"),
+            (
+                json!({ "type": "ask", "text": "Hi", "assistant": "Nobody" }),
+                "no-assistant",
+            ),
+            (
+                json!({ "type": "ask", "text": "Hi", "chat": "someone-elses" }),
+                "no-chat",
+            ),
+            (json!({ "type": "ask", "text": long }), "too-long"),
+            (json!({ "type": "ask", "text": " " }), "bad-request"),
+            (json!({ "type": "fly" }), "bad-request"),
+            (json!({ "type": "hello", "version": 99 }), "version"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut line = line;
+            line["id"] = json!(i + 1);
+            let (_, end) = app.ask(line).await;
+            assert_eq!(
+                (&end["type"], &end["code"]),
+                (&json!("problem"), &json!(code))
+            );
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn hello_comes_first() {
+    let state = state_for("http://127.0.0.1:1");
+    let (to, lines) = mpsc::unbounded_channel();
+    to.send("not json".to_string()).unwrap();
+    to.send(json!({ "id": 7, "type": "list" }).to_string())
+        .unwrap();
+    drop(to);
+    let said = RefCell::new(Vec::new());
+    serve(&state, lines, &|line| said.borrow_mut().push(line)).await;
+    let said = said.into_inner();
+    assert_eq!(said.len(), 2);
+    assert!(said.iter().all(|l| l["code"] == "bad-request"));
+    assert_eq!((&said[0]["id"], &said[1]["id"]), (&Value::Null, &json!(7)));
+}
+
+#[test]
+fn an_old_chat_keeps_its_end() {
+    let all: Vec<ChatMessage> = ["user", "assistant", "user", "assistant"]
+        .iter()
+        .map(|r| ChatMessage::text(r, "word ".repeat(40)))
+        .collect();
+    let one = context::estimate_tokens(&all[0].content);
+    assert_eq!(latest(&all, one * 4).0.len(), 4);
+    let (end, used) = latest(&all, one * 3);
+    assert_eq!((end.len(), used), (2, one * 2));
+    assert_eq!(latest(&all, 0).0.len(), 0);
+}
+
+#[tokio::test]
+async fn the_model_is_one_that_answers_quickly() {
+    let sizes = json!([
+        { "name": "huge", "size": 900 },
+        { "name": "mid", "size": 90 },
+        { "name": "small", "size": 9 },
+    ]);
+    let (url, _) = fake_ollama_with(vec![], Some(sizes)).await;
+    let servers = backend::load(&state_for(&url).db.lock().unwrap()).unwrap();
+    let ollama = servers.into_iter().filter(|s| s.id == "ollama").collect();
+    let mut here = backend::list_within(ollama, LISTING).await.models;
+    let last = ["ollama::gone", "ollama::huge", "small"].map(String::from);
+
+    let own = pick(Some("ollama::huge"), &last, &here, 100);
+    assert_eq!(own.as_deref(), Some("ollama::huge"));
+    let recent = pick(Some("ollama::gone"), &last, &here, 100);
+    assert_eq!(recent.as_deref(), Some("ollama::small"));
+    assert_eq!(pick(None, &[], &here, 100).as_deref(), Some("ollama::mid"));
+    assert_eq!(pick(None, &[], &here, 1).as_deref(), Some("ollama::small"));
+    assert_eq!(pick(None, &[], &[], 100), None);
+
+    let small = here.iter_mut().find(|m| m.name == "small").unwrap();
+    small.backend_id = crate::llamaengine::BACKEND_ID.into();
+    assert_eq!(
+        pick(None, &[], &here, 100).as_deref(),
+        Some("ollama::small")
+    );
+}
+
+#[test]
+fn there_is_one_seat() {
+    let dir = tempfile_dir();
+    let seat = take_seat(&dir).unwrap();
+    assert!(take_seat(&dir).is_err());
+    drop(seat);
+    assert!(take_seat(&dir).is_ok());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn tempfile_dir() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("outrein-seat-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
