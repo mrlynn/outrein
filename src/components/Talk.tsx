@@ -17,7 +17,7 @@ interface Props {
   /** What Pip is doing while he thinks. */
   doing?: string;
   /** Why it stopped listening. */
-  problem?: { text: string; denied?: boolean } | null;
+  problem?: { text: string; denied?: boolean; failed?: boolean } | null;
   /** macOS is asking about the microphone. */
   permission?: boolean;
   /** How loud it is now, 0 to 1. */
@@ -111,7 +111,7 @@ export function Talk(p: Props) {
           </Box>
         </Box>
         <Typography role="status" component="h1" sx={{ mt: 1, fontFamily: "var(--oh-font-display)", fontSize: 34, lineHeight: 1.2, letterSpacing: "-0.01em" }}>
-          {(phase === "thinking" && p.doing) || SAY[phase]}
+          {(phase === "thinking" && p.doing) || (phase === "muted" && p.problem?.failed && "Something went wrong") || SAY[phase]}
         </Typography>
         {p.problem ? (
           <Box role="alert" sx={{ mt: 0.75, display: "flex", alignItems: "center", gap: 1, fontSize: 15, maxWidth: 560, textAlign: "center" }}>

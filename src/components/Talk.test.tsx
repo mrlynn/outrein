@@ -16,6 +16,13 @@ function show(phase: "speaking" | "asking" | "thinking", awaiting = ["run"]) {
 }
 
 describe("the conversation screen", () => {
+  it("doesn't blame the microphone when something else failed", () => {
+    const { rerender } = render(<Talk {...base} phase="muted" problem={{ text: "Your Mac's disk is full.", failed: true }} />);
+    expect(screen.getByRole("status").textContent).toBe("Something went wrong");
+    rerender(<Talk {...base} phase="muted" problem={{ text: "I stopped listening because it was quiet." }} />);
+    expect(screen.getByRole("status").textContent).toBe("Your microphone is off");
+  });
+
   it("cuts in with Space", async () => {
     const on = show("speaking");
     await userEvent.keyboard(" ");
