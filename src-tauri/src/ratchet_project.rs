@@ -397,10 +397,7 @@ fn store(data_dir: &Path, m: &Measurement) -> AppResult<()> {
 }
 
 fn git(dir: &Path, args: &[&str]) -> AppResult<String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
+    let out = crate::git::command(dir, args)
         .stdin(Stdio::null())
         .output()
         .map_err(|e| AppError::Other(format!("git: {e}")))?;

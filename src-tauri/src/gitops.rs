@@ -107,10 +107,7 @@ pub fn save(conn: &Connection, settings: &Settings) -> AppResult<Settings> {
 // Running git
 
 fn git_in(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
+    let out = crate::git::command(dir, args)
         .env("GIT_EDITOR", "true")
         .env("GIT_TERMINAL_PROMPT", "0")
         // Plain output a model can read.
@@ -243,11 +240,24 @@ fn default_branch(dir: &Path) -> Option<String> {
     })
 }
 
-/// The path of a porcelain status line, after a rename's arrow.
-fn porcelain_path(line: &str) -> String {
-    let rest = line.get(3..).unwrap_or("").trim();
-    let rest = rest.rsplit(" -> ").next().unwrap_or(rest);
-    rest.trim_matches('"').to_string()
+/// Every changed file by its exact name, from the repository's root. A new
+/// folder is listed file by file, so each one gets the secrets check.
+fn changed_paths(dir: &Path) -> Result<Vec<String>, String> {
+    let out = git_in(
+        dir,
+        &["status", "--porcelain", "-z", "--untracked-files=all"],
+    )?;
+    let mut entries = out.split('\0').filter(|e| !e.is_empty());
+    let mut paths = Vec::new();
+    while let Some(entry) = entries.next() {
+        // Two letters of state, a space, the path. A rename's old path follows.
+        let state = entry.get(..2).unwrap_or_default();
+        paths.extend(entry.get(3..).map(str::to_string));
+        if state.contains(['R', 'C']) {
+            entries.next();
+        }
+    }
+    Ok(paths)
 }
 
 // ---------------------------------------------------------------------------
@@ -755,7 +765,7 @@ fn commit(ctx: &Ctx, r: &Repo, args: &Value) -> Result<String, String> {
     // Paths in porcelain are relative to the repository's root; the model's
     // are relative to the workspace, which may be a folder inside it.
     let prefix = git_in(ctx.workspace, &["rev-parse", "--show-prefix"]).unwrap_or_default();
-    let changed: Vec<String> = r.changes.iter().map(|l| porcelain_path(l)).collect();
+    let changed = changed_paths(ctx.workspace)?;
     let asked: Option<Vec<String>> = args.get("paths").and_then(Value::as_array).map(|a| {
         a.iter()
             .filter_map(Value::as_str)
@@ -968,6 +978,9 @@ fn pull_request(ctx: &Ctx, r: &Repo, args: &Value) -> Result<String, String> {
 // ---------------------------------------------------------------------------
 // Shell guardrails
 
+const CHANGES_CONFIG: &str = "it changes git settings";
+const CHANGES_REMOTES: &str = "it changes the repository's remotes";
+
 /// What the guardrails say about a shell command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Guard {
@@ -976,6 +989,14 @@ pub struct Guard {
 }
 
 impl Guard {
+    /// True when the command changes which programs git runs, so it needs the
+    /// files the sandbox otherwise keeps closed.
+    pub fn changes_settings(&self) -> bool {
+        self.reasons
+            .iter()
+            .any(|r| r == CHANGES_CONFIG || r == CHANGES_REMOTES)
+    }
+
     pub fn reason(&self) -> String {
         self.reasons.join("; ")
     }
@@ -1074,10 +1095,10 @@ pub fn shell_check(command: &str, tools_on: bool) -> Option<Guard> {
                 ask.push("it deletes git history records".into())
             }
             "config" if !(has("--get") || has("--get-all") || has("--list") || short('l') || has("--get-regexp") || args.len() == 1) => {
-                ask.push("it changes git settings".into())
+                ask.push(CHANGES_CONFIG.into())
             }
             "remote" if args.first().is_some_and(|a| a == "add" || a == "remove" || a == "rm" || a == "set-url" || a == "rename") => {
-                ask.push("it changes the repository's remotes".into())
+                ask.push(CHANGES_REMOTES.into())
             }
             _ => {}
         }
@@ -1444,6 +1465,40 @@ mod tests {
             !ok && out.contains("Waiting for the user's review"),
             "{out}"
         );
+    }
+
+    #[test]
+    fn checks_every_file_of_a_new_folder_for_secrets() {
+        let Some(dir) = crate::git::tests::repo() else {
+            return;
+        };
+        g(&dir, &["switch", "-q", "-c", "outrein/work"]);
+        std::fs::create_dir_all(dir.join("config/deep")).unwrap();
+        std::fs::write(dir.join("config/.env"), "TOKEN=1\n").unwrap();
+        std::fs::write(
+            dir.join("config/deep/keys.txt"),
+            "key ghp_abcdefghijklmnopqrstuvwxyz0123456789\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("config/app.toml"), "port = 1\n").unwrap();
+        std::fs::write(dir.join("config/caf\u{e9} [1].txt"), "menu\n").unwrap();
+        let s = settings();
+        let ctx = Ctx {
+            workspace: &dir,
+            model: "m",
+            settings: &s,
+            staged: vec![],
+        };
+        for args in [
+            json!({"message": "Add config", "paths": ["config"]}),
+            json!({"message": "Add the rest"}),
+        ] {
+            let (_, out) = run(&ctx, COMMIT_TOOL, &args);
+            assert!(out.contains("Left out `config/.env`"), "{out}");
+            assert!(out.contains("Left out `config/deep/keys.txt`"), "{out}");
+        }
+        let files = g(&dir, &["ls-files", "-z", "config"]);
+        assert_eq!(files, "config/app.toml\0config/caf\u{e9} [1].txt\0");
     }
 
     #[test]

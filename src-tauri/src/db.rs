@@ -1067,6 +1067,9 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         INSERT INTO meeting_items_fts (rowid, text, owner) VALUES (new.id, new.text, new.owner);
     END;
     "#,
+    // v57: what each file looked like when the turn was done with it, so that
+    // "Revert this turn" can tell when it has changed since.
+    "ALTER TABLE checkpoints ADD COLUMN after_hash TEXT;",
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

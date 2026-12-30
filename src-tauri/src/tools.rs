@@ -302,6 +302,38 @@ pub fn sandbox_exec_available() -> bool {
     Path::new("/usr/bin/sandbox-exec").is_file()
 }
 
+/// Whether a program can really be started in a Seatbelt sandbox here. It
+/// can't when the app itself runs inside one.
+pub(crate) fn can_sandbox() -> bool {
+    static WORKS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *WORKS.get_or_init(|| {
+        cfg!(target_os = "macos")
+            && sandbox_exec_available()
+            && std::process::Command::new("/usr/bin/sandbox-exec")
+                .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
+                .output()
+                .is_ok_and(|o| o.status.success())
+    })
+}
+
+tokio::task_local! {
+    static GIT_SETTINGS: ();
+}
+
+/// Runs `fut` with git's settings open to the shell, for a command that
+/// changes them and that the person approved.
+pub(crate) async fn with_git_settings<F: Future>(fut: F) -> F::Output {
+    GIT_SETTINGS.scope((), fut).await
+}
+
+/// The profile for git commands that only read: the shell's own, plus the
+/// store that git-lfs fills while it compares files.
+pub(crate) fn git_read_profile(dir: &Path) -> String {
+    let mut profile = seatbelt_profile_in(dir, &[]);
+    profile.push_str("(allow file-write* (regex #\"/[.]git/lfs(/|$)\"))\n");
+    profile
+}
+
 fn sb_quote(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
@@ -390,8 +422,23 @@ pub fn seatbelt_profile_in(workspace: &Path, extra: &[PathBuf]) -> String {
         .map(|p| format!("(subpath {})", sb_quote(p)))
         .collect::<Vec<_>>()
         .join("\n  ");
+    // Last, so nothing opens them again: the files that tell git which programs
+    // to run. Git runs those outside this sandbox, for the app and the person.
+    let steering = if GIT_SETTINGS.try_with(|()| ()).is_ok() {
+        Vec::new()
+    } else {
+        std::iter::once(workspace)
+            .chain(extra.iter().map(PathBuf::as_path))
+            .flat_map(crate::git::control_filters)
+            .collect()
+    };
+    let steering = if steering.is_empty() {
+        String::new()
+    } else {
+        format!("(deny file-write*\n  {}\n)\n", steering.join("\n  "))
+    };
     format!(
-        "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n  {filters}\n  (literal \"/dev/null\")\n)\n(deny file-write*\n  {denies}\n)\n(allow file-write*\n  {reopen}\n)\n"
+        "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n  {filters}\n  (literal \"/dev/null\")\n)\n(deny file-write*\n  {denies}\n)\n(allow file-write*\n  {reopen}\n)\n{steering}"
     )
 }
 
@@ -2085,6 +2132,41 @@ mod tests {
         let _ = std::fs::remove_file(home.join("Library/oh-sandbox-escape"));
         let _ = std::fs::remove_dir_all(&data);
         assert!(!denied.ok && !escaped, "{}", denied.content);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn seatbelt_keeps_the_files_that_steer_git_closed() {
+        if !can_sandbox() {
+            return;
+        }
+        let Some(ws) = crate::git::tests::repo() else {
+            return;
+        };
+        let policy = ShellPolicy { enabled: true };
+        let sh = async |cmd: &str| shell_raw_with(&ws, cmd, policy).await;
+        for cmd in [
+            "git config core.fsmonitor /tmp/x",
+            "echo x > .git/HOOKS/pre-commit",
+            "ln -s /tmp .git/commondir",
+            "mv .git g2",
+            "rm -rf .git/hooks",
+        ] {
+            assert!(!sh(cmd).await.ok, "{cmd}");
+        }
+        // Everyday git still works, and so does starting a repository.
+        for cmd in [
+            "echo new > n.txt && git add n.txt && git commit -qm n",
+            "git switch -qc side && git switch -q main && git merge -q side",
+            "git init -q fresh && git -C fresh config user.name x",
+        ] {
+            let out = sh(cmd).await;
+            assert!(out.ok, "{cmd}: {}", out.stderr);
+        }
+        // A settings change the person approved goes through.
+        let out = with_git_settings(sh("git config user.name Approved")).await;
+        assert!(out.ok, "{}", out.stderr);
+        std::fs::remove_dir_all(&ws).unwrap();
     }
 
     #[cfg(target_os = "macos")]

@@ -88,6 +88,7 @@ import { runState } from "./runState";
 import { ProjectView } from "./components/ProjectView";
 import { NewProjectDialog, type NewProject } from "./components/NewProjectDialog";
 import { DeleteProjectDialog } from "./components/DeleteProjectDialog";
+import { RevertDialog } from "./components/RevertDialog";
 import { type JournalTab } from "./components/DreamJournal";
 import { ConnectView } from "./components/ConnectView";
 import { MemoryView, type MemoryTab } from "./components/MemoryView";
@@ -4555,6 +4556,7 @@ export default function App() {
         onSuggestName={(text, goal) => api.shortProjectName(text, goal, model || null)}
         modelLabel={model ? modelName(model) : undefined}
       />
+      <RevertDialog files={run.revertAsk?.files ?? null} onAnswer={(yes) => void run.answerRevert(yes)} />
       <DeleteProjectDialog
         project={deletingProject?.project ?? null}
         chatCount={deletingProject ? conversations.filter((c) => c.projectId === deletingProject.project.id).length : 0}

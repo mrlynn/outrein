@@ -152,6 +152,8 @@ export function useAgentRun(conversationId: string | null) {
   const [suggestion, setSuggestion] = useState<NextStepSuggestion | null>(null);
   /** True while the next-step hook is writing that suggestion. */
   const [suggesting, setSuggesting] = useState(false);
+  /** A revert that would lose later changes, waiting for a yes or no. */
+  const [revertAsk, setRevertAsk] = useState<{ conversationId: string; messageId: string; files: string[] } | null>(null);
   /** Counts runs, so a late suggestion from an earlier run is dropped. */
   const runSeq = useRef(0);
   const convRef = useRef(conversationId);
@@ -182,6 +184,7 @@ export function useAgentRun(conversationId: string | null) {
     setReviewLocked(false);
     setPlanLocked(false);
     setGoal(null);
+    setRevertAsk(null);
     setSuggestion(null);
     setSuggesting(false);
     setAutoPicks([]);
@@ -752,17 +755,32 @@ export function useAgentRun(conversationId: string | null) {
     [plan, planLocked],
   );
 
-  const revert = useCallback(async (messageId: string) => {
-    const id = convRef.current;
-    if (!id) return;
+  /** Reverts a turn in chat `id`, asking first when files have changed since. */
+  const revertIn = useCallback(async (id: string, messageId: string, overwrite: boolean) => {
     try {
-      const report = await api.revertTurn(id, messageId);
-      setNotices((n) => [...n, report.summary]);
-      setTurnEdits(await api.listTurnEdits(id));
+      const report = await api.revertTurn(id, messageId, overwrite);
+      const edits = await api.listTurnEdits(id);
+      if (convRef.current !== id) return;
+      if (report.changed.length) setRevertAsk({ conversationId: id, messageId, files: report.changed });
+      else setNotices((n) => [...n, report.summary]);
+      setTurnEdits(edits);
     } catch (e) {
-      setError(String(e));
+      if (convRef.current === id) setError(String(e));
     }
   }, []);
+  const revert = useCallback(
+    async (messageId: string) => {
+      if (convRef.current) await revertIn(convRef.current, messageId, false);
+    },
+    [revertIn],
+  );
+  const answerRevert = useCallback(
+    async (overwrite: boolean) => {
+      setRevertAsk(null);
+      if (overwrite && revertAsk) await revertIn(revertAsk.conversationId, revertAsk.messageId, true);
+    },
+    [revertAsk, revertIn],
+  );
 
   return {
     follow,
@@ -808,6 +826,8 @@ export function useAgentRun(conversationId: string | null) {
     decideReview,
     decidePlan,
     revert,
+    revertAsk,
+    answerRevert,
     setError,
   };
 }

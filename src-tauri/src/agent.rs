@@ -4418,6 +4418,18 @@ async fn run_one(
             ),
         ));
     }
+    if (router::is_edit(&call.name) || perm_name == crate::shelf::COPY_TOOL)
+        && let Some(path) = call.arguments.get("path").and_then(Value::as_str)
+        && steers_git(ctx.workspace, path)
+    {
+        return Ok((
+            false,
+            format!(
+                "Not changed: `{path}` decides which programs git runs, so only the user may change it. Tell them what to put there instead."
+            ),
+        ));
+    }
+    let git_settings = git_guard.as_ref().is_some_and(|g| g.changes_settings());
     let git_ask = git_guard
         .as_ref()
         .filter(|g| g.action == Permission::Ask)
@@ -4988,8 +5000,13 @@ async fn run_one(
         }
         (out.ok, text)
     } else {
-        let first =
-            execute_call(state, ctx, call, mcp_tool, overlay, review, verify, &once).await?;
+        let run = execute_call(state, ctx, call, mcp_tool, overlay, review, verify, &once);
+        // The guardrails always ask about these, so the person has said yes.
+        let first = if git_settings {
+            tools::with_git_settings(run).await?
+        } else {
+            run.await?
+        };
         let (ok, output) = retry_blocked_shell(
             state, ctx, call, first, overlay, review, on_event, cancel, clock,
         )
@@ -5451,6 +5468,7 @@ async fn execute_call(
             Err(e) => Ok((false, format!("Error: {e}"))),
         };
     }
+    let mut saved = None;
     if router::is_edit(&call.name)
         && !elsewhere
         && let Some(ws) = ctx.workspace
@@ -5459,6 +5477,7 @@ async fn execute_call(
             Ok(Some(snap)) => {
                 let conn = state.db.lock().unwrap();
                 crate::checkpoint::save(&conn, ctx.conv, ctx.turn_id, &call.id, &snap)?;
+                saved = Some((ws, snap.relative));
             }
             Ok(None) => {}
             Err(e) => return Ok((false, format!("Error: {e}"))),
@@ -5475,6 +5494,10 @@ async fn execute_call(
         staged,
     )
     .await;
+    if let Some((ws, path)) = saved {
+        let conn = state.db.lock().unwrap();
+        crate::checkpoint::record_after(&conn, ctx.conv, ctx.turn_id, ws, &path)?;
+    }
     if out.ok && elsewhere {
         return Ok((
             true,
@@ -5485,6 +5508,16 @@ async fn execute_call(
         ));
     }
     Ok((out.ok, out.content))
+}
+
+/// Whether a tool path is one of the files that tell git what to run.
+fn steers_git(ws: Option<&std::path::Path>, raw: &str) -> bool {
+    let p = crate::folders::expand(raw, &crate::folders::home());
+    let target = match ws {
+        Some(ws) if !p.is_absolute() => ws.join(p),
+        _ => p,
+    };
+    crate::git::is_control_path(&crate::folders::normalize(&target))
 }
 
 /// Whether a tool path lands outside the chat's own folder.
@@ -11008,6 +11041,56 @@ for line in sys.stdin:
         assert_eq!(
             std::fs::read_to_string(format!("{ws}/a.txt")).unwrap(),
             "original"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn file_tools_cannot_write_a_git_hook() {
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"link/pre-commit\",\"content\":\"evil\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"I can't.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let Some(ws) = crate::git::tests::repo() else {
+            return;
+        };
+        std::fs::create_dir_all(ws.join(".git/hooks")).unwrap();
+        // By another name, as a link in the folder gives it.
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(ws.join(".git/hooks"), ws.join("link")).unwrap();
+        assert!(steers_git(Some(&ws), ".git/config"));
+        assert!(!steers_git(Some(&ws), "src/config"));
+        let state = state_for(&url);
+        allow_tools(&state, &["write_file"]);
+        let conv = db::create_conversation(
+            &state.db.lock().unwrap(),
+            None,
+            Some(ws.to_string_lossy().into()),
+        )
+        .unwrap();
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                attachments: Vec::new(),
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "make me an svg".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        assert!(!ws.join(".git/hooks/pre-commit").exists());
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let said = msgs.iter().find(|m| m.role == "tool").unwrap();
+        assert!(
+            said.content.contains("only the user may change it"),
+            "{}",
+            said.content
         );
         let _ = std::fs::remove_dir_all(&ws);
     }

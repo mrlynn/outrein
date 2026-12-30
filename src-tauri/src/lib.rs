@@ -1853,13 +1853,20 @@ async fn list_turn_edits(
 }
 
 /// Restores every file the turn changed to the bytes snapshotted before the edit.
+/// Without `overwrite`, it stops and names the files that have changed since.
 #[tauri::command]
 fn revert_turn(
     state: State<'_, AppState>,
     conversation_id: String,
     message_id: String,
+    overwrite: bool,
 ) -> AppResult<checkpoint::RevertReport> {
-    checkpoint::revert_turn(&state.db.lock().unwrap(), &conversation_id, &message_id)
+    checkpoint::revert_turn_with(
+        &state.db.lock().unwrap(),
+        &conversation_id,
+        &message_id,
+        overwrite,
+    )
 }
 
 /// Database and prosody work runs here so a contended lock cannot freeze the window.

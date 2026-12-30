@@ -2228,9 +2228,7 @@ pub async fn suggest_ideas(state: &crate::AppState, project: &str) -> AppResult<
         .filter(|m| state.client_for(m).is_ok())
         .ok_or_else(|| AppError::Other("Add a model to the charter's budget first.".into()))?;
     let folder = folder.ok_or_else(|| AppError::Other("Set the project's folder first.".into()))?;
-    let files: Vec<String> = std::process::Command::new("git")
-        .args(["ls-files"])
-        .current_dir(&folder)
+    let files: Vec<String> = crate::git::command(std::path::Path::new(&folder), &["ls-files"])
         .output()
         .ok()
         .map(|o| {
