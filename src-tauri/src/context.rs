@@ -7,6 +7,10 @@ use std::sync::{LazyLock, Mutex};
 
 use crate::ollama::ChatMessage;
 
+#[cfg(test)]
+#[path = "context_regression_tests.rs"]
+mod regression_tests;
+
 /// Used when a model has no saved window. Large enough for a short agent run
 /// on a laptop, small enough that an 8B model usually still fits.
 pub const DEFAULT_NUM_CTX: u32 = 8192;
@@ -384,8 +388,9 @@ fn stub(original_len: usize, content: &str) -> String {
 /// The system prompt and the latest user message stay. The newest tool output
 /// is shortened only after older ones have been stubbed.
 pub fn fit_messages(messages: &mut [ChatMessage], budget: u32) -> u32 {
-    if estimate_messages(messages) <= budget {
-        return estimate_messages(messages);
+    let mut used = estimate_messages(messages);
+    if used <= budget {
+        return used;
     }
     let last_tool = messages.iter().rposition(is_tool_output);
     let tool_idxs: Vec<usize> = messages
@@ -396,71 +401,137 @@ pub fn fit_messages(messages: &mut [ChatMessage], budget: u32) -> u32 {
         .collect();
     for i in tool_idxs {
         let len = messages[i].content.len();
-        messages[i].content = stub(len, &messages[i].content);
-        if estimate_messages(messages) <= budget {
-            return estimate_messages(messages);
+        let content = stub(len, &messages[i].content);
+        shorten_content(&mut messages[i], content, &mut used);
+        if used <= budget {
+            return used;
         }
     }
     if let Some(i) = last_tool
-        && estimate_messages(messages) > budget
+        && used > budget
     {
-        truncate_to_budget(messages, i, budget);
+        truncate_to_budget(&mut messages[i], budget, &mut used);
     }
-    if estimate_messages(messages) > budget {
-        drop_older_images(messages, budget);
+    if used > budget {
+        drop_older_images(messages, budget, &mut used);
     }
-    if estimate_messages(messages) > budget {
-        stub_older_chat(messages, budget);
+    if used > budget {
+        shorten_older_calls(messages, budget, &mut used);
     }
-    estimate_messages(messages)
+    if used > budget {
+        stub_older_chat(messages, budget, &mut used);
+    }
+    used
+}
+
+/// Text in a tool call's arguments longer than this is left out of older calls.
+const LONG_ARGUMENT_CHARS: usize = 200;
+
+/// A call that wrote a file carries the whole file in its arguments. Long text
+/// in older calls is replaced with a note; the call, its id, and short
+/// arguments such as a path stay, so its result still has a call to answer.
+/// The newest assistant message keeps its calls whole.
+fn shorten_older_calls(messages: &mut [ChatMessage], budget: u32, used: &mut u32) {
+    let last_assistant = messages.iter().rposition(|m| m.role == "assistant");
+    for message in messages.iter_mut().take(last_assistant.unwrap_or(0)) {
+        if *used <= budget {
+            return;
+        }
+        if message.tool_calls.is_none() {
+            continue;
+        }
+        let before = message_tokens(message);
+        for call in message.tool_calls.iter_mut().flatten() {
+            shorten_argument(&mut call.function.arguments);
+        }
+        *used = *used - before + message_tokens(message);
+    }
+}
+
+fn shorten_argument(value: &mut serde_json::Value) {
+    use serde_json::Value;
+    match value {
+        Value::String(s) if s.chars().nth(LONG_ARGUMENT_CHARS).is_some() => {
+            *s = format!("[omitted to fit the context window; {} bytes]", s.len());
+        }
+        Value::Array(items) => items.iter_mut().for_each(shorten_argument),
+        Value::Object(fields) => fields.values_mut().for_each(shorten_argument),
+        _ => {}
+    }
+}
+
+/// Count only the changed content, not every message and tool argument again.
+/// A short result can cost less than the omission note: keep it in that case.
+fn shorten_content(message: &mut ChatMessage, content: String, used: &mut u32) {
+    let before = estimate_tokens(&message.content);
+    let after = estimate_tokens(&content);
+    if after < before {
+        *used -= before - after;
+        message.content = content;
+    }
 }
 
 /// Images in earlier messages cost hundreds of tokens each. Before older text
 /// goes, they are replaced with a note; the latest user message keeps its images.
-fn drop_older_images(messages: &mut [ChatMessage], budget: u32) {
+fn drop_older_images(messages: &mut [ChatMessage], budget: u32, used: &mut u32) {
     let last_user = messages
         .iter()
         .rposition(|m| m.role == "user" && !is_tool_output(m));
     for i in 0..messages.len() {
-        if estimate_messages(messages) <= budget {
+        if *used <= budget {
             return;
         }
-        if Some(i) != last_user {
+        if Some(i) != last_user && messages[i].images.as_ref().is_some_and(|i| !i.is_empty()) {
+            let before = message_tokens(&messages[i]);
             crate::vision::strip_images(&mut messages[i..=i], "dropped to fit the context window");
+            *used = *used - before + message_tokens(&messages[i]);
         }
     }
 }
 
-fn truncate_to_budget(messages: &mut [ChatMessage], idx: usize, budget: u32) {
-    let original = messages[idx].content.len();
-    let mut content = messages[idx].content.clone();
+fn truncate_to_budget(message: &mut ChatMessage, budget: u32, used: &mut u32) {
+    let original = message.content.len();
+    let source = message.content.clone();
+    // Prompt-mode results must remain a complete block after truncation.
+    let (prefix, body, suffix) = if source.starts_with("<tool_result")
+        && let Some((header, body)) = source.split_once('\n')
+        && let Some(body) = body.trim_end().strip_suffix("\n</tool_result>")
+    {
+        (format!("{header}\n"), body, "\n</tool_result>")
+    } else {
+        (String::new(), source.as_str(), "")
+    };
+    let mut content = body.to_string();
+    let mut chars = content.chars().count();
     // Drop from the end until the transcript fits or little remains.
-    while estimate_messages(messages) > budget && content.chars().count() > 240 {
-        let take = content.chars().count() * 2 / 3;
-        content = content.chars().take(take.max(240)).collect();
-        messages[idx].content = format!(
-            "{content}\n[truncated to fit the context window; original was {original} bytes]"
+    while *used > budget && chars > 240 {
+        chars = (chars * 2 / 3).max(240);
+        content = content.chars().take(chars).collect();
+        let replacement = format!(
+            "{prefix}{content}\n[truncated to fit the context window; original was {original} bytes]{suffix}"
         );
+        shorten_content(message, replacement, used);
     }
 }
 
-fn stub_older_chat(messages: &mut [ChatMessage], budget: u32) {
+fn stub_older_chat(messages: &mut [ChatMessage], budget: u32, used: &mut u32) {
     let last_user = messages
         .iter()
         .rposition(|m| m.role == "user" && !is_tool_output(m));
     let last_assistant = messages.iter().rposition(|m| m.role == "assistant");
     let mut i = 0;
-    while i < messages.len() && estimate_messages(messages) > budget {
+    while i < messages.len() && *used > budget {
         let skip = messages[i].role == "system"
+            || is_tool_output(&messages[i])
             || Some(i) == last_user
             || Some(i) == last_assistant
             || messages[i].content.chars().count() < 80;
         if !skip {
             let len = messages[i].content.len();
-            messages[i].content =
+            let content =
                 format!("[earlier message omitted to fit the context window; {len} bytes]");
-            messages[i].tool_calls = None;
-            messages[i].images = None;
+            // Keep native call IDs and arguments paired with their tool results.
+            shorten_content(&mut messages[i], content, used);
         }
         i += 1;
     }

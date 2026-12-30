@@ -1,0 +1,1 @@
+- Keep tool calls paired with their results and preserve prompt-mode result blocks when long agent conversations are shortened. Context fitting now avoids repeated full-history token counts and keeps small results instead of replacing them with larger omission notes. Large text in older tool calls, such as a whole file that was written, is replaced with a short note.
