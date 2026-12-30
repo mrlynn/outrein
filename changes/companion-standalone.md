@@ -1,0 +1,1 @@
+- **Helpers can work on their own.** An app that carries its own copy of `outrein companion` can say so, and its answers no longer suggest opening Outrein.

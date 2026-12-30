@@ -55,7 +55,9 @@ const LISTING: Duration = Duration::from_secs(5);
 /// How long to wait for an earlier companion that is just closing.
 const HANDOVER: Duration = Duration::from_secs(5);
 
-const MANNER: &str = "You are in a spoken conversation. The user's words were written down by a speech model, so a word may be wrong: go by what they likely meant, and ask when it matters. Your reply is read aloud, so talk the way a person does: one to three short sentences, no lists, headings, tables, links or emoji. Ask at most one question at a time. Here you can only talk: you can't look anything up, open files or use apps. When that is needed, say so and suggest doing it in Outrein.";
+const MANNER: &str = "You are in a spoken conversation. The user's words were written down by a speech model, so a word may be wrong: go by what they likely meant, and ask when it matters. Your reply is read aloud, so talk the way a person does: one to three short sentences, no lists, headings, tables, links or emoji. Ask at most one question at a time. Here you can only talk: you can't look anything up, open files or use apps. When that is needed, say so";
+/// How `MANNER` ends for someone who has the app.
+const ELSEWHERE: &str = " and suggest doing it in Outrein.";
 
 #[derive(Debug, Deserialize)]
 struct Line {
@@ -69,6 +71,10 @@ struct Line {
 enum Request {
     Hello {
         version: u32,
+        /// The other app brought its own copy of this command, so there is no
+        /// Outrein to send anyone to.
+        #[serde(default)]
+        standalone: bool,
     },
     /// Which assistants there are, and which model would answer.
     List,
@@ -278,6 +284,7 @@ pub async fn serve(
         breath: tokio::sync::Mutex::new(()),
     };
     let mut greeted = false;
+    let mut alone = false;
     let mut stops: HashMap<u64, oneshot::Sender<()>> = HashMap::new();
     let mut going: FuturesUnordered<LocalBoxFuture<'_, (u64, Answer)>> = FuturesUnordered::new();
     loop {
@@ -312,8 +319,12 @@ pub async fn serve(
             continue;
         }
         match what {
-            Request::Hello { version } if version == VERSION => {
+            Request::Hello {
+                version,
+                standalone,
+            } if version == VERSION => {
                 greeted = true;
+                alone = standalone;
                 say(json!({
                     "id": id,
                     "type": "hello",
@@ -321,7 +332,7 @@ pub async fn serve(
                     "outrein": env!("CARGO_PKG_VERSION"),
                 }));
             }
-            Request::Hello { version } => {
+            Request::Hello { version, .. } => {
                 let why = format!(
                     "This Outrein speaks version {VERSION} of the connection, not {version}."
                 );
@@ -363,7 +374,7 @@ pub async fn serve(
                 let (stop, stopped) = oneshot::channel();
                 stops.insert(id, stop);
                 going.push(Box::pin(async move {
-                    (id, companion.ask(id, ask, stopped).await)
+                    (id, companion.ask(id, ask, alone, stopped).await)
                 }));
             }
         }
@@ -477,7 +488,13 @@ impl Companion<'_> {
         Ok(json!({ "voice": voice.id }))
     }
 
-    async fn ask(&self, id: u64, ask: Ask, mut stopped: oneshot::Receiver<()>) -> Answer {
+    async fn ask(
+        &self,
+        id: u64,
+        ask: Ask,
+        alone: bool,
+        mut stopped: oneshot::Receiver<()>,
+    ) -> Answer {
         let text = ask.text.trim();
         if text.is_empty() {
             return Err(Problem::new("bad-request", "There is no question."));
@@ -505,10 +522,11 @@ impl Companion<'_> {
         let written = RefCell::new(String::new());
         let work = async {
             let model = self.model_for(assistant.as_ref()).await?;
+            let elsewhere = if alone { "." } else { ELSEWHERE };
             let instructions = [
                 assistant.as_ref().map(profiles::Profile::prompt),
                 Some(job.to_string()),
-                Some(MANNER.to_string()),
+                Some(format!("{MANNER}{elsewhere}")),
             ];
             let instructions: Vec<String> = instructions
                 .into_iter()
