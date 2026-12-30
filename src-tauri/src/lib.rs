@@ -7959,7 +7959,8 @@ async fn run_goal(
 /// Stops the goal running in a chat after its current step.
 #[tauri::command]
 fn stop_goal(state: State<'_, AppState>, conversation_id: String) -> bool {
-    let stopping = goal::request_stop(&conversation_id);
+    let stopping = goal::request_stop(&conversation_id)
+        || activity::stop_terminal_goal(&state.data_dir, &conversation_id);
     if let Some(flag) = state.running.lock().unwrap().get(&conversation_id) {
         flag.store(true, Ordering::SeqCst);
     }
@@ -7972,7 +7973,7 @@ async fn goal_for_conversation(
     conversation_id: String,
 ) -> AppResult<Option<goal::Goal>> {
     on_worker(app, move |state| {
-        goal::current_for_conversation(&state.db.lock().unwrap(), &conversation_id)
+        goal::current_for_conversation(&state.db.lock().unwrap(), &state.data_dir, &conversation_id)
     })
     .await
 }

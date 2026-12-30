@@ -390,16 +390,20 @@ pub fn latest_for_conversation(
 }
 
 /// The chat's latest goal for the app. A goal saved as running that no task
-/// in this process runs was cut off (the app quit), so it reads as stopped.
-/// A headless run in another process saves its own state again at its next step.
+/// runs, here or in a terminal, was cut off (the app quit), so it reads as
+/// stopped.
 pub fn current_for_conversation(
     conn: &Connection,
+    data_dir: &Path,
     conversation_id: &str,
 ) -> AppResult<Option<Goal>> {
     let Some(mut goal) = latest_for_conversation(conn, conversation_id)? else {
         return Ok(None);
     };
-    if goal.status == GoalStatus::Running && !is_running(conversation_id) {
+    if goal.status == GoalStatus::Running
+        && !is_running(conversation_id)
+        && !in_a_terminal(data_dir, conversation_id)
+    {
         goal.status = GoalStatus::Stopped;
         goal.phase = None;
         goal.reason =
@@ -447,6 +451,21 @@ pub fn request_stop(conversation_id: &str) -> bool {
 
 pub fn is_running(conversation_id: &str) -> bool {
     stops().lock().unwrap().contains_key(conversation_id)
+}
+
+/// Whether a command in a terminal is running a goal in this chat. It works
+/// in the same worktree and database, so this process keeps its hands off.
+fn in_a_terminal(data_dir: &Path, conversation_id: &str) -> bool {
+    crate::activity::terminal_goal(data_dir, conversation_id).is_some()
+}
+
+fn refuse_in_a_terminal(data_dir: &Path, conversation_id: &str) -> AppResult<()> {
+    if in_a_terminal(data_dir, conversation_id) {
+        return Err(AppError::Other(
+            "This goal is still running in a terminal. Stop it first.".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Holds a chat's stop flag while its goal runs.
@@ -1130,6 +1149,7 @@ pub fn create_named(
             "A goal is already running in this chat.".into(),
         ));
     }
+    refuse_in_a_terminal(&state.data_dir, conversation_id)?;
     let conn = state.db.lock().unwrap();
     if !db::conversation_exists(&conn, conversation_id)? {
         return Err(AppError::Other("that chat is gone".into()));
@@ -1393,6 +1413,7 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
         )));
     }
     state.check_place(&opts.model)?;
+    refuse_in_a_terminal(&state.data_dir, &goal.conversation_id)?;
     let slot = StopSlot::claim(&goal.conversation_id)?;
     let ws = PathBuf::from(&goal.workspace);
     if !ws.is_dir() {
@@ -1503,6 +1524,13 @@ pub async fn run(state: &AppState, goal_id: &str, opts: RunOptions, emit: Emit) 
                 GoalStatus::Stopped,
                 "You stopped it.".into(),
             )?;
+            break;
+        }
+        // Without its folder nothing can be checked or saved, and the turns
+        // would work wherever the chat points now.
+        if !ws.is_dir() {
+            let reason = format!("Its folder {} was removed while it ran.", goal.workspace);
+            finish(state, &mut goal, &emit, GoalStatus::Failed, reason)?;
             break;
         }
         if let Some((status, reason)) =
@@ -1820,7 +1848,8 @@ pub fn diff(goal: &Goal) -> AppResult<GoalDiff> {
     })
 }
 
-fn settle_checks(goal: &Goal) -> AppResult<(PathBuf, String)> {
+fn settle_checks(data_dir: &Path, goal: &Goal) -> AppResult<(PathBuf, String)> {
+    refuse_in_a_terminal(data_dir, &goal.conversation_id)?;
     if !goal.status.can_settle() {
         return Err(AppError::Other(format!(
             "This goal is {}.",
@@ -1842,7 +1871,7 @@ fn settle_checks(goal: &Goal) -> AppResult<(PathBuf, String)> {
 /// worktree, and points the chat back at that checkout.
 pub fn merge(state: &AppState, goal_id: &str) -> AppResult<Goal> {
     let mut goal = get(&state.db.lock().unwrap(), goal_id)?;
-    let (root, branch) = settle_checks(&goal)?;
+    let (root, branch) = settle_checks(&state.data_dir, &goal)?;
     let current = git::info(&root).branch;
     if let Some(base) = &goal.base_branch
         && current.as_deref() != Some(base.as_str())
@@ -1883,7 +1912,7 @@ pub fn merge(state: &AppState, goal_id: &str) -> AppResult<Goal> {
 /// Deletes the goal's worktree and branch, and points the chat back at the checkout.
 pub fn discard(state: &AppState, goal_id: &str) -> AppResult<Goal> {
     let mut goal = get(&state.db.lock().unwrap(), goal_id)?;
-    let (root, branch) = settle_checks(&goal)?;
+    let (root, branch) = settle_checks(&state.data_dir, &goal)?;
     git::discard_worktree(&root, Path::new(&goal.workspace), &branch).map_err(AppError::Other)?;
     let conn = state.db.lock().unwrap();
     let back = goal
@@ -2302,10 +2331,116 @@ mod tests {
         assert_eq!(list(&conn).unwrap().len(), 1);
         assert!(latest_for_conversation(&conn, "nope").unwrap().is_none());
         // A goal left running by a run that is gone reads as stopped.
+        let dir = std::env::temp_dir().join(format!("outrein-goal-{}", uuid::Uuid::new_v4()));
         g.status = GoalStatus::Running;
         save(&conn, &g).unwrap();
-        let back = current_for_conversation(&conn, &conv.id).unwrap().unwrap();
+        let back = current_for_conversation(&conn, &dir, &conv.id)
+            .unwrap()
+            .unwrap();
         assert_eq!(back.status, GoalStatus::Stopped);
         assert!(back.status.can_run());
+    }
+
+    /// A state with a passed goal in a worktree of its own, and where both live.
+    fn goal_in_a_worktree() -> Option<(AppState, Goal, PathBuf)> {
+        let root = git::tests::repo()?;
+        let data = std::env::temp_dir().join(format!("outrein-goal-{}", uuid::Uuid::new_v4()));
+        let state = AppState::open(data.clone()).unwrap();
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::create_conversation(&conn, None, Some(root.display().to_string())).unwrap()
+        };
+        let goal = create(&state, &conv.id, spec()).unwrap();
+        assert!(Path::new(&goal.workspace).is_dir());
+        Some((state, goal, root))
+    }
+
+    fn clean_up(state: AppState, root: &Path) {
+        let data = state.data_dir.clone();
+        drop(state);
+        let _ = std::fs::remove_dir_all(data);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_goal_in_a_terminal_reads_as_running_and_keeps_its_worktree() {
+        let Some((state, mut goal, root)) = goal_in_a_worktree() else {
+            return;
+        };
+        let chat = goal.conversation_id.clone();
+        let job = crate::activity::pretend_terminal_goal(&state.data_dir, &chat);
+        goal.status = GoalStatus::Running;
+        save(&state.db.lock().unwrap(), &goal).unwrap();
+        let read = |state: &AppState| {
+            let conn = state.db.lock().unwrap();
+            current_for_conversation(&conn, &state.data_dir, &chat)
+                .unwrap()
+                .unwrap()
+                .status
+        };
+        assert_eq!(read(&state), GoalStatus::Running);
+        // Another chat's goal is not kept alive by it.
+        assert!(!in_a_terminal(&state.data_dir, "another chat"));
+
+        // An older version may have saved it as stopped already.
+        goal.status = GoalStatus::Stopped;
+        save(&state.db.lock().unwrap(), &goal).unwrap();
+        for refused in [merge(&state, &goal.id), discard(&state, &goal.id)] {
+            assert!(refused.unwrap_err().to_string().contains("in a terminal"));
+        }
+        assert!(create(&state, &chat, spec()).is_err());
+        assert!(Path::new(&goal.workspace).is_dir());
+
+        // Once that command is over, all of it is the person's again.
+        drop(job);
+        goal.status = GoalStatus::Running;
+        save(&state.db.lock().unwrap(), &goal).unwrap();
+        assert_eq!(read(&state), GoalStatus::Stopped);
+        discard(&state, &goal.id).unwrap();
+        assert!(!Path::new(&goal.workspace).exists());
+        clean_up(state, &root);
+    }
+
+    #[test]
+    fn stop_reaches_a_goal_in_a_terminal() {
+        let data = std::env::temp_dir().join(format!("outrein-goal-{}", uuid::Uuid::new_v4()));
+        let state = AppState::open(data).unwrap();
+        let flag = Arc::new(AtomicBool::new(false));
+        let _job =
+            crate::activity::pretend_terminal_goal(&state.data_dir, "chat").stop_flag(flag.clone());
+        crate::runtime::stop_chat(&state, "chat");
+        let until = Instant::now() + Duration::from_secs(10);
+        while !flag.load(Ordering::SeqCst) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(flag.load(Ordering::SeqCst));
+        let root = state.data_dir.join("none");
+        clean_up(state, &root);
+    }
+
+    #[tokio::test]
+    async fn a_goal_stops_when_its_folder_is_removed_under_it() {
+        let Some((state, mut goal, root)) = goal_in_a_worktree() else {
+            return;
+        };
+        // The setup command stands in for someone removing the folder.
+        goal.spec.setup_command = Some(format!("rm -rf '{}'", goal.workspace));
+        save(&state.db.lock().unwrap(), &goal).unwrap();
+        let done = run(
+            &state,
+            &goal.id,
+            RunOptions {
+                model: "ollama::none".into(),
+                plan_by_person: false,
+                more_turns: None,
+            },
+            Arc::new(|_| {}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(done.status, GoalStatus::Failed);
+        assert!(done.reason.unwrap().contains("was removed while it ran"));
+        assert_eq!(done.turns, 0);
+        clean_up(state, &root);
     }
 }

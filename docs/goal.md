@@ -60,3 +60,5 @@ outrein goal "Make the CSV importer accept quoted newlines" \
 Options: `--setup CMD`, `--max-tokens N`, `--stuck-turns N`, `--check-timeout SECS`, `--plan on|off`, `--self-review on|off`, `--ask deny|allow`, `--in-place` (work in the folder itself, no branch, nothing committed), `--resume ID` (continue a goal that stopped), `--profile NAME`, `--no-mcp`.
 
 The result is the goal (status, reason, branch, progress log) plus `diffStat`. The exit code is 0 when the check passed and 3 when it didn't. The branch is left for you; merge it with git, or open the chat in the app and use Merge. `outrein list goals` prints every goal.
+
+While a goal runs in a terminal, its chat in the app follows it. **Stop** there stops it after its current step. Merge, Discard and Continue come back when the command is over. If the goal's folder is removed while it runs, the goal ends as **failed** and says so.

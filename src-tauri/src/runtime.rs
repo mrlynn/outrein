@@ -30,7 +30,9 @@ pub(crate) fn default_data_dir() -> Option<PathBuf> {
 pub(crate) fn stop_chat(state: &AppState, conversation_id: &str) {
     let conversation_id = conversation_id.to_string();
     // Stopping a chat that runs a goal stops the goal, not only its current turn.
-    goal::request_stop(&conversation_id);
+    if !goal::request_stop(&conversation_id) {
+        crate::activity::stop_terminal_goal(&state.data_dir, &conversation_id);
+    }
     if let Some(flag) = state.running.lock().unwrap().get(&conversation_id) {
         flag.store(true, Ordering::SeqCst);
     }

@@ -473,6 +473,42 @@ fn from_terminals(data_dir: &Path) -> Vec<View> {
     out
 }
 
+/// The goal that another process, a command in a terminal, runs in `chat`.
+/// This process's own goals are left out.
+pub fn terminal_goal(data_dir: &Path, chat: &str) -> Option<View> {
+    let own: Vec<String> = live()
+        .iter()
+        .map(|j| j.lock().unwrap().view.id.clone())
+        .collect();
+    from_terminals(data_dir).into_iter().find(|v| {
+        v.kind == Kind::Goal && v.chat_id.as_deref() == Some(chat) && !own.contains(&v.id)
+    })
+}
+
+/// Asks the goal a terminal runs in `chat` to stop. False when there is none.
+pub fn stop_terminal_goal(data_dir: &Path, chat: &str) -> bool {
+    terminal_goal(data_dir, chat).is_some_and(|v| v.can_stop && ask_to_stop(data_dir, &v.id))
+}
+
+fn ask_to_stop(data_dir: &Path, id: &str) -> bool {
+    std::fs::write(dir(data_dir).join(format!("{id}.stop")), "").is_ok()
+}
+
+/// A goal as a command in another terminal lists it.
+#[cfg(test)]
+pub(crate) fn pretend_terminal_goal(data_dir: &Path, chat: &str) -> Job {
+    let mut view = View::new(uuid::Uuid::new_v4().to_string(), Kind::Goal, "A goal");
+    view.chat_id = Some(chat.into());
+    let file = JobFile::create(&dir(data_dir), &view);
+    assert!(file.is_some());
+    Job(Arc::new(Mutex::new(Entry {
+        view,
+        stop: None,
+        file,
+        ended: false,
+    })))
+}
+
 // ---- The list ----
 
 /// Work that keeps no state of its own: what [`begin`] announced, here and in
@@ -751,7 +787,7 @@ pub fn stop(app: &tauri::AppHandle, state: &AppState, id: &str) -> bool {
     from_terminals(&state.data_dir)
         .iter()
         .any(|v| v.id == id && v.can_stop)
-        && std::fs::write(dir(&state.data_dir).join(format!("{id}.stop")), "").is_ok()
+        && ask_to_stop(&state.data_dir, id)
 }
 
 #[cfg(test)]
