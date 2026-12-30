@@ -86,10 +86,10 @@ export function useEars(voice: Voice = phone) {
     };
   }, [voice, cancel, done]);
 
-  /** `take` gets the words when it ends by itself: a call comes in, the time is up, or the app goes away. */
-  const start = useCallback(async (take: (words: string) => void) => {
+  /** `take` gets the words when it ends by itself: a call comes in, the time is up, or the app goes away. False when it couldn't. */
+  const start = useCallback(async (take: (words: string) => void): Promise<boolean> => {
     // Odd while one is under way.
-    if (turn.current % 2) return;
+    if (turn.current % 2) return true;
     const mine = ++turn.current;
     keep.current = take;
     latest.current = "";
@@ -98,14 +98,19 @@ export function useEars(voice: Voice = phone) {
     mouth.stop();
     try {
       await voice.listen();
-      if (turn.current !== mine) return void voice.cancel().catch(() => {});
+      if (turn.current !== mine) {
+        void voice.cancel().catch(() => {});
+        return false;
+      }
       open.current = true;
       setNow((n) => n && { ...n, phase: "listening" });
+      return true;
     } catch (e) {
-      if (turn.current !== mine) return;
+      if (turn.current !== mine) return false;
       turn.current++;
       setNow(null);
       setProblem(trouble(e));
+      return false;
     }
   }, [voice]);
 

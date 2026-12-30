@@ -134,7 +134,7 @@ export function Composer({ placeholder, onSend, onTyping, busy, onStop }: {
           onClick={() => {
             tick();
             onTyping?.(true);
-            void ears.start(take);
+            void ears.start(take).then((open) => !open && onTyping?.(!!typed.current.trim()));
           }}
         >
           <MicNoneRounded />

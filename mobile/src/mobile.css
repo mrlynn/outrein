@@ -358,7 +358,7 @@ html[data-large] .drafts .file { max-width: 260px; }
 .listening-bar time { font-size: 15px; color: var(--oh-label-2); font-variant-numeric: tabular-nums; padding: 0 2px 0 6px; }
 .listening-bar .add[aria-pressed="false"] { color: var(--oh-label-2); }
 .listening-bar .add:disabled { opacity: 0.4; }
-.composer-fix { min-height: 44px; margin: -4px 12px; font: inherit; font-size: 15px; font-weight: 600; color: var(--oh-accent); }
+.composer-fix { flex-basis: 100%; justify-content: flex-start; min-height: 44px; margin: -4px 12px; font: inherit; font-size: 15px; font-weight: 600; color: var(--oh-accent); }
 .read, .hush { min-height: 44px; gap: 6px; font: inherit; font-size: 15px; color: var(--oh-label-2); }
 .read { justify-self: start; margin: -8px 0 -6px; }
 .read .MuiSvgIcon-root, .hush .MuiSvgIcon-root { font-size: 20px; }
