@@ -1,0 +1,2 @@
+- **Talk to Pip on your iPhone.** Tap the microphone in the phone's chat box and say it instead of typing. Your words show as you speak, and a feather inks with your voice. The iPhone writes them down by itself, and the sound is never kept or sent.
+- **Pip reads to you on your iPhone.** Tap **Read aloud** under a reply, or the speaker while you dictate to hear the answer as it is written. Pip uses the natural voice from your Mac when it is there, and the iPhone's own voice otherwise. Your voice still can't approve anything.

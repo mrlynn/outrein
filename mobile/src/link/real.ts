@@ -349,8 +349,8 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
       void fetchChats();
     } else if (n.what.is === "kept") shelf.put(pageOf(n.what));
     else if (n.what.is === "choices") {
-      const { assistants, models, usual } = n.what;
-      choices = { assistants, models, usual };
+      const { assistants, models, usual, voices } = n.what;
+      choices = { assistants, models, usual, voices };
       who = still(who, choices);
       saveWho({ who, choices });
     }

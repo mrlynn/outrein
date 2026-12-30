@@ -14,6 +14,11 @@ const CHOICES: Choices = {
     { key: "ollama::gemma4:12b", name: "Gemma 4 12B", on: "Ollama" },
   ],
   usual: "Qwen3.5 9B",
+  voices: [
+    { id: "kokoro:af_heart", name: "Heart", language: "en-US" },
+    { id: "kokoro:am_michael", name: "Michael", language: "en-US" },
+    { id: "kokoro:bf_emma", name: "Emma", language: "en-GB" },
+  ],
 };
 
 const start = (paired: boolean, awake: boolean, quiet: boolean): Snapshot => ({

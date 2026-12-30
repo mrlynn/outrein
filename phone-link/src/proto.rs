@@ -12,13 +12,17 @@ pub const VERSION: u32 = 1;
 /// 1: [`Request::Keep`]
 /// 2: [`Request::Choices`], and [`With`]
 /// 3: [`Request::Bring`], and `files` in [`Request::Say`]
-pub const LEVEL: u32 = 3;
+/// 4: [`Request::Sound`], and `voices` in [`Choices`]
+pub const LEVEL: u32 = 4;
 
 /// The most bytes in one [`Request::Bring`], before base64.
 pub const PIECE: usize = 256 * 1024;
 
 /// The largest file a phone may bring.
 pub const LARGEST: usize = 32 * 1024 * 1024;
+
+/// The most characters in one [`Request::Sound`].
+pub const BREATH: usize = 600;
 
 /// Chats a phone may keep at once.
 pub const KEPT: usize = 12;
@@ -80,6 +84,13 @@ pub enum Request {
     },
     /// Who can answer. Answered with [`ToPhone::Choices`].
     Choices,
+    /// These words in one of the Mac's voices, to play on the phone. Answered
+    /// with a [`ToPhone::Sound`] of the same id. One of [`Choices::voices`].
+    Sound {
+        id: String,
+        text: String,
+        voice: String,
+    },
     /// Yes, this once, or no.
     Answer { id: String, yes: bool },
     /// Yes to these files of a review, by path, and no to its others.
@@ -121,6 +132,11 @@ pub enum ToPhone {
     /// All of a chat, to keep on the phone.
     Kept(ChatUpdate),
     Choices(Choices),
+    /// A WAV file in base64.
+    Sound {
+        id: String,
+        data: String,
+    },
     Done {
         re: u32,
         error: Option<String>,
@@ -156,6 +172,17 @@ pub struct Choices {
     pub models: Vec<Model>,
     /// The name of the model a new chat gets when nobody picks one.
     pub usual: String,
+    /// Natural voices the Mac can read aloud with, the best first.
+    #[serde(default)]
+    pub voices: Vec<Voice>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Voice {
+    pub id: String,
+    pub name: String,
+    /// Such as `en-US`.
+    pub language: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
