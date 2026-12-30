@@ -4,8 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 
 use outrein_phone_link::{
-    Ask, Assistant, Change, ChatLine, ChatUpdate, Choices, ENTRIES, Entry, File, FileChange, Home,
-    Job, KEPT, Model, Request, Step, StepState,
+    Ask, Assistant, BREATH, Change, ChatLine, ChatUpdate, Choices, ENTRIES, Entry, File,
+    FileChange, Home, Job, KEPT, Model, Request, Step, StepState, Voice,
 };
 use serde_json::Value;
 
@@ -15,6 +15,7 @@ use crate::changeset::{self, ChangesetDecision, ChangesetView};
 use crate::db::{self, Message, StoredToolCall};
 use crate::error::AppResult;
 use crate::plan::PlanDecision;
+use crate::speak::natural;
 use crate::{AppState, activity, attach, backend, menubar, place, profiles, runtime, vision};
 
 const CHATS: usize = 30;
@@ -567,7 +568,20 @@ pub fn choices(state: &AppState, list: &backend::ModelList) -> AppResult<Choices
         assistants,
         models: models.collect(),
         usual,
+        voices: voices(state),
     })
+}
+
+/// The natural voices. The Mac's own stay out: a phone has the same ones.
+fn voices(state: &AppState) -> Vec<Voice> {
+    natural::voices(&state.data_dir)
+        .into_iter()
+        .map(|v| Voice {
+            id: v.id,
+            name: v.name,
+            language: v.language,
+        })
+        .collect()
 }
 
 /// The model a chat started on a phone uses: the one the window has picked,
@@ -887,6 +901,9 @@ pub fn sensible(what: &Request) -> bool {
         Request::Answer { id: ask, .. } => id(ask),
         Request::Apply { id: ask, files } => id(ask) && !files.is_empty(),
         Request::Stop { job } => id(job),
+        Request::Sound {
+            id: sound, text, ..
+        } => id(sound) && !text.trim().is_empty() && text.chars().count() <= BREATH,
         Request::Ping | Request::Choices => true,
     }
 }

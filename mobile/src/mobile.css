@@ -343,3 +343,23 @@ html[data-large] .ask-sheet.MuiDrawer-paper { overflow-y: auto; max-height: calc
 html[data-large] .ask-pip { display: none; }
 html[data-large] .ask-sheet > * { flex-shrink: 0; }
 html[data-large] .drafts .file { max-width: 260px; }
+
+/* Talking to Pip, and hearing her */
+.composer[data-listening] > :not(.listening, .drafts) { display: none; }
+.composer[data-listening] { box-shadow: 0 0 0 1.5px var(--oh-lamp), var(--oh-shadow-card); }
+.listening { flex: 1; min-width: 0; }
+.heard { max-height: 34vh; overflow-y: auto; padding: 10px 12px 8px; font-size: calc(20px * var(--text, 1)); line-height: 1.4; overflow-wrap: anywhere; -webkit-text-size-adjust: none; text-size-adjust: none; }
+.heard span, .heard i { color: var(--oh-label-2); }
+.heard i { font-style: normal; }
+.listening-bar { display: flex; align-items: center; gap: 2px; }
+.voice-feather { flex: 1; min-width: 0; overflow: hidden; padding: 4px 0; }
+.voice-feather svg { max-width: 100%; height: auto; }
+.voice-feather [data-ink-edge] { transition: transform 140ms linear; }
+.listening-bar time { font-size: 15px; color: var(--oh-label-2); font-variant-numeric: tabular-nums; padding: 0 2px 0 6px; }
+.listening-bar .add[aria-pressed="false"] { color: var(--oh-label-2); }
+.listening-bar .add:disabled { opacity: 0.4; }
+.composer-fix { flex-basis: 100%; justify-content: flex-start; min-height: 44px; margin: -4px 12px; font: inherit; font-size: 15px; font-weight: 600; color: var(--oh-accent); }
+.read, .hush { min-height: 44px; gap: 6px; font: inherit; font-size: 15px; color: var(--oh-label-2); }
+.read { justify-self: start; margin: -8px 0 -6px; }
+.read .MuiSvgIcon-root, .hush .MuiSvgIcon-root { font-size: 20px; }
+.hush { margin-left: auto; color: var(--oh-accent); font-weight: 600; }

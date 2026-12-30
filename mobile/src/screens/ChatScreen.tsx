@@ -2,10 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { ButtonBase, IconButton } from "@mui/material";
 import ArrowBackRounded from "@mui/icons-material/ArrowBackIosNewRounded";
 import ExpandMoreRounded from "@mui/icons-material/ExpandMoreRounded";
+import StopRounded from "@mui/icons-material/StopRounded";
+import VolumeUpRounded from "@mui/icons-material/VolumeUpRounded";
 import type { PipState } from "../../../src/art/pip/Pip";
 import { Feather } from "../art/Feather";
 import type { Ask, Entry, Step } from "../link/link";
 import { useLink, useMac } from "../link/LinkContext";
+import { voice } from "../voice/core";
+import { answerSoFar, answersAloud, mouth, pickedVoice, useReading, voiceFor } from "../voice/mouth";
 import { Bird } from "./Bird";
 import { Composer } from "./Composer";
 import { Files } from "./Files";
@@ -56,6 +60,27 @@ export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => vo
     return () => link.open(null);
   }, [link, id]);
 
+  const reading = useReading();
+  const [canSpeak, setCanSpeak] = useState(false);
+  useEffect(() => {
+    let here = true;
+    voice.can().then((yes) => here && setCanSpeak(yes), () => {});
+    return () => void (here = false);
+  }, []);
+  const by = voiceFor(mac.awake ? (choices?.voices ?? []) : [], pickedVoice());
+  // The answer to a question that was asked aloud.
+  const entries = chat?.entries;
+  useEffect(() => {
+    if (entries && mouth.expects(id)) mouth.feed(id, answerSoFar(entries), !busy, by);
+  }, [id, entries, busy, by]);
+  useEffect(() => {
+    if (ask) mouth.aside(id, "I need your yes for this one.", by);
+    // Once for each question.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, ask?.id]);
+  // Going away ends it.
+  useEffect(() => () => mouth.stop(), [id]);
+
   // Not read yet, or gone from the Mac.
   if (!chat)
     return (
@@ -67,11 +92,11 @@ export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => vo
     );
   const who = chat.who?.assistant;
   const name = who?.name ?? "Pip";
-  const by = chat.who?.model?.name ?? ((chat.fresh && who?.model) || chat.madeBy || `On ${mac.name}`);
+  const model = chat.who?.model?.name ?? ((chat.fresh && who?.model) || chat.madeBy || `On ${mac.name}`);
   const last = chat.entries[chat.entries.length - 1];
   const writing = last?.from === "pip" && last.writing;
   const mood: PipState = !mac.awake && !mac.looking ? "dreaming" : cheer ? "done" : ask || typing ? "listening" : writing ? "working" : busy ? "thinking" : "idle";
-  const status = !mac.awake ? (mac.looking ? "Looking for your Mac" : "Asleep until your Mac is back") : ask ? `${name} is waiting for you` : writing ? "" : busy ? chat.status || "Thinking it over" : "";
+  const status = !mac.awake ? (mac.looking ? "Looking for your Mac" : "Asleep until your Mac is back") : ask ? `${name} is waiting for you` : reading ? (reading.getting ? "Getting ready to read" : "Reading to you") : writing ? "" : busy ? chat.status || "Thinking it over" : "";
 
   return (
     <main className="screen chat">
@@ -80,8 +105,8 @@ export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => vo
         <div>
           <h1 className="oh-display">{chat.title}</h1>
           {choices
-            ? <ButtonBase className="who" onClick={() => setChoosing(true)} aria-label={`${name} answers. Change`}><span>{who ? `${name}, ${by}` : by}</span><ExpandMoreRounded aria-hidden /></ButtonBase>
-            : <p>{by}</p>}
+            ? <ButtonBase className="who" onClick={() => setChoosing(true)} aria-label={`${name} answers. Change`}><span>{who ? `${name}, ${model}` : model}</span><ExpandMoreRounded aria-hidden /></ButtonBase>
+            : <p>{model}</p>}
         </div>
       </header>
       <div
@@ -93,7 +118,14 @@ export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => vo
         }}
       >
         <div className="entries" role="log">
-          {chat.entries.map((e) => <EntryView key={e.id} entry={e} />)}
+          {chat.entries.map((e, i) => (
+            <EntryView
+              key={e.id}
+              entry={e}
+              reading={reading?.id === e.id}
+              onRead={canSpeak && !busy && endsTurn(chat.entries, i) ? () => (reading?.id === e.id ? mouth.stop() : e.from === "pip" && mouth.read(e.id, e.text, by)) : undefined}
+            />
+          ))}
         </div>
         {chat.missing && !mac.looking && (
           <p className="note missing">This chat isn’t on your phone, which keeps only the latest ones. It opens when your Mac is back.</p>
@@ -110,6 +142,7 @@ export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => vo
         <div className="chat-pip" role="status">
           <Bird who={who} size={84} state={mood} id="chat" />
           <span>{status}</span>
+          {reading?.id === id && <ButtonBase className="hush" onClick={() => mouth.stop()}><StopRounded aria-hidden />Stop reading</ButtonBase>}
         </div>
       </div>
       <WhoSheet open={choosing} chat={chat} who={chat.who ?? { assistant: null, model: null }} onClose={() => setChoosing(false)} />
@@ -118,10 +151,12 @@ export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => vo
         busy={busy}
         onStop={() => link.stop(id)}
         onTyping={setTyping}
-        onSend={(text, files) => {
+        onSend={(text, files, spoken) => {
           stuck.current = true;
           setSent((n) => n + 1);
           link.send(id, text, files);
+          if (spoken && mac.awake && answersAloud()) mouth.expect(id);
+          else mouth.stop();
         }}
       />
       {sent > 0 && <span key={sent} className="sent-feather" aria-hidden><Feather width={110} seed={sent + 6} /></span>}
@@ -131,7 +166,10 @@ export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => vo
 
 const WAITS = { mac: "Waiting for your Mac", pip: "Pip reads this next", update: "Waiting for a newer Outrein on your Mac", sending: "Sending" };
 
-function EntryView({ entry }: { entry: Entry }) {
+/** Pip's last words before the person's next. */
+const endsTurn = (all: Entry[], i: number) => all[i].from === "pip" && (i === all.length - 1 || all[i + 1].from === "person");
+
+function EntryView({ entry, reading, onRead }: { entry: Entry; reading: boolean; onRead?: () => void }) {
   const link = useLink();
   if (entry.from === "person")
     return (
@@ -148,6 +186,12 @@ function EntryView({ entry }: { entry: Entry }) {
   return (
     <div className="answer selectable" aria-busy={entry.writing}>
       <Words text={entry.text} />
+      {onRead && (
+        <ButtonBase className="read" onClick={onRead}>
+          {reading ? <StopRounded aria-hidden /> : <VolumeUpRounded aria-hidden />}
+          {reading ? "Stop reading" : "Read aloud"}
+        </ButtonBase>
+      )}
     </div>
   );
 }

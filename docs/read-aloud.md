@@ -28,6 +28,10 @@ Without the natural voice, Pip uses the ones macOS has. The standard ones sound 
 
 Apple keeps the Siri voices for itself, so they aren't in the list.
 
+## On your iPhone
+
+The phone app has **Read aloud** too. This Mac makes the natural voice and sends the sound to your phone over their own encrypted link. Without it, the iPhone's own voice speaks. See [mobile/README.md](../mobile/README.md#dictate-and-listen).
+
 ## Good to know
 
 - Pip says "the code is on screen" instead of reading code, and does the same for tables and formulas. Links are read by their name.

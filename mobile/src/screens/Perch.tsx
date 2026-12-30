@@ -6,6 +6,7 @@ import { Feather } from "../art/Feather";
 import { Land } from "../art/Land";
 import type { Ask } from "../link/link";
 import { useLink, useMac } from "../link/LinkContext";
+import { answersAloud, mouth } from "../voice/mouth";
 import { Bird } from "./Bird";
 import { Composer } from "./Composer";
 import { MacSheet } from "./MacSheet";
@@ -94,8 +95,9 @@ export function Perch({ onAsk, onChat }: { onAsk: (ask: Ask) => void; onChat: (i
       <Composer
         placeholder={!away ? `Ask ${name}` : `Leave ${name} a note`}
         onTyping={setTyping}
-        onSend={(text, files) => {
+        onSend={(text, files, spoken) => {
           const id = link.send(null, text, files);
+          if (spoken && !away && answersAloud()) mouth.expect(id);
           if (!away) onChat(id);
         }}
       />

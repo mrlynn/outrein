@@ -22,6 +22,7 @@ use super::{hub, view};
 use crate::agent::{ChatEvent, RunArgs};
 use crate::awake::{Awake, When};
 use crate::error::{AppError, AppResult};
+use crate::speak::natural;
 use crate::{AppState, auto, db, menubar, place, profiles, secrets, vision};
 
 const SETTING: &str = "phones";
@@ -880,6 +881,16 @@ fn please(
                         None => Some("Something went wrong.".into()),
                     }
                 }
+                Request::Sound { id, text, voice } => {
+                    match sound(host.state(), &text, &voice).await {
+                        Ok(wav) => {
+                            let data = B64.encode(wav.as_slice());
+                            let _ = done.send(ToPhone::Sound { id, data }).await;
+                            None
+                        }
+                        Err(why) => Some(why),
+                    }
+                }
                 Request::Bring {
                     file,
                     name,
@@ -927,6 +938,24 @@ fn please(
         };
         let _ = done.send(ToPhone::Done { re, error }).await;
     });
+}
+
+/// Words in Pip's natural voice. The phone's own voice says them when there is
+/// a reason not to.
+async fn sound(state: &AppState, text: &str, voice: &str) -> Result<Arc<Vec<u8>>, String> {
+    let voice = natural::voice_of(voice).ok_or("That voice isn't on your Mac.")?;
+    if natural::resting() {
+        return Err("The natural voice didn't work a moment ago.".into());
+    }
+    natural::sound(&state.data_dir, text.trim(), voice, 1.0)
+        .await
+        .map_err(|no| match no {
+            natural::No::Loading => "The natural voice is still loading.".into(),
+            natural::No::Failed(why) => {
+                natural::failed(why.clone());
+                why
+            }
+        })
 }
 
 /// The link was new since they were brought.
@@ -1222,6 +1251,7 @@ mod tests {
                         ToPhone::Home(home) => self.home = home,
                         ToPhone::Kept(chat) => self.kept.push(chat),
                         ToPhone::Choices(all) => self.choices = all,
+                        ToPhone::Sound { .. } => panic!("no voice is here"),
                         ToPhone::Done { re, error } => {
                             self.done.insert(re, error);
                         }
@@ -1611,7 +1641,11 @@ mod tests {
         let model = |name: &str| json!({ "name": name, "size": 6_600_000_000_u64 });
         let models = json!([model("qwen3.5:9b"), model("gemma4:12b")]);
         let (url, _) = fake_ollama_with(says.collect(), Some(models)).await;
-        let state = state_for(&url);
+        let mut state = state_for(&url);
+        // A copy of a data folder with the natural voice in it.
+        if let Ok(voice) = std::env::var("OUTREIN_PHONE_VOICE") {
+            state.data_dir = voice.into();
+        }
         let ws = workspace_with("seeds.txt", "beans, peas, tomatoes");
         {
             let conn = state.db.lock().unwrap();

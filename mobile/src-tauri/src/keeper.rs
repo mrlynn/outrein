@@ -14,6 +14,7 @@ use serde::Serialize;
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 
 use crate::keep::{self, Mac};
+use crate::voice::Sounds;
 
 /// The person may first have to let the phone use the network.
 const PAIRING_FOR: Duration = Duration::from_secs(45);
@@ -82,6 +83,8 @@ pub struct Keeper {
     turn: watch::Sender<u64>,
     invited: Mutex<Option<Invite>>,
     wake: Notify,
+    /// What the Mac said aloud, until it is played.
+    pub sounds: Sounds,
 }
 
 enum End {
@@ -100,6 +103,7 @@ impl Keeper {
             turn: watch::Sender::new(0),
             invited: Mutex::default(),
             wake: Notify::new(),
+            sounds: Sounds::default(),
         })
     }
 
@@ -340,6 +344,7 @@ impl Keeper {
                             let _ = done.send(error.map_or(Ok(()), Err));
                         }
                     }
+                    Some(ToPhone::Sound { id, data }) if *met => self.sounds.came(&id, &data),
                     Some(ToPhone::Words { words }) if pairing => self.say(News::Words { words }),
                     Some(ToPhone::Refused { why }) => return End::Refused(match why {
                         Refusal::Stranger => Why::Removed,

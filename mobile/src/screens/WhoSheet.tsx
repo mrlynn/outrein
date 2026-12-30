@@ -46,7 +46,7 @@ export function WhoSheet({ open, chat, who, onClose }: { open: boolean; chat?: C
   );
 }
 
-function Choice({ on, title, about, bird, onPick }: { on: boolean; title: string; about: string; bird?: ReactNode; onPick: () => void }) {
+export function Choice({ on, title, about, bird, onPick }: { on: boolean; title: string; about: string; bird?: ReactNode; onPick: () => void }) {
   return (
     <ButtonBase role="radio" aria-checked={on} className="row choice" onClick={onPick}>
       {bird && <span className="choice-bird">{bird}</span>}
