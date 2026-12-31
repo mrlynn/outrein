@@ -629,6 +629,181 @@ async fn the_model_is_one_that_answers_quickly() {
     );
 }
 
+#[tokio::test]
+async fn saved_chats_can_be_listed_loaded_and_continued_after_a_restart() {
+    let (url, seen) = fake_ollama_with(
+        vec![reply(&["First."]), reply(&["Second."]), reply(&["Third."])],
+        Some(installed(&["m"])),
+    )
+    .await;
+    let state = state_for(&url);
+    profiles::install_starters(&state.db.lock().unwrap()).unwrap();
+    set_assistant(&state, "Wren", "You write.", "ollama::m");
+    let assistant = profiles::list(&state.db.lock().unwrap())
+        .unwrap()
+        .into_iter()
+        .find(|p| p.name == "Wren")
+        .unwrap()
+        .id;
+    let mut chat = String::new();
+    with(&state, async |app| {
+        let ask = json!({ "id": 1, "type": "ask", "text": "Hello there", "assistant": "Wren" });
+        let (_, done) = app.ask(ask).await;
+        chat = done["chat"].as_str().unwrap().to_string();
+        let (_, ready) = app.ask(json!({ "id": 2, "type": "chats" })).await;
+        assert_eq!(ready["type"], "ready", "{ready}");
+        let listed = ready["chats"].as_array().unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0]["id"], chat);
+        assert_eq!(listed[0]["title"], "Hello there");
+        assert_eq!(listed[0]["assistant"], assistant);
+        assert!(listed[0]["updated"].as_str().unwrap().len() > 8);
+        assert_eq!(ready["more"], false);
+    })
+    .await;
+
+    with(&state, async |app| {
+        let (_, ready) = app.ask(json!({ "id": 1, "type": "chats" })).await;
+        assert_eq!(ready["chats"][0]["id"], chat);
+        let (_, loaded) = app
+            .ask(json!({ "id": 2, "type": "load", "chat": chat }))
+            .await;
+        assert_eq!(loaded["type"], "done", "{loaded}");
+        assert_eq!(loaded["chat"], chat);
+        assert_eq!(loaded["assistant"], assistant);
+        assert_eq!(
+            loaded["messages"],
+            json!([
+                { "role": "user", "text": "Hello there" },
+                { "role": "assistant", "text": "First." }
+            ])
+        );
+        let again = json!({ "id": 3, "type": "ask", "text": "And now?", "chat": chat });
+        let (text, more) = app.ask(again).await;
+        assert_eq!(text, "Second.");
+        assert_eq!(more["chat"], chat);
+    })
+    .await;
+
+    with(&state, async |app| {
+        // Continuing after a restart does not need load first.
+        let again = json!({ "id": 1, "type": "ask", "text": "Once more", "chat": chat });
+        assert_eq!(app.ask(again).await.0, "Third.");
+        let (_, ready) = app
+            .ask(json!({ "id": 2, "type": "chats", "limit": 1, "offset": 0 }))
+            .await;
+        assert_eq!(ready["chats"].as_array().unwrap().len(), 1);
+    })
+    .await;
+
+    let sent = chat_requests(&seen);
+    let said: Vec<_> = sent[2]["messages"].as_array().unwrap()[1..]
+        .iter()
+        .map(|m| m["content"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        said,
+        ["Hello there", "First.", "And now?", "Second.", "Once more"]
+    );
+}
+
+#[tokio::test]
+async fn chats_from_the_app_unsaved_deleted_or_busy_stay_out() {
+    let (url, _) = fake_ollama_with(
+        vec![reply(&["Kept."]), reply(&["Gone."])],
+        Some(installed(&["m"])),
+    )
+    .await;
+    let state = state_for(&url);
+    let app_chat = {
+        let conn = state.db.lock().unwrap();
+        let chat = db::create_conversation(&conn, Some("ollama::m".into()), None).unwrap();
+        db::insert_message(&conn, &chat.id, "user", "From the app", None).unwrap();
+        chat.id
+    };
+    let mut saved = String::new();
+    with(&state, async |app| {
+        let (_, done) = app
+            .ask(json!({ "id": 1, "type": "ask", "text": "Keep this" }))
+            .await;
+        saved = done["chat"].as_str().unwrap().to_string();
+        let (_, secret) = app
+            .ask(json!({ "id": 2, "type": "ask", "text": "Secret", "save": false }))
+            .await;
+        let unsaved = secret["chat"].as_str().unwrap().to_string();
+
+        let (_, ready) = app.ask(json!({ "id": 3, "type": "chats" })).await;
+        let ids: Vec<_> = ready["chats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["id"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(ids, [saved.clone()]);
+        assert!(!ids.iter().any(|id| id == &app_chat || id == &unsaved));
+
+        for (i, chat) in [app_chat.as_str(), unsaved.as_str(), "missing"]
+            .into_iter()
+            .enumerate()
+        {
+            let load = json!({ "id": 10 + i, "type": "load", "chat": chat });
+            assert_eq!(app.ask(load).await.1["code"], "no-chat");
+            let ask = json!({ "id": 20 + i, "type": "ask", "text": "Hi", "chat": chat });
+            assert_eq!(app.ask(ask).await.1["code"], "no-chat");
+        }
+    })
+    .await;
+
+    db::delete_conversation(&state.db.lock().unwrap(), &saved).unwrap();
+    with(&state, async |app| {
+        let (_, ready) = app.ask(json!({ "id": 1, "type": "chats" })).await;
+        assert!(ready["chats"].as_array().unwrap().is_empty());
+        assert_eq!(
+            app.ask(json!({ "id": 2, "type": "load", "chat": saved }))
+                .await
+                .1["code"],
+            "no-chat"
+        );
+        assert_eq!(
+            app.ask(json!({ "id": 3, "type": "ask", "text": "Hi", "chat": saved }))
+                .await
+                .1["code"],
+            "no-chat"
+        );
+    })
+    .await;
+
+    let (url, _) = fake_ollama_with(vec![reply(&["Busy."])], Some(installed(&["m"]))).await;
+    let state = state_for(&url);
+    let mut busy = String::new();
+    with(&state, async |app| {
+        let (_, done) = app
+            .ask(json!({ "id": 1, "type": "ask", "text": "Hold this" }))
+            .await;
+        busy = done["chat"].as_str().unwrap().to_string();
+    })
+    .await;
+    let held = crate::runtime::conversation_lock(&state, &busy).unwrap();
+    with(&state, async |app| {
+        assert_eq!(
+            app.ask(json!({ "id": 1, "type": "load", "chat": busy }))
+                .await
+                .1["code"],
+            "busy"
+        );
+        assert_eq!(
+            app.ask(json!({ "id": 2, "type": "ask", "text": "Hi", "chat": busy }))
+                .await
+                .1["code"],
+            "busy"
+        );
+        let (_, ready) = app.ask(json!({ "id": 3, "type": "chats" })).await;
+        assert_eq!(ready["chats"][0]["id"], busy);
+    })
+    .await;
+    drop(held);
+}
+
 #[test]
 fn there_is_one_seat() {
     let dir = tempfile_dir();

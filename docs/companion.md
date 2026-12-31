@@ -28,6 +28,8 @@ Each message to Outrein has an `id`, a number the other app picks, and a `type`.
 | `ask` | See below | `text` messages as the answer is written, then `done` |
 | `say` | See below | `sound` messages, one for each piece, then `done` |
 | `stop` | `of`: the `id` of a `warm`, `ask` or `say` | `done` for the stop, and `done` with `stopped: true` for the request, if it was still going |
+| `chats` | `limit` (optional, 1 to 100, default 20), `offset` (optional, default 0) | `ready`, with `chats` newest first and `more` if another page remains |
+| `load` | `chat`: the id of a saved companion chat | `done`, with that chat's messages. After this, `ask` may go on with it |
 
 `ask` takes:
 
@@ -36,7 +38,7 @@ Each message to Outrein has an `id`, a number the other app picks, and a `type`.
 | `text` | The question, up to 20,000 bytes |
 | `assistant` | An assistant's id or name. Its instructions are used, and its model if that is on this Mac. |
 | `job` | Who is speaking and what they are for, up to 2,000 bytes, such as `You are Wren. You help with writing.` |
-| `chat` | The chat to go on with, from an earlier `done`. Leave it out to start a new one. |
+| `chat` | The chat to go on with, from an earlier `done` or from `chats`. Leave it out to start a new one. A saved chat a companion began can be continued after this command has restarted. |
 | `think` | `true` lets the model think first. Off by default, because thinking is silence. The thinking itself is never sent. |
 | `save` | `true`, the default, keeps the chat in Outrein, in Recents. With `false` the chat is only in memory and is gone when the command stops. |
 
@@ -52,6 +54,10 @@ The last `done` of an `ask` has `chat`, `saved`, `model` and `stopped`. If an an
 
 Each `sound` has the `text` of one piece and its `wav`, a whole WAV file in Base64. Play them in the order they come. A sentence can be sent while the answer is still being written: the voice has an engine of its own, which leaves the graphics chip to the model. So send each sentence as soon as it is complete, and it is said without a gap.
 
+`chats` lists only chats a companion saved (`save` left on). Unsaved chats, and chats begun in the app, are left out. Each item has `id`, `title`, `assistant` (the assistant's id, or null) and `updated`. Chats saved before Outrein marked companion chats are not listed.
+
+`load` returns `chat`, `title`, `assistant`, `updated` and `messages`. Each message has `role` (`user` or `assistant`) and `text`. Thinking is left out.
+
 ```json
 {"id":1,"type":"hello","version":1}
 {"id":1,"type":"hello","version":1,"outrein":"0.8.0"}
@@ -62,6 +68,10 @@ Each `sound` has the `text` of one piece and its `wav`, a whole WAV file in Base
 {"id":3,"type":"say","text":"Use \"Tom and I\" when you two do something.","voice":"Emma"}
 {"id":3,"type":"sound","text":"Use \"Tom and I\" when you two do something.","wav":"UklGR…"}
 {"id":3,"type":"done","voice":"kokoro:bf_emma"}
+{"id":4,"type":"chats","limit":20}
+{"id":4,"type":"ready","chats":[{"id":"5f0c…","title":"Is it Tom and I, or Tom and me?","assistant":null,"updated":"2026-12-31T12:00:00+00:00"}],"more":false}
+{"id":5,"type":"load","chat":"5f0c…"}
+{"id":5,"type":"done","chat":"5f0c…","title":"Is it Tom and I, or Tom and me?","assistant":null,"updated":"2026-12-31T12:00:00+00:00","messages":[{"role":"user","text":"Is it Tom and I, or Tom and me?"},{"role":"assistant","text":"Use \"Tom and I\" when you two do something."}]}
 ```
 
 ## Problems
@@ -73,7 +83,7 @@ A `problem` has a `code` to act on and a `message` to show.
 | `version` | This Outrein speaks another version, given in `version` |
 | `no-model` | There is no chat model on this Mac yet |
 | `no-assistant` | No assistant has that id or name |
-| `no-chat` | The chat was deleted, was begun elsewhere, or was kept differently. Start a new one. |
+| `no-chat` | The chat was deleted, was begun elsewhere, was kept differently, or was saved before companion chats were marked. Start a new one. |
 | `busy` | The chat is in use in the app right now |
 | `no-voice` | The natural voice isn't downloaded, or there is none by that name. Use one of the Mac's own. |
 | `loading` | The voice is still loading after eight seconds. It goes on loading, so a later `say` will work. |
@@ -82,11 +92,12 @@ A `problem` has a `code` to act on and a `message` to show.
 | `bad-request` | The message can't be read, or `hello` hasn't come yet |
 | `failed` | Anything else, such as an engine that wouldn't start |
 
-Within version 1 a message may gain a field, so ignore the ones you don't know.
+Within version 1 a message may gain a field, so ignore the ones you don't know. A new message type, such as `chats` or `load`, is a `bad-request` on an older Outrein. Stay on version 1, and treat that `bad-request` as "this Outrein can't list chats yet".
 
 ## Good to know
 
 - **Which model answers.** The assistant's own. Otherwise the one last used in a chat, or else the biggest one here, with the built-in engine's first. Those have to fit in a quarter of this Mac's memory, so the answer starts quickly. If none does, the smallest answers.
 - **One at a time.** Questions wait for each other, and so do sentences. Only one companion can be connected at a time. A second one waits five seconds for the first to close, then stops with an error.
 - **Its own engine.** With the built-in engine, the command starts one beside the app's, so a model can be in memory twice while both are in use. An idle model unloads after ten minutes.
+- **Saved chats.** A chat kept with `save` is marked as a companion chat. `chats` and `load` show only those. The user's other chats in Outrein stay private to the app. Unsaved chats live only in memory and are never listed.
 - **Restoring a backup.** Quit the other app first. Like any `outrein` command, this one holds on to the data folder while it runs.

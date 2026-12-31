@@ -309,7 +309,7 @@ The etched Pip at the top of this page is cut from `brand/outrein/engraved-refer
 
 ### Headless
 
-The same binary runs prompts, probes, Lab experiments and card re-runs without a window and prints JSON, for scripts, cron and CI. Install the command from **Outrein › Install Command Line Tool…**, or see [docs/headless.md](docs/headless.md):
+The same binary runs prompts, probes, Lab experiments and card re-runs without a window and prints JSON, for scripts, cron and CI. Another app on this Mac can also ask a local model through `outrein companion`, and list or reopen the chats it saved. See [docs/companion.md](docs/companion.md). Install the command from **Outrein › Install Command Line Tool…**, or see [docs/headless.md](docs/headless.md):
 
 ```sh
 outrein probes -m ollama::qwen3:8b --all --min-pass-rate 0.7
