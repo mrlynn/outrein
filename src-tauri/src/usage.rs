@@ -1,13 +1,37 @@
-//! What chats cost, one row per model step: tokens in and out, the model's
+//! What chats cost, one row per model invocation: tokens in and out, the model's
 //! own time, and wall-clock time. Locally tokens are free and time isn't, so
 //! the project page leads with time.
 
 use rusqlite::{Connection, params};
 use serde::Serialize;
 
+#[cfg(test)]
+#[path = "usage_accounting_tests.rs"]
+mod accounting_tests;
+
 use crate::db;
 use crate::error::AppResult;
 use crate::ollama::TurnStats;
+
+tokio::task_local! {
+    static REQUESTS: std::sync::Arc<std::sync::atomic::AtomicU64>;
+}
+
+/// Scope one model invocation without sharing counters across concurrent chats.
+pub async fn count_requests<F: std::future::Future>(future: F) -> (F::Output, u64) {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    };
+    let count = Arc::new(AtomicU64::new(0));
+    let result = REQUESTS.scope(count.clone(), future).await;
+    (result, count.load(Ordering::Relaxed))
+}
+
+/// Called immediately before attempting a chat HTTP request, never for discovery.
+pub(crate) fn request_started() {
+    let _ = REQUESTS.try_with(|count| count.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+}
 
 /// Records one model step. Servers that don't report a number leave it empty.
 pub fn record(
@@ -17,13 +41,32 @@ pub fn record(
     stats: &TurnStats,
     wall_ms: u64,
 ) -> AppResult<()> {
+    record_step(
+        conn,
+        conversation,
+        model,
+        stats,
+        wall_ms,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+}
+
+/// Several invocations (routing or tool-mode fallback) may share one step.
+pub fn record_step(
+    conn: &Connection,
+    conversation: &str,
+    model: &str,
+    stats: &TurnStats,
+    wall_ms: u64,
+    logical_step_id: &str,
+) -> AppResult<()> {
     let model_ms = match (stats.prompt_eval_duration, stats.eval_duration) {
         (None, None) => stats.total_duration.map(|ns| ns / 1_000_000),
         (p, e) => Some((p.unwrap_or(0) + e.unwrap_or(0)) / 1_000_000),
     };
     conn.execute(
-        "INSERT INTO usage (conversation_id, model, prompt_tokens, output_tokens, model_ms, wall_ms, created_at, load_ms, prompt_ms, output_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        "INSERT INTO usage (conversation_id, model, prompt_tokens, output_tokens, model_ms, wall_ms, created_at, load_ms, prompt_ms, output_ms, model_requests, logical_step_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             conversation,
             model,
@@ -35,6 +78,8 @@ pub fn record(
             stats.load_duration.map(|ns| (ns / 1_000_000) as i64),
             stats.prompt_eval_duration.map(|ns| (ns / 1_000_000) as i64),
             stats.eval_duration.map(|ns| (ns / 1_000_000) as i64),
+            stats.model_requests.map(|n| n as i64),
+            logical_step_id,
         ],
     )?;
     Ok(())
@@ -105,6 +150,9 @@ pub fn pace(conn: &Connection, model: &str) -> AppResult<Pace> {
 #[serde(rename_all = "camelCase")]
 pub struct Totals {
     pub steps: u64,
+    /// Known physical requests; old records do not invent a request count.
+    pub model_requests: u64,
+    pub untracked_steps: u64,
     pub prompt_tokens: u64,
     pub output_tokens: u64,
     pub model_ms: u64,
@@ -121,7 +169,7 @@ pub struct ProjectUsage {
 fn totals(conn: &Connection, project: &str, since: Option<&str>) -> AppResult<Totals> {
     let since = since.unwrap_or("");
     Ok(conn.query_row(
-        "SELECT COUNT(*), COALESCE(SUM(u.prompt_tokens), 0), COALESCE(SUM(u.output_tokens), 0), COALESCE(SUM(u.model_ms), 0), COALESCE(SUM(u.wall_ms), 0)
+        "SELECT COUNT(DISTINCT COALESCE(u.logical_step_id, 'legacy:' || u.id)), COALESCE(SUM(u.prompt_tokens), 0), COALESCE(SUM(u.output_tokens), 0), COALESCE(SUM(u.model_ms), 0), COALESCE(SUM(u.wall_ms), 0), COALESCE(SUM(u.model_requests), 0), COUNT(DISTINCT CASE WHEN u.model_requests IS NULL THEN COALESCE(u.logical_step_id, 'legacy:' || u.id) END)
          FROM usage u JOIN conversations c ON c.id = u.conversation_id
          WHERE c.project_id = ?1 AND u.created_at >= ?2",
         params![project, since],
@@ -132,6 +180,8 @@ fn totals(conn: &Connection, project: &str, since: Option<&str>) -> AppResult<To
                 output_tokens: r.get::<_, i64>(2)? as u64,
                 model_ms: r.get::<_, i64>(3)? as u64,
                 wall_ms: r.get::<_, i64>(4)? as u64,
+                model_requests: r.get::<_, i64>(5)? as u64,
+                untracked_steps: r.get::<_, i64>(6)? as u64,
             })
         },
     )?)
@@ -195,13 +245,15 @@ fn shares(conn: &Connection, sql: &str, project: &str) -> AppResult<Vec<Share>> 
                 output_tokens: r.get::<_, i64>(5)? as u64,
                 model_ms: r.get::<_, i64>(6)? as u64,
                 wall_ms: r.get::<_, i64>(7)? as u64,
+                model_requests: r.get::<_, i64>(8)? as u64,
+                untracked_steps: r.get::<_, i64>(9)? as u64,
             },
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-const SUMS: &str = "COUNT(*), COALESCE(SUM(u.prompt_tokens), 0), COALESCE(SUM(u.output_tokens), 0), COALESCE(SUM(u.model_ms), 0), COALESCE(SUM(u.wall_ms), 0)";
+const SUMS: &str = "COUNT(DISTINCT COALESCE(u.logical_step_id, 'legacy:' || u.id)), COALESCE(SUM(u.prompt_tokens), 0), COALESCE(SUM(u.output_tokens), 0), COALESCE(SUM(u.model_ms), 0), COALESCE(SUM(u.wall_ms), 0), COALESCE(SUM(u.model_requests), 0), COUNT(DISTINCT CASE WHEN u.model_requests IS NULL THEN COALESCE(u.logical_step_id, 'legacy:' || u.id) END)";
 
 pub fn breakdown(conn: &Connection, project: &str) -> AppResult<Breakdown> {
     let chats = shares(
@@ -223,7 +275,7 @@ pub fn breakdown(conn: &Connection, project: &str) -> AppResult<Breakdown> {
     let today = chrono::Utc::now().date_naive();
     let since = (today - chrono::Duration::days(DAYS - 1)).to_string();
     let mut st = conn.prepare(
-        "SELECT substr(u.created_at, 1, 10) AS d, COALESCE(SUM(u.model_ms), 0), COUNT(*)
+        "SELECT substr(u.created_at, 1, 10) AS d, COALESCE(SUM(u.model_ms), 0), COUNT(DISTINCT COALESCE(u.logical_step_id, 'legacy:' || u.id))
          FROM usage u JOIN conversations c ON c.id = u.conversation_id
          WHERE c.project_id = ?1 AND u.created_at >= ?2 GROUP BY d",
     )?;

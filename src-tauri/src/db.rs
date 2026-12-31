@@ -1070,6 +1070,10 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     // v57: what each file looked like when the turn was done with it, so that
     // "Revert this turn" can tell when it has changed since.
     "ALTER TABLE checkpoints ADD COLUMN after_hash TEXT;",
+    // v58: physical model requests are separate from logical harness steps.
+    // Historical request counts remain unknown rather than guessed.
+    "ALTER TABLE usage ADD COLUMN model_requests INTEGER;
+     ALTER TABLE usage ADD COLUMN logical_step_id TEXT;",
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

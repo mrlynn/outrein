@@ -1,0 +1,1 @@
+- Usage totals now distinguish logical agent steps from physical model requests, including retries and tool-mode fallback. Known token usage survives failed, interrupted, and stopped replies without double-counting cumulative server updates. Older request counts stay explicitly untracked.

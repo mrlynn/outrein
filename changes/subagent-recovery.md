@@ -1,0 +1,1 @@
+- Subagents now recover from empty replies, malformed tool batches, and output limits within their existing eight-step budget. Rejected calls never execute, recovery output is capped, and native-tool fallback counts toward the same limit.
