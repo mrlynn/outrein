@@ -161,3 +161,154 @@ async fn user_stop_keeps_usage_already_reported() {
     assert_eq!((rows[0].1, rows[0].2), (Some(19), Some(4)));
     assert_eq!(rows[0].0, Some(1));
 }
+
+#[tokio::test]
+async fn compaction_routing_and_fallback_share_step_but_preserve_all_usage() {
+    let reply = |message: Value, n: u64| {
+        format!(
+            "{}\n",
+            json!({
+                "message": message, "done": true, "prompt_eval_count": n * 10, "eval_count": n
+            })
+        )
+    };
+    let call = |name: &str, arguments: Value| {
+        json!({"role":"assistant", "content":"",
+        "tool_calls":[{"function":{"name":name,"arguments":arguments}}]})
+    };
+    let (url, seen) = tests::fake_ollama(vec![
+        reply(call("read_file", json!({"path":"a.txt"})), 1),
+        reply(call("read_file", json!({"path":"b.txt"})), 2),
+        reply(call("read_file", json!({"path":"b.txt"})), 3),
+        reply(
+            json!({"role":"assistant","content":"## Facts learned\na.txt is all A."}),
+            4,
+        ),
+        // After compaction the heavy model proposes more exploration, so
+        // the router discards this batch and reruns on the fast model.
+        reply(call("read_file", json!({"path":"discarded.txt"})), 5),
+        "400 {\"error\":\"model does not support tools\"}".into(),
+        reply(json!({"role":"assistant","content":"Done."}), 7),
+    ])
+    .await;
+    let state = tests::state_for(&url);
+    let ws = tests::workspace_with("a.txt", &"A".repeat(7_000));
+    std::fs::write(Path::new(&ws).join("b.txt"), "B".repeat(7_000)).unwrap();
+    let conv = {
+        let conn = state.db.lock().unwrap();
+        for model in ["ollama::base", "ollama::fast", "ollama::heavy"] {
+            db::set_setting(&conn, &context::num_ctx_key(model), "8192").unwrap();
+        }
+        let conv = db::create_conversation(&conn, None, Some(ws.clone())).unwrap();
+        let profile = crate::profiles::save(
+            &conn,
+            crate::profiles::Profile {
+                id: String::new(),
+                name: "Accounting regression".into(),
+                system_prompt: String::new(),
+                model: None,
+                fast_model: Some("ollama::fast".into()),
+                heavy_model: Some("ollama::heavy".into()),
+                verify_command: None,
+                verify_max_retries: None,
+                review_edits: false,
+                plan_first: false,
+                icon: None,
+                tagline: None,
+                look: None,
+                greeting: None,
+                tone: vec![],
+                sample: None,
+                kit: None,
+                use_tools: true,
+                allowed_tools: None,
+            },
+        )
+        .unwrap();
+        crate::profiles::set_for_conversation(&conn, &conv.id, Some(&profile.id)).unwrap();
+        conv
+    };
+    run(
+        &state,
+        RunArgs {
+            conversation_id: conv.id.clone(),
+            model: "ollama::base".into(),
+            content: "read the files".into(),
+            use_tools: true,
+            images: vec![],
+            attachments: vec![],
+        },
+        &|_| Ok(()),
+    )
+    .await
+    .unwrap();
+    let requests: Vec<Value> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(
+        requests
+            .iter()
+            .map(|r| r["model"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["fast", "heavy", "fast", "heavy", "heavy", "fast", "fast"]
+    );
+    assert!(
+        requests[3].get("tools").is_none(),
+        "compaction must actually occur"
+    );
+    assert!(requests[3].to_string().contains("Facts learned"));
+    for request in &requests[4..] {
+        assert!(
+            request.to_string().contains("a.txt is all A."),
+            "summary must survive routing and fallback"
+        );
+    }
+    assert!(requests[5].get("tools").is_some());
+    assert!(
+        requests[6].get("tools").is_none(),
+        "native-tool fallback must actually occur"
+    );
+    let conn = state.db.lock().unwrap();
+    let rows = conn.prepare("SELECT model_requests, prompt_tokens, output_tokens, logical_step_id FROM usage WHERE conversation_id=?1 ORDER BY id").unwrap()
+        .query_map([&conv.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap()
+        .collect::<Result<Vec<UsageRow>, _>>().unwrap();
+    assert_eq!(rows.len(), 7);
+    assert!(rows.iter().all(|r| r.0 == Some(1)));
+    assert_eq!(
+        rows.iter().map(|r| (r.1, r.2)).collect::<Vec<_>>(),
+        [
+            (Some(10), Some(1)),
+            (Some(20), Some(2)),
+            (Some(30), Some(3)),
+            (Some(40), Some(4)),
+            (Some(50), Some(5)),
+            (None, None),
+            (Some(70), Some(7)),
+        ]
+    );
+    assert_eq!(
+        rows.iter()
+            .map(|r| &r.3)
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        3
+    );
+    assert!(
+        rows[3..].iter().all(|r| r.3 == rows[3].3),
+        "summary, discarded route, rejection and fallback are one step"
+    );
+    assert_eq!(rows[1].3, rows[2].3);
+    let history = db::list_messages(&conn, &conv.id).unwrap();
+    assert!(
+        !history
+            .iter()
+            .any(|m| m.tool_calls.as_ref().is_some_and(|calls| calls
+                .iter()
+                .any(|c| c.arguments.to_string().contains("discarded.txt"))))
+    );
+    drop(conn);
+    std::fs::remove_dir_all(ws).unwrap();
+}

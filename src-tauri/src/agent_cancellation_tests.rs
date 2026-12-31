@@ -155,3 +155,180 @@ async fn stop_wakes_an_already_polling_approval_and_cleans_up() {
     assert!(matches!(decision, Decision::Deny));
     assert!(state.pending.lock().unwrap().is_empty());
 }
+
+// Exercise the real approval entry points, including their persistence and
+// dispatch behavior, rather than only the shared decision helper.
+async fn specialized_approval_case(kind: &str, answer: Option<Decision>, stop: bool) {
+    let state = tests::state_for("http://localhost:1");
+    let ws = if kind == "branch" {
+        crate::git::tests::repo()
+            .expect("git is required for branch regression")
+            .to_string_lossy()
+            .into_owned()
+    } else {
+        tests::workspace_with("original.txt", "original")
+    };
+    let outside = tests::workspace_with("target.txt", "original");
+    let conv = db::create_conversation(&state.db.lock().unwrap(), None, Some(ws.clone())).unwrap();
+    db::set_setting(
+        &state.db.lock().unwrap(),
+        &permission_key("write_file"),
+        "allow",
+    )
+    .unwrap();
+    let ctx = ToolCtx {
+        conv: &conv.id,
+        turn_id: "test",
+        workspace: Some(Path::new(&ws)),
+        profile: None,
+        shell: tools::ShellPolicy::platform_default(),
+        trace_key: &conv.id,
+        delegation: None,
+        subagent: None,
+        model: "m",
+        look_back: false,
+        more_tools: None,
+    };
+    let target = if kind == "folder" {
+        Path::new(&outside).join("target.txt")
+    } else {
+        Path::new(&ws).join("approval-target.txt")
+    };
+    let call = StoredToolCall {
+        id: "specialized-approval".into(),
+        name: "write_file".into(),
+        arguments: serde_json::json!({"path": target, "content": "changed"}),
+        parse_error: None,
+        diff: None,
+        note: None,
+    };
+    let app = crate::computer::AppInfo {
+        name: "Test App".into(),
+        bundle_id: "org.outrein.test-approval".into(),
+        pid: 0,
+    };
+    let cancel = AtomicBool::new(false);
+    let asks = std::sync::atomic::AtomicUsize::new(0);
+    let sink = |event| {
+        if let ChatEvent::ApprovalNeeded {
+            call_id,
+            folder,
+            app,
+            branch,
+            ..
+        } = event
+        {
+            assert_eq!(folder.is_some(), kind == "folder");
+            assert_eq!(app.is_some(), kind == "app");
+            assert_eq!(branch.is_some(), kind == "branch");
+            asks.fetch_add(1, Ordering::SeqCst);
+            if let Some(decision) = answer {
+                state
+                    .pending
+                    .lock()
+                    .unwrap()
+                    .remove(&call_id)
+                    .unwrap()
+                    .tx
+                    .send(decision)
+                    .unwrap();
+            }
+            if stop {
+                cancel.store(true, Ordering::SeqCst);
+            }
+        }
+        Ok(())
+    };
+    let clock = ToolClock::new();
+    let granted = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        if kind == "app" {
+            ask_app(&state, &ctx, &call, &app, &sink, &cancel, &clock)
+                .await
+                .unwrap()
+        } else {
+            run_one(
+                &state,
+                &ctx,
+                &call,
+                &mut Overlay::new(),
+                false,
+                &sink,
+                &cancel,
+                &clock,
+            )
+            .await
+            .unwrap()
+            .0
+        }
+    })
+    .await
+    .expect("Stop must release the actual approval waiter");
+    assert_eq!(asks.load(Ordering::SeqCst), 1);
+    assert_eq!(granted, !stop);
+    assert!(state.pending.lock().unwrap().is_empty());
+    let conn = state.db.lock().unwrap();
+    if stop {
+        assert!(
+            crate::folders::list_chat(&conn, &conv.id)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(crate::folders::list_always(&conn).unwrap().is_empty());
+        assert!(!crate::computer::granted(&conn, &conv.id, &app.bundle_id).unwrap());
+        assert!(!crate::computer::granted(&conn, "another-chat", &app.bundle_id).unwrap());
+        assert!(
+            crate::gitops::branch_choice(&conn, &conv.id)
+                .unwrap()
+                .is_none()
+        );
+        if kind == "folder" {
+            assert_eq!(std::fs::read_to_string(&target).unwrap(), "original");
+        } else {
+            assert!(!target.exists());
+        }
+        if kind == "branch" {
+            let output = std::process::Command::new("git")
+                .args(["branch", "--format=%(refname:short)"])
+                .current_dir(&ws)
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "main");
+        }
+    } else if kind == "app" {
+        assert!(crate::computer::granted(&conn, &conv.id, &app.bundle_id).unwrap());
+    } else {
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "changed");
+    }
+    drop(conn);
+    std::fs::remove_dir_all(ws).unwrap();
+    std::fs::remove_dir_all(outside).unwrap();
+}
+
+#[tokio::test]
+async fn folder_approval_stop_does_not_grant_or_write() {
+    for answer in [
+        Some(Decision::AllowFolder),
+        Some(Decision::AlwaysFolder),
+        None,
+    ] {
+        specialized_approval_case("folder", answer, true).await;
+    }
+    specialized_approval_case("folder", Some(Decision::AllowFolder), false).await;
+}
+
+#[tokio::test]
+async fn app_approval_stop_does_not_persist_access() {
+    for answer in [None, Some(Decision::AllowApp), Some(Decision::AlwaysApp)] {
+        specialized_approval_case("app", answer, true).await;
+    }
+    specialized_approval_case("app", Some(Decision::AllowApp), false).await;
+}
+
+#[tokio::test]
+async fn branch_approval_stop_does_not_choose_branch_or_edit() {
+    for answer in [None, Some(Decision::Branch), Some(Decision::Stay)] {
+        specialized_approval_case("branch", answer, true).await;
+    }
+    specialized_approval_case("branch", Some(Decision::Branch), false).await;
+}
