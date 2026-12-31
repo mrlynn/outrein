@@ -691,10 +691,10 @@ async fn listen(
                                 }
                             });
                         }
-                        if cue == Cue::None {
-                            if let Ok(text) = heard_words.try_recv() {
-                                cue = detector.words(&text);
-                            }
+                        if cue == Cue::None
+                            && let Ok(text) = heard_words.try_recv()
+                        {
+                            cue = detector.words(&text);
                         }
                         match cue {
                             Cue::Duck => {

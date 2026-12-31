@@ -134,6 +134,7 @@ impl Detector {
         }
     }
 
+    #[cfg(test)]
     pub fn with_sensitivity(sensitivity: Sensitivity) -> Self {
         let mut d = Self::new();
         d.sensitivity = sensitivity;
@@ -162,6 +163,7 @@ impl Detector {
         self.pip_talking = on;
     }
 
+    #[cfg(test)]
     pub fn ducking(&self) -> bool {
         self.ducking
     }
@@ -235,12 +237,14 @@ impl Detector {
                 self.ducked += 1;
                 self.quiet += 1;
                 // Short command: enough close voiced speech, then a pause.
-                if self.voiced >= 12 && self.quiet >= 8 && feat.rms < floor * 2.5 {
-                    if self.sensitivity == Sensitivity::High || self.voiced >= 14 {
-                        self.fired = true;
-                        self.ducking = false;
-                        return Cue::Confirm;
-                    }
+                if self.voiced >= 12
+                    && self.quiet >= 8
+                    && feat.rms < floor * 2.5
+                    && (self.sensitivity == Sensitivity::High || self.voiced >= 14)
+                {
+                    self.fired = true;
+                    self.ducking = false;
+                    return Cue::Confirm;
                 }
                 if self.ducked >= GIVE_UP {
                     self.reset();
@@ -511,7 +515,7 @@ mod tests {
 
     fn click() -> Vec<f32> {
         let mut s = hush(0.05);
-        s.extend(std::iter::repeat(0.6).take(8));
+        s.extend(std::iter::repeat_n(0.6, 8));
         s.extend(hush(0.2));
         s
     }
