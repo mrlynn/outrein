@@ -47,6 +47,10 @@ pub const SIDE: &str = "companion";
 const LONGEST_QUESTION: usize = 20_000;
 const LONGEST_JOB: usize = 2_000;
 const LONGEST_SPEECH: usize = 5_000;
+/// How many saved chats `chats` returns when no limit is given.
+const CHATS_LIMIT: u32 = 20;
+/// The most `chats` will return at once.
+const CHATS_MOST: u32 = 100;
 /// Said aloud, an answer is short. Thinking first needs room of its own.
 const ANSWER_TOKENS: u32 = 1_024;
 const THINKING_TOKENS: u32 = 4_096;
@@ -91,6 +95,17 @@ enum Request {
     /// Ends another request early.
     Stop {
         of: u64,
+    },
+    /// Saved chats a companion began, newest first.
+    Chats {
+        #[serde(default)]
+        limit: Option<u32>,
+        #[serde(default)]
+        offset: Option<u32>,
+    },
+    /// One saved companion chat, with its messages.
+    Load {
+        chat: String,
     },
 }
 
@@ -376,6 +391,14 @@ pub async fn serve(
                 going.push(Box::pin(async move {
                     (id, companion.ask(id, ask, alone, stopped).await)
                 }));
+            }
+            Request::Chats { limit, offset } => {
+                going.push(Box::pin(
+                    async move { (id, companion.chats(limit, offset)) },
+                ));
+            }
+            Request::Load { chat } => {
+                going.push(Box::pin(async move { (id, companion.load(&chat)) }));
             }
         }
     }
@@ -706,7 +729,51 @@ impl Companion<'_> {
         })
     }
 
-    /// What was said before in a chat this command began.
+    /// Saved chats a companion began, newest first. Unsaved chats stay out.
+    fn chats(&self, limit: Option<u32>, offset: Option<u32>) -> Answer {
+        let limit = limit.unwrap_or(CHATS_LIMIT).clamp(1, CHATS_MOST) as usize;
+        let offset = offset.unwrap_or(0) as usize;
+        let conn = self.state.db.lock().unwrap();
+        let mut chats = db::list_companion_chats(&conn, limit + 1, offset)?;
+        let more = chats.len() > limit;
+        chats.truncate(limit);
+        Ok(json!({
+            "type": "ready",
+            "chats": chats.iter().map(|c| json!({
+                "id": c.id,
+                "title": c.title,
+                "assistant": c.assistant,
+                "updated": c.updated,
+            })).collect::<Vec<_>>(),
+            "more": more,
+        }))
+    }
+
+    /// The user and assistant turns of a saved companion chat. After this, the
+    /// chat may be continued even if this process did not begin it.
+    fn load(&self, chat: &str) -> Answer {
+        let gone = || Problem::new("no-chat", "That chat is gone. Start a new one.");
+        let _lock = crate::runtime::conversation_lock(self.state, chat)
+            .map_err(|e| Problem::new("busy", e.to_string()))?;
+        let conn = self.state.db.lock().unwrap();
+        let Some(meta) = db::companion_chat(&conn, chat)? else {
+            return Err(gone());
+        };
+        let messages = spoken(&conn, chat)?;
+        self.begun.borrow_mut().insert(chat.to_string());
+        Ok(json!({
+            "chat": chat,
+            "title": meta.title,
+            "assistant": meta.assistant,
+            "updated": meta.updated,
+            "messages": messages.iter().map(|m| json!({
+                "role": m.role,
+                "text": m.content,
+            })).collect::<Vec<_>>(),
+        }))
+    }
+
+    /// What was said before in a chat a companion began.
     fn earlier(&self, chat: Option<&str>, saved: bool) -> Result<Vec<ChatMessage>, Problem> {
         let Some(chat) = chat else {
             return Ok(Vec::new());
@@ -716,15 +783,11 @@ impl Companion<'_> {
             return self.passing.borrow().get(chat).cloned().ok_or_else(gone);
         }
         let conn = self.state.db.lock().unwrap();
-        if !self.begun.borrow().contains(chat) || !db::conversation_exists(&conn, chat)? {
+        let ours = self.begun.borrow().contains(chat) || db::is_companion_chat(&conn, chat)?;
+        if !ours || !db::conversation_exists(&conn, chat)? {
             return Err(gone());
         }
-        Ok(db::list_messages(&conn, chat)?
-            .into_iter()
-            .filter(|m| m.role == "user" || m.role == "assistant")
-            .map(|m| ChatMessage::text(&m.role, think::strip(&m.content)))
-            .filter(|m| !m.content.is_empty())
-            .collect())
+        Ok(spoken(&conn, chat)?)
     }
 
     /// Writes down a question and its answer together, so a question that got
@@ -753,10 +816,21 @@ impl Companion<'_> {
         db::insert_message(&tx, &id, "user", question, None)?;
         db::insert_message(&tx, &id, "assistant", answer, Some(model))?;
         db::touch_conversation(&tx, &id, model)?;
+        db::mark_companion_chat(&tx, &id)?;
         tx.commit()?;
         self.begun.borrow_mut().insert(id.clone());
         Ok(id)
     }
+}
+
+/// User and assistant turns of a saved chat, thinking stripped.
+fn spoken(conn: &rusqlite::Connection, chat: &str) -> AppResult<Vec<ChatMessage>> {
+    Ok(db::list_messages(conn, chat)?
+        .into_iter()
+        .filter(|m| m.role == "user" || m.role == "assistant")
+        .map(|m| ChatMessage::text(&m.role, think::strip(&m.content)))
+        .filter(|m| !m.content.is_empty())
+        .collect())
 }
 
 /// The models of recent chats, newest first.
