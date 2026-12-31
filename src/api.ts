@@ -4023,10 +4023,15 @@ export const api = {
   dictateBargeReady: () => invoke<boolean>("dictate_barge_ready"),
   /** Pip is still in his speaking turn, including the gap between sentences. */
   dictatePipTalking: (on: boolean) => invoke<void>("dictate_pip_talking", { on }),
+  /** How readily Talk treats room sound as a cut-in. */
+  dictateCutInSensitivity: (level: string) => invoke<void>("dictate_cut_in_sensitivity", { level }),
   /** Closes the microphone and has the words written. */
   dictateDone: () => invoke<void>("dictate_done"),
   /** Closes the microphone and throws away what was said. */
   dictateCancel: () => invoke<void>("dictate_cancel"),
+  /** Keeps the spoken part of a reply that was cut in. */
+  talkKeepSpoken: (conversationId: string, messageId: string, content: string) =>
+    invoke<Message>("talk_keep_spoken", { conversationId, messageId, content }),
   /** Why this computer can't take dictation, if it can't. */
   dictateProblem: () => invoke<string | null>("dictate_problem"),
   /** Gets the speech model alone; how it goes comes as `listen-models`. */

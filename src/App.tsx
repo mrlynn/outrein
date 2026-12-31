@@ -2230,6 +2230,7 @@ export default function App() {
     error: run.error ?? error,
     send,
     stop: run.stop,
+    chat: selectedId,
   });
 
   /** After a turn stops at its tool-step limit: let the agent carry on from there. */

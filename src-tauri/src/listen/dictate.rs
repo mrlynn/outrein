@@ -14,11 +14,11 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{mpsc, oneshot, watch};
 
-use super::barge::{Detector, Hold, Overlap, WhileSpeaking, while_speaking};
+use super::barge::{Cue, Detector, Hold, Overlap, WhileSpeaking, set_sensitivity, while_speaking};
 use super::ears::{BUSY, Ears};
 use super::echo;
 use super::models::Kind;
-use super::sound::{Cutter, Piece, Resampler, loudness};
+use super::sound::{Cutter, Piece, RATE, Resampler, loudness};
 use super::{Heard, LIVE, MicAccess, macos, session, words};
 use crate::AppState;
 use crate::error::{AppError, AppResult};
@@ -149,6 +149,11 @@ fn pip_now() -> bool {
 /// Whether this Mac can keep listening while Pip speaks.
 pub fn barge_ready() -> bool {
     echo::available()
+}
+
+/// Low, Normal or High. Low is the default: fewer false cut-ins.
+pub fn cut_in_sensitivity(name: &str) {
+    set_sensitivity(name);
 }
 
 /// Decided before the session is visible, so speech never sees a cut-in
@@ -477,7 +482,16 @@ async fn work(
     let (ears, fresh) = ears(&state).await?;
     let (work, pieces) = mpsc::unbounded_channel();
     let mut writer = tokio::spawn(write_down(ears.clone(), fresh, pieces));
-    let result = listen(app, hands_free, barge, asked, work, &mut writer).await;
+    let result = listen(
+        app,
+        hands_free,
+        barge,
+        asked,
+        work,
+        &mut writer,
+        ears.clone(),
+    )
+    .await;
     let ready = match &result {
         Ok(Outcome::Text { .. }) => true,
         // Thrown away while it still worked: what it was doing goes too.
@@ -573,6 +587,7 @@ async fn listen(
     asked: &mut watch::Receiver<Option<End>>,
     work: mpsc::UnboundedSender<Piece>,
     writer: &mut tokio::task::JoinHandle<Written>,
+    ears: Arc<Ears>,
 ) -> Result<Outcome, String> {
     let (tx, mut heard) = mpsc::unbounded_channel();
     // Something shows before the microphone opens, also over another app.
@@ -608,6 +623,9 @@ async fn listen(
     let mut detector = Detector::new();
     let mut overlap = Overlap::new();
     let mut held_for_pip = false;
+    let mut ducked = false;
+    let (heard_tx, mut heard_words) = mpsc::unbounded_channel::<String>();
+    let mut asked_words = false;
     let mut recording = false;
     let mut level = 0.0_f32;
     let mut told_level = Instant::now();
@@ -653,36 +671,88 @@ async fn listen(
                             held_for_pip = true;
                             hold.clear();
                             detector.reset();
+                            detector.set_pip_talking(true);
                             cutter = Cutter::new(0.0);
                             turn = Turn::default();
+                            ducked = false;
+                            asked_words = false;
                         }
                         hold.push(&samples);
-                        if detector.push(&samples) {
-                            // Keep the words that started the cut-in.
-                            for p in cutter.push(&hold.take()) {
-                                turn.spoke = Some(Instant::now());
-                                let _ = work.send(p);
-                            }
-                            held_for_pip = false;
-                            detector.reset();
-                            overlap.cut_in();
-                            pip_talking(false);
-                            let halt = app.clone();
+                        detector.sync_sensitivity();
+                        let mut cue = detector.push(&samples);
+                        if ducked && !asked_words && hold.samples().len() > RATE as usize / 3 {
+                            asked_words = true;
+                            let clip = hold.samples();
+                            let ears = ears.clone();
+                            let tx = heard_tx.clone();
                             tauri::async_runtime::spawn(async move {
-                                crate::speak::stop(&halt).await;
+                                if let Ok(text) = ears.transcribe(&clip, None).await {
+                                    let _ = tx.send(text);
+                                }
                             });
-                            let id = current().map(|d| d.id).unwrap_or(0);
-                            let _ = app.emit_to("main", "dictation-barge", id);
+                        }
+                        if cue == Cue::None
+                            && let Ok(text) = heard_words.try_recv()
+                        {
+                            cue = detector.words(&text);
+                        }
+                        match cue {
+                            Cue::Duck => {
+                                ducked = true;
+                                let duck = app.clone();
+                                tauri::async_runtime::spawn(async move {
+                                    crate::speak::duck(&duck, true).await;
+                                });
+                                let id = current().map(|d| d.id).unwrap_or(0);
+                                let _ = app.emit_to("main", "dictation-duck", id);
+                            }
+                            Cue::Confirm => {
+                                // Keep the words that started the cut-in.
+                                for p in cutter.push(&hold.take()) {
+                                    turn.spoke = Some(Instant::now());
+                                    let _ = work.send(p);
+                                }
+                                held_for_pip = false;
+                                ducked = false;
+                                detector.reset();
+                                overlap.cut_in();
+                                pip_talking(false);
+                                let halt = app.clone();
+                                tauri::async_runtime::spawn(async move {
+                                    crate::speak::stop(&halt).await;
+                                });
+                                let id = current().map(|d| d.id).unwrap_or(0);
+                                let _ = app.emit_to("main", "dictation-barge", id);
+                            }
+                            Cue::Restore => {
+                                ducked = false;
+                                asked_words = false;
+                                hold.clear();
+                                let up = app.clone();
+                                tauri::async_runtime::spawn(async move {
+                                    crate::speak::duck(&up, false).await;
+                                });
+                                let id = current().map(|d| d.id).unwrap_or(0);
+                                let _ = app.emit_to("main", "dictation-unduck", id);
+                            }
+                            Cue::None => {}
                         }
                     } else {
                         if held_for_pip {
                             // Pip finished without a cut-in: drop what he said.
                             held_for_pip = false;
+                            ducked = false;
+                            asked_words = false;
                             hold.clear();
                             detector.reset();
+                            detector.set_pip_talking(false);
                             cutter = Cutter::new(0.0);
                             turn = Turn::default();
                             heard_sound = Instant::now();
+                            let up = app.clone();
+                            tauri::async_runtime::spawn(async move {
+                                crate::speak::duck(&up, false).await;
+                            });
                         }
                         if echo && heard_sound.elapsed() > SILENT {
                             break Err(Outcome::Failed {

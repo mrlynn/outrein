@@ -57,6 +57,8 @@ const subscribe = (w: () => void) => {
 let owner: Owner | null = null;
 /** Talk with Pip: the person started speaking over him. */
 let onBarge: (() => void) | null = null;
+/** Possible speech: duck, or restore after a false alarm. */
+let onDuck: ((ducked: boolean) => void) | null = null;
 
 interface Owner {
   /** Null until the Mac side has answered. */
@@ -92,6 +94,12 @@ export const dictation = {
   },
   cutIn() {
     onBarge?.();
+  },
+  ducking(fn: ((ducked: boolean) => void) | null) {
+    onDuck = fn;
+  },
+  duck(on: boolean) {
+    onDuck?.(on);
   },
   /** With `over` it is hands free: a pause ends it. `barge` keeps listening while Pip speaks. */
   async start(take: Owner["take"], over?: Owner["over"], barge = false) {
@@ -138,6 +146,8 @@ export function useDictationEvents() {
       listen<number>("dictation-level", (e) => dictation.setLevel(e.payload)),
       listen<DictationEnd>("dictation-ended", (e) => dictation.ended(e.payload)),
       listen<number>("dictation-barge", () => dictation.cutIn()),
+      listen<number>("dictation-duck", () => dictation.duck(true)),
+      listen<number>("dictation-unduck", () => dictation.duck(false)),
     ];
     return () => offs.forEach((o) => void o.then((f) => f()).catch(() => {}));
   }, []);
