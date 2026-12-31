@@ -1,0 +1,1 @@
+- A later server completion marker can no longer erase an earlier output-limit signal. Truncated OpenAI-compatible replies discard pending tool calls and use the existing bounded recovery path, even when token usage is missing or below the requested cap.
