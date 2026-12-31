@@ -1,4 +1,4 @@
-import type { RoostBoard, RoostCard, RoostTool, RoostWork } from "../api";
+import type { RoostBoard, RoostCard, RoostHand, RoostTool, RoostWork } from "../api";
 import { ASSISTANTS } from "../assistants-fixture";
 
 /** An afternoon, so that the preview and the tests have the same day every time. */
@@ -85,9 +85,27 @@ const CODEX = { source: "codex", app: "Codex" };
 const change = (number: number, detail: string, since: number | null = null) => ({ number, link: `https://github.com/you/repo/pull/${number}`, detail, waiting: since !== null, since });
 const found = (id: string) => [...ROOST_WORK, ...ROOST_OUTSIDE].find((w) => w.id === id)!;
 
+const app = (key: string, name: string): RoostHand => ({ key, name, who: null, app: name });
+const CREW: RoostHand[] = [
+  { key: "outrein", name: "Outrein", who: null, app: null },
+  { key: "outrein:wren", name: "Wren", who: who("wren"), app: null },
+  app("claude-code", "Claude Code"),
+  app("codex", "Codex"),
+  app("cursor", "Cursor"),
+  app("copilot", "Copilot"),
+  app("grok-bot", "Grok Bot"),
+];
+
 /** The same day as cards. */
 export const ROOST_BOARD: RoostBoard = {
   github: "on",
+  crew: CREW,
+  choices: [
+    { card: "", job: "build", who: ["claude-code", "codex"] },
+    { card: "", job: "check", who: ["grok-bot"] },
+    { card: "you/seeds#33", job: "build", who: ["codex"] },
+    { card: "you/seeds#33", job: "check", who: ["claude-code"] },
+  ],
   cards: [
     card({ id: "you/seeds#32", column: "ideas", title: "Sowing calendar", ...GARDEN }),
     card({ id: "you/site#12", column: "ideas", title: "Share a garden plan by link", ...SITE }),

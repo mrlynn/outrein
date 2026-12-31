@@ -3,12 +3,13 @@ import { Box, Button, IconButton, MenuItem, Select, Tooltip, Typography } from "
 import ArrowBack from "@mui/icons-material/ArrowBackRounded";
 import ArrowForward from "@mui/icons-material/ArrowForwardRounded";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, type RoostBoard as Board, type RoostCard, type RoostWork } from "../api";
+import { api, type RoostBoard as Board, type RoostCard, type RoostJob, type RoostWork } from "../api";
 import { GardenGate } from "../art/GardenGate";
 import { cssVar, radius, typeScale } from "../design/tokens";
-import { duration } from "../ui/activityFeed";
-import { canOpen, midnight, yesWord } from "../ui/roost";
-import { COLUMNS, boardHeadline, boardSummary, crew, hands, inColumn, place, waits, withHands, type Column } from "../ui/roostBoard";
+import { canOpen, midnight } from "../ui/roost";
+import { COLUMNS, boardHeadline, boardSummary, chosen, crew, hands, inColumn, place, plan, waits, withHands, type Column } from "../ui/roostBoard";
+import { CardActions, CardLine, CrewPicker, Faces, type CardDoes } from "./RoostCardParts";
+import { RoostCardPage } from "./RoostCardPage";
 import { RoostToken } from "./RoostToken";
 import { ErrorState, LoadingState } from "./design";
 
@@ -25,24 +26,15 @@ const plain = (e: unknown) => String(e).replace(/^Error: /, "");
 /** Only an issue nobody has begun is the person's to move. */
 const movable = (c: RoostCard) => c.kind === "issue" && (c.column === "ideas" || c.column === "ready");
 
-function CardView({ card, now, busy, onOpen, onAnswer, onLink, onReady }: {
-  card: RoostCard;
-  now: number;
-  busy: string | null;
-  onOpen: (w: RoostWork) => void;
-  onAnswer: (w: RoostWork, yes: boolean) => void;
-  onLink: (url: string) => void;
-  onReady: (ready: boolean) => void;
-}) {
+function CardView({ card, board, onPage, onReady, ...does }: CardDoes & { card: RoostCard; board: Board; onPage: () => void; onReady: (ready: boolean) => void }) {
   const wait = waits(card);
-  const going = card.work.find((w) => w.stage === "working");
-  const session = wait?.work ?? going;
-  const pull = card.pulls.find((p) => p.waiting) ?? card.pulls[0];
-  const on = hands(card);
-  const yes = wait?.work ? yesWord(wait.work) : null;
-  const line = wait?.detail ?? (going ? going.detail || "Working on it" : pull?.detail);
-  const since = wait ? wait.since : (going?.startedAt ?? null);
-  const openTitle = card.link ? () => onLink(card.link!) : session && canOpen(session) ? () => onOpen(session) : undefined;
+  const session = wait?.work ?? card.work[0];
+  const waiting = card.column === "ready";
+  const will = (["build", "check"] as const).flatMap((job) => chosen(board, card.id, job).hands);
+  const on = waiting ? will.filter((h, i) => will.findIndex((o) => o.key === h.key) === i) : hands(card);
+  const meant = waiting ? plan(board, card) : "";
+  // A session without an issue or a pull request has no page. It is opened instead.
+  const openTitle = card.number !== null ? onPage : session && canOpen(session) ? () => does.onOpen(session) : undefined;
   const move = movable(card) ? (card.column === "ideas" ? { label: "Move to Ready", icon: <ArrowForward fontSize="inherit" /> } : { label: "Back to Ideas", icon: <ArrowBack fontSize="inherit" /> }) : null;
   return (
     <Box
@@ -79,15 +71,7 @@ function CardView({ card, now, busy, onOpen, onAnswer, onLink, onReady }: {
             card.title
           )}
         </Typography>
-        {on.length > 0 && (
-          <Box role="img" aria-label={`By ${on.map((h) => h.name).join(" and ")}`} sx={{ display: "flex", flex: "none", "& > * + *": { ml: "-7px" } }}>
-            {on.map((h) => (
-              <Box key={h.key} component="span" title={h.name} sx={{ display: "flex" }}>
-                <RoostToken who={h.who} app={h.app} size={24} />
-              </Box>
-            ))}
-          </Box>
-        )}
+        <Faces hands={on} label={waiting ? "Meant for" : "By"} />
       </Box>
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
         <Typography sx={{ ...NOTE, flex: 1, minWidth: 0, fontSize: typeScale.caption }}>{place(card)}</Typography>
@@ -99,43 +83,9 @@ function CardView({ card, now, busy, onOpen, onAnswer, onLink, onReady }: {
           </Tooltip>
         )}
       </Box>
-      {line && (
-        <Typography sx={{ fontSize: typeScale.small, lineHeight: 1.4, overflowWrap: "anywhere", color: wait ? cssVar.lamp : cssVar.label2 }}>
-          {line}
-          {since !== null && (
-            <>
-              {" "}
-              <Box component="span" sx={{ fontWeight: 600, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
-                {duration(since, now)}
-              </Box>
-            </>
-          )}
-        </Typography>
-      )}
-      {(yes || (session && canOpen(session)) || (pull && card.column !== "done")) && (
-        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, ml: yes ? 0 : -1, "& button": { minWidth: 0, px: 1, whiteSpace: "nowrap" } }}>
-          {yes && (
-            <Button size="small" variant="contained" disabled={busy === wait!.work!.id} onClick={() => onAnswer(wait!.work!, true)}>
-              {yes}
-            </Button>
-          )}
-          {yes === "Allow" && (
-            <Button size="small" disabled={busy === wait!.work!.id} onClick={() => onAnswer(wait!.work!, false)}>
-              Deny
-            </Button>
-          )}
-          {session && canOpen(session) && (
-            <Button size="small" onClick={() => onOpen(session)}>
-              {session.action === "goTo" ? "Go to it" : "Open"}
-            </Button>
-          )}
-          {pull && card.column !== "done" && (
-            <Button size="small" onClick={() => onLink(pull.link)}>
-              {session ? "Pull request" : "Open pull request"}
-            </Button>
-          )}
-        </Box>
-      )}
+      {meant && <Typography sx={NOTE}>{meant}</Typography>}
+      <CardLine card={card} now={does.now} />
+      <CardActions card={card} {...does} />
     </Box>
   );
 }
@@ -157,8 +107,10 @@ function Gate({ label, lit }: { label: string; lit: boolean }) {
  * All work on cards, in the stage it has reached. Cards move by themselves,
  * except from Ideas to Ready, which is the person's choice.
  */
-export function RoostBoard({ fixture, at, active, views, problem, note, busy, onOpen, onAnswer, onConnections, children }: {
+export function RoostBoard({ fixture, openCard = null, at, active, views, problem, note, busy, onOpen, onAnswer, onConnections, children }: {
   fixture?: Board;
+  /** Starts on the page of this card. For previews. */
+  openCard?: string | null;
   at?: number;
   active: boolean;
   /** The switch between Today and Board. */
@@ -177,6 +129,7 @@ export function RoostBoard({ fixture, at, active, views, problem, note, busy, on
   const [picked, setPicked] = useState<string[]>([]);
   const [project, setProject] = useState(EVERYTHING);
   const [long, setLong] = useState<Column[]>([]);
+  const [page, setPage] = useState<string | null>(openCard);
   const [over, setOver] = useState<Column | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [miss, setMiss] = useState<string | null>(null);
@@ -201,12 +154,12 @@ export function RoostBoard({ fixture, at, active, views, problem, note, busy, on
   }, [fixture, active, look]);
 
   const all = useMemo(() => board?.cards ?? [], [board]);
-  const everyone = useMemo(() => crew(all), [all]);
+  const everyone = useMemo(() => (board ? crew(board) : []), [board]);
   const names = useMemo(() => [...new Set(all.flatMap((c) => c.projectName ?? []))].sort((a, b) => a.localeCompare(b)), [all]);
   // One picked earlier may have left the board.
-  const chosen = picked.filter((k) => everyone.some((h) => h.key === k));
+  const on = picked.filter((k) => everyone.some((h) => h.key === k));
   const inside = names.includes(project) ? project : EVERYTHING;
-  const cards = withHands(all, chosen).filter((c) => !inside || c.projectName === inside);
+  const cards = (board ? withHands(board, on) : []).filter((c) => !inside || c.projectName === inside);
 
   const link = (url: string) => {
     if (!fixture) openUrl(url).then(() => setMiss(null), (e) => setMiss(plain(e)));
@@ -219,6 +172,18 @@ export function RoostBoard({ fixture, at, active, views, problem, note, busy, on
     if (fixture) return;
     try {
       await api.roostCardReady(card.id, to);
+      setMiss(null);
+    } catch (e) {
+      setMiss(plain(e));
+    }
+    await look();
+  };
+
+  const choose = async (card: string, job: RoostJob, who: string[]) => {
+    setBoard((b) => b && { ...b, choices: [...b.choices.filter((c) => c.card !== card || c.job !== job), ...(who.length ? [{ card, job, who }] : [])] });
+    if (fixture) return;
+    try {
+      await api.roostChooseCrew(card, job, who);
       setMiss(null);
     } catch (e) {
       setMiss(plain(e));
@@ -253,6 +218,21 @@ export function RoostBoard({ fixture, at, active, views, problem, note, busy, on
 
   if (!board && !error) return <LoadingState label="Looking at what is going on…" />;
   const trouble = error ? `Couldn't see what is going on: ${error}` : (miss ?? problem);
+  const does: CardDoes = { now, busy, onOpen, onAnswer: (w, yes) => void answer(w, yes), onLink: link };
+  const opened = page === null ? undefined : all.find((c) => c.id === page);
+  if (board && opened) {
+    return (
+      <RoostCardPage
+        card={opened}
+        board={board}
+        problem={trouble}
+        {...does}
+        onReady={movable(opened) ? (to) => void ready(opened, to) : undefined}
+        onChoose={(job, who) => void choose(opened.id, job, who)}
+        onBack={() => setPage(null)}
+      />
+    );
+  }
 
   return (
     <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
@@ -283,17 +263,17 @@ export function RoostBoard({ fixture, at, active, views, problem, note, busy, on
         <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
           <Box role="group" aria-label="Show work by" sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
             {everyone.map((h) => {
-              const on = chosen.includes(h.key);
+              const lit = on.includes(h.key);
               return (
                 <Box
                   key={h.key}
                   component="button"
                   type="button"
-                  aria-pressed={on}
-                  onClick={() => setPicked(on ? chosen.filter((k) => k !== h.key) : [...chosen, h.key])}
+                  aria-pressed={lit}
+                  onClick={() => setPicked(lit ? on.filter((k) => k !== h.key) : [...on, h.key])}
                   sx={{
                     display: "flex", alignItems: "center", gap: 1, minHeight: 36, p: "0 14px 0 4px", borderRadius: "18px", cursor: "pointer", color: cssVar.label,
-                    border: `1px solid ${on ? cssVar.accent : cssVar.separator}`, bgcolor: on ? cssVar.accentSoft : cssVar.elevated,
+                    border: `1px solid ${lit ? cssVar.accent : cssVar.separator}`, bgcolor: lit ? cssVar.accentSoft : cssVar.elevated,
                     fontFamily: "inherit", fontSize: typeScale.small, fontWeight: 600, "&:focus-visible": RING,
                   }}
                 >
@@ -303,7 +283,7 @@ export function RoostBoard({ fixture, at, active, views, problem, note, busy, on
               );
             })}
           </Box>
-          {chosen.length > 0 && (
+          {on.length > 0 && (
             <Button size="small" onClick={() => setPicked([])}>
               Show everyone
             </Button>
@@ -326,6 +306,8 @@ export function RoostBoard({ fixture, at, active, views, problem, note, busy, on
           <Box sx={{ minWidth: 1000, display: "flex", gap: 1.75, alignItems: "stretch" }}>
             {COLUMNS.map((col) => {
               const mine = inColumn(cards, col.id);
+              const job: RoostJob | null = col.id === "working" ? "build" : col.id === "checking" ? "check" : null;
+              const crewHere = board && job ? chosen(board, "", job).hands : [];
               const shown = long.includes(col.id) ? mine : mine.slice(0, FEW);
               return (
                 <Fragment key={col.id}>
@@ -346,11 +328,22 @@ export function RoostBoard({ fixture, at, active, views, problem, note, busy, on
                           {mine.length}
                         </Box>
                       </Box>
-                      <Typography sx={NOTE}>{col.about}</Typography>
+                      <Box sx={{ ...NOTE, display: "flex", alignItems: "center", gap: 0.75, height: 28 }}>
+                        {board && job ? (
+                          <>
+                            <Faces hands={crewHere} label="Meant for" size={22} />
+                            <CrewPicker label={job === "build" ? "Who works here" : "Who checks here"} crew={board.crew} picked={crewHere} onPick={(who) => void choose("", job, who)}>
+                              {crewHere.length ? "Change" : "Choose who"}
+                            </CrewPicker>
+                          </>
+                        ) : (
+                          col.about
+                        )}
+                      </Box>
                     </Box>
                     <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, display: "flex", flexDirection: "column", gap: 1.25 }}>
                       {shown.map((c) => (
-                        <CardView key={c.id} card={c} now={now} busy={busy} onOpen={onOpen} onAnswer={(w, yes) => void answer(w, yes)} onLink={link} onReady={(to) => void ready(c, to)} />
+                        <CardView key={c.id} card={c} board={board!} {...does} onPage={() => setPage(c.id)} onReady={(to) => void ready(c, to)} />
                       ))}
                     </Box>
                     {mine.length > FEW && (

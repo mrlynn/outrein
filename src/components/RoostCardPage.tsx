@@ -1,0 +1,139 @@
+import { useState } from "react";
+import { Box, Button, Typography } from "@mui/material";
+import ArrowBack from "@mui/icons-material/ArrowBackRounded";
+import type { RoostBoard, RoostCard, RoostJob } from "../api";
+import { GardenGate } from "../art/GardenGate";
+import { cssVar, layout, radius, typeScale } from "../design/tokens";
+import { chosen, place, task, waits, way, type Step } from "../ui/roostBoard";
+import { CardActions, CardLine, CrewPicker, Faces, type CardDoes } from "./RoostCardParts";
+import { ErrorState, SectionHeader } from "./design";
+
+const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2 } as const;
+const PANEL = { p: 2, borderRadius: `${radius.lg}px`, bgcolor: cssVar.elevated, boxShadow: cssVar.shadowCard } as const;
+
+const JOBS: { job: RoostJob; name: string; who: string }[] = [
+  { job: "build", name: "Builds", who: "Who builds it" },
+  { job: "check", name: "Checks", who: "Who checks it" },
+];
+
+function JobRow({ card, board, job, name, who, onChoose, onCopy }: { card: RoostCard; board: RoostBoard; job: RoostJob; name: string; who: string; onChoose: (who: string[]) => void; onCopy: (text: string) => void }) {
+  const { hands, own } = chosen(board, card.id, job);
+  const text = task(card, job);
+  return (
+    <Box component="li" aria-label={name} sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 14px", py: 1, "& + &": { borderTop: `1px solid ${cssVar.separator}` } }}>
+      <Typography sx={{ width: 58, fontSize: typeScale.body, fontWeight: 600 }}>{name}</Typography>
+      <Faces hands={hands} label={name} size={30} />
+      <Box sx={{ flex: "1 1 180px", minWidth: 0 }}>
+        <Typography sx={{ fontSize: typeScale.body, lineHeight: 1.4 }}>{hands.map((h) => h.name).join(", ") || "Nobody yet"}</Typography>
+        <Typography sx={NOTE}>{own ? "Chosen for this card" : hands.length ? "As for every card" : job === "check" && !text ? "Once there is a pull request" : "Anyone can take it"}</Typography>
+      </Box>
+      <Box sx={{ display: "flex", gap: 0.5 }}>
+        <CrewPicker label={who} crew={board.crew} picked={hands} onPick={onChoose}>
+          {hands.length ? "Change" : "Choose who"}
+        </CrewPicker>
+        {own && (
+          <Button size="small" aria-label={`${name}: as for every card`} onClick={() => onChoose([])}>
+            Clear
+          </Button>
+        )}
+        {text && (
+          <Button size="small" aria-label={job === "build" ? "Copy the task to build it" : "Copy the task to check it"} onClick={() => onCopy(text)}>
+            Copy the task
+          </Button>
+        )}
+      </Box>
+    </Box>
+  );
+}
+
+function Way({ steps }: { steps: Step[] }) {
+  return (
+    <Box component="ol" sx={{ listStyle: "none", m: 0, p: 0 }}>
+      {steps.map((s, i) => (
+        <Box key={i} component="li" aria-current={s.at === "now" ? "step" : undefined} sx={{ display: "flex", gap: 1.5, minHeight: 40, color: s.at === "next" ? cssVar.label2 : cssVar.label }}>
+          <Box aria-hidden sx={{ width: 22, display: "flex", flexDirection: "column", alignItems: "center", color: "var(--oh-engrave)" }}>
+            {s.gate ? (
+              <GardenGate size={22} />
+            ) : (
+              <Box sx={{ width: 11, height: 11, my: "5px", flex: "none", borderRadius: "50%", border: `1.5px solid ${s.at === "now" ? cssVar.lampMark : "currentColor"}`, bgcolor: s.at === "done" ? "currentColor" : s.at === "now" ? cssVar.lampMark : "transparent" }} />
+            )}
+            {i < steps.length - 1 && <Box sx={{ flex: 1, borderLeft: "1.5px solid currentColor", opacity: 0.4 }} />}
+          </Box>
+          <Typography sx={{ pb: 1.25, fontSize: typeScale.body, lineHeight: 1.45, fontWeight: s.at === "now" ? 600 : 400, overflowWrap: "anywhere" }}>{s.text}</Typography>
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
+/** One card: what it waits for, who works on it, and its way across the board. */
+export function RoostCardPage({ card, board, problem, onReady, onChoose, onBack, ...does }: CardDoes & {
+  card: RoostCard;
+  board: RoostBoard;
+  problem: string | null;
+  /** Only for an issue nobody has begun. */
+  onReady?: (ready: boolean) => void;
+  onChoose: (job: RoostJob, who: string[]) => void;
+  onBack: () => void;
+}) {
+  const [copied, setCopied] = useState("");
+  const wait = waits(card);
+  const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => setCopied("Copied. Paste it to the assistant."), () => setCopied("Couldn't copy it."));
+  return (
+    <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+      <Box sx={{ maxWidth: layout.settings, mx: "auto", px: { xs: 3, sm: 5 }, pt: 3, pb: 8, display: "flex", flexDirection: "column", gap: 3.5 }}>
+        <Box component="header">
+          <Button size="small" startIcon={<ArrowBack />} onClick={onBack} sx={{ ml: -1, mb: 1.5 }}>
+            Back to the board
+          </Button>
+          <Typography component="h1" sx={{ fontSize: typeScale.title1, fontWeight: 600, lineHeight: 1.2, overflowWrap: "anywhere" }}>
+            {card.title}
+          </Typography>
+          <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.5, mt: 0.5 }}>
+            <Typography sx={{ ...NOTE, mr: 1 }}>{place(card)}</Typography>
+            {card.link && (
+              <Button size="small" onClick={() => does.onLink(card.link!)}>
+                Open on GitHub
+              </Button>
+            )}
+            {onReady && (
+              <Button size="small" onClick={() => onReady(card.column === "ideas")}>
+                {card.column === "ideas" ? "Move to Ready" : "Back to Ideas"}
+              </Button>
+            )}
+          </Box>
+        </Box>
+        {problem && <ErrorState>{problem}</ErrorState>}
+        {(card.work.length > 0 || card.pulls.length > 0) && (
+          <Box component="section" aria-label="Now" sx={{ ...PANEL, display: "flex", flexDirection: "column", gap: 1, ...(wait && { bgcolor: cssVar.lampSoft, boxShadow: `inset 0 0 0 1px ${cssVar.lampMark}` }) }}>
+            <CardLine card={card} now={does.now} />
+            <CardActions card={card} {...does} />
+          </Box>
+        )}
+        {card.column !== "done" && (
+          <Box component="section" aria-label="Who works on it">
+            <SectionHeader
+              action={
+                <Typography role="status" sx={NOTE}>
+                  {copied}
+                </Typography>
+              }
+            >
+              Who works on it
+            </SectionHeader>
+            <Box component="ul" sx={{ ...PANEL, py: 0.5, listStyle: "none", m: 0 }}>
+              {JOBS.map((j) => (
+                <JobRow key={j.job} {...j} card={card} board={board} onChoose={(who) => onChoose(j.job, who)} onCopy={copy} />
+              ))}
+            </Box>
+            <Typography sx={{ ...NOTE, mt: 1 }}>Choosing somebody starts nothing. Copy the task, when there is one, and paste it to them.</Typography>
+          </Box>
+        )}
+        <Box component="section" aria-label="Its way across the board">
+          <SectionHeader>Its way across the board</SectionHeader>
+          <Way steps={way(board, card)} />
+        </Box>
+      </Box>
+    </Box>
+  );
+}

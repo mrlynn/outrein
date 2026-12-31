@@ -1,0 +1,123 @@
+import { useState } from "react";
+import { Box, Button, Checkbox, Menu, MenuItem } from "@mui/material";
+import type { RoostCard, RoostHand, RoostWork } from "../api";
+import { cssVar, typeScale } from "../design/tokens";
+import { duration } from "../ui/activityFeed";
+import { canOpen, yesWord } from "../ui/roost";
+import { waits } from "../ui/roostBoard";
+import { RoostToken } from "./RoostToken";
+
+/** What a card can do with the work on it. */
+export interface CardDoes {
+  now: number;
+  busy: string | null;
+  onOpen: (w: RoostWork) => void;
+  onAnswer: (w: RoostWork, yes: boolean) => void;
+  onLink: (url: string) => void;
+}
+
+/** The assistants of a card, close together. */
+export function Faces({ hands, label, size = 24 }: { hands: RoostHand[]; label: string; size?: number }) {
+  if (!hands.length) return null;
+  return (
+    <Box component="span" role="img" aria-label={`${label} ${hands.map((h) => h.name).join(" and ")}`} sx={{ display: "flex", flex: "none", "& > * + *": { ml: "-7px" } }}>
+      {hands.map((h) => (
+        <Box key={h.key} component="span" title={h.name} sx={{ display: "flex" }}>
+          <RoostToken who={h.who} app={h.app} size={size} />
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
+/** What a card waits for or is doing, and how long already. */
+export function CardLine({ card, now }: { card: RoostCard; now: number }) {
+  const wait = waits(card);
+  const going = card.work.find((w) => w.stage === "working");
+  const line = wait?.detail ?? (going ? going.detail || "Working on it" : card.pulls[0]?.detail);
+  const since = wait ? wait.since : (going?.startedAt ?? null);
+  if (!line) return null;
+  return (
+    <Box component="p" sx={{ m: 0, fontSize: typeScale.small, lineHeight: 1.4, overflowWrap: "anywhere", color: wait ? cssVar.lamp : cssVar.label2 }}>
+      {line}
+      {since !== null && (
+        <>
+          {" "}
+          <Box component="span" sx={{ fontWeight: 600, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+            {duration(since, now)}
+          </Box>
+        </>
+      )}
+    </Box>
+  );
+}
+
+/** Answer it, go to the session, or open the pull request. */
+export function CardActions({ card, busy, onOpen, onAnswer, onLink }: { card: RoostCard } & Omit<CardDoes, "now">) {
+  const wait = waits(card);
+  const session = wait?.work ?? card.work.find((w) => w.stage === "working");
+  const pull = card.pulls.find((p) => p.waiting) ?? card.pulls[0];
+  const yes = wait?.work ? yesWord(wait.work) : null;
+  if (!yes && !(session && canOpen(session)) && !(pull && card.column !== "done")) return null;
+  return (
+      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, ml: yes ? 0 : -1, "& button": { minWidth: 0, px: 1, whiteSpace: "nowrap" } }}>
+        {yes && (
+          <Button size="small" variant="contained" disabled={busy === wait!.work!.id} onClick={() => onAnswer(wait!.work!, true)}>
+            {yes}
+          </Button>
+        )}
+        {yes === "Allow" && (
+          <Button size="small" disabled={busy === wait!.work!.id} onClick={() => onAnswer(wait!.work!, false)}>
+            Deny
+          </Button>
+        )}
+        {session && canOpen(session) && (
+          <Button size="small" onClick={() => onOpen(session)}>
+            {session.action === "goTo" ? "Go to it" : "Open"}
+          </Button>
+        )}
+        {pull && card.column !== "done" && (
+          <Button size="small" onClick={() => onLink(pull.link)}>
+            {session ? "Pull request" : "Open pull request"}
+          </Button>
+        )}
+      </Box>
+  );
+}
+
+/** Picks one or more assistants for a job. */
+export function CrewPicker({ label, crew, picked, onPick, children }: {
+  /** Such as "Who works here". */
+  label: string;
+  crew: RoostHand[];
+  picked: RoostHand[];
+  onPick: (keys: string[]) => void;
+  children: string;
+}) {
+  const [at, setAt] = useState<HTMLElement | null>(null);
+  const on = picked.map((h) => h.key);
+  return (
+    <>
+      <Button size="small" aria-haspopup="menu" aria-label={`${label}: ${picked.map((h) => h.name).join(", ") || "nobody chosen"}`} onClick={(e) => setAt(e.currentTarget)} sx={{ minWidth: 0, px: 1, ml: -1, gap: 0.75, whiteSpace: "nowrap" }}>
+        {children}
+      </Button>
+      <Menu open={!!at} anchorEl={at} onClose={() => setAt(null)} slotProps={{ list: { "aria-label": label, dense: true } }}>
+        {crew.map((h) => (
+          <MenuItem
+            key={h.key}
+            role="menuitemcheckbox"
+            aria-checked={on.includes(h.key)}
+            onClick={() => onPick(on.includes(h.key) ? on.filter((k) => k !== h.key) : [...on, h.key])}
+            sx={{ gap: 1.25, minWidth: 220 }}
+          >
+            <RoostToken who={h.who} app={h.app} size={26} />
+            <Box component="span" sx={{ flex: 1 }}>
+              {h.name}
+            </Box>
+            <Checkbox size="small" checked={on.includes(h.key)} tabIndex={-1} disableRipple slotProps={{ input: { "aria-hidden": true } }} sx={{ p: 0 }} />
+          </MenuItem>
+        ))}
+      </Menu>
+    </>
+  );
+}

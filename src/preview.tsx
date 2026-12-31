@@ -2278,6 +2278,7 @@ type Screen =
   | "activity"
   | "roost"
   | "roost-board"
+  | "roost-card"
   | "roost-quiet"
   | "roost-others"
   | "roost-connections"
@@ -2645,6 +2646,7 @@ function screenFromHash(): Screen {
     case "meetings-empty":
     case "roost":
     case "roost-board":
+    case "roost-card":
     case "roost-quiet":
     case "roost-others":
     case "roost-connections":
@@ -3082,6 +3084,7 @@ function sectionFor(screen: Screen): Section {
       return "meetings";
     case "roost":
     case "roost-board":
+    case "roost-card":
     case "roost-quiet":
     case "roost-others":
     case "roost-connections":
@@ -4291,13 +4294,14 @@ function PreviewScreens() {
             onTick={() => {}}
           />
         )}
-        {(screen === "roost" || screen === "roost-board" || screen === "roost-quiet" || screen === "roost-others" || screen === "roost-connections") && (
+        {(screen === "roost" || screen === "roost-board" || screen === "roost-card" || screen === "roost-quiet" || screen === "roost-others" || screen === "roost-connections") && (
           <RoostView
             key={screen}
             fixture={screen === "roost" ? ROOST_WORK : screen === "roost-others" ? [...ROOST_WORK, ...ROOST_OUTSIDE] : []}
-            tools={screen === "roost" || screen === "roost-board" ? [] : screen === "roost-others" ? ROOST_TOOLS : screen === "roost-connections" ? ROOST_TOOLS_MIXED : ROOST_TOOLS_NEW}
+            tools={screen === "roost" || screen === "roost-board" || screen === "roost-card" ? [] : screen === "roost-others" ? ROOST_TOOLS : screen === "roost-connections" ? ROOST_TOOLS_MIXED : ROOST_TOOLS_NEW}
             openConnections={screen === "roost-connections"}
-            board={screen === "roost-board" ? ROOST_BOARD : undefined}
+            board={screen === "roost-board" || screen === "roost-card" ? ROOST_BOARD : undefined}
+            openCard={screen === "roost-card" ? "you/seeds#31" : undefined}
             at={ROOST_NOW}
             onOpen={() => setScreen("chat")}
             onOpenProject={() => setScreen("chat")}

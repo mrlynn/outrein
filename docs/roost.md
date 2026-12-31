@@ -4,7 +4,7 @@
 
 It shows Outrein's own work, Claude Code's and Codex's sessions and your pull requests on GitHub when you turn them on, and any tool that leaves [notes](#notes-from-other-tools).
 
-Preview: `?preview=1#roost`, `?preview=1#roost-board`, `?preview=1#roost-others`, `?preview=1#roost-connections`, `?preview=1#roost-quiet`.
+Preview: `?preview=1#roost`, `?preview=1#roost-board`, `?preview=1#roost-card`, `?preview=1#roost-others`, `?preview=1#roost-connections`, `?preview=1#roost-quiet`.
 
 ## Today
 
@@ -46,7 +46,11 @@ Everything else would be a guess, so such a session gets a card of its own. When
 
 **Who is on it.** The assistants at work now, and those that the newest commit of the pull request names as an author: Claude, Codex, Cursor, Copilot or Grok.
 
-While the board is on screen, it asks GitHub about issues once a minute. The answers stay in memory. Only the numbers of the cards under **Ready** are stored.
+**Who should work on it.** **Choose who** on **Working** and **Checking** picks the assistants that build and check, for every card. You can pick several, from Outrein and its assistants, Claude Code, Codex, Cursor, Copilot, Grok Bot and any tool that leaves notes. A card can have a choice of its own, on its page. A card under **Ready** says who is meant to do what. Choosing somebody starts nothing.
+
+**A card's page.** Click a card's title to see what it waits for, who works on it and its way across the board. **Copy the task** gives a text to paste to the assistant you chose. It names the issue and a branch such as `12-sort-seeds`, so that the card moves by itself once the assistant begins. For checking, it names the pull request, and says not to push to it, approve it or merge it.
+
+While the board is on screen, it asks GitHub about issues once a minute. The answers stay in memory. Only the numbers of the cards under **Ready** and whom you chose are stored.
 
 ## Connections
 
@@ -144,6 +148,6 @@ Outrein's part comes from the live jobs and `activity_log`. The time a job began
 
 Other tools' part is in `outside_work` (migration 61), one row for each stretch of work (`src-tauri/src/roost/outside.rs`). `tools.rs` finds the tools and adds the plugins. `claude.rs` puts Claude Code's list and notes together. The note starts a wait and the list ends it, because Claude Code runs no hook when you say no. When the list can't be read for a minute, its open work turns to not heard from. `codex.rs` does the same for Codex, where the notes say everything and the list only fills in. `github.rs` keeps the last answer from GitHub in memory.
 
-`roost_board` puts the same work on cards (`src-tauri/src/roost/board.rs`), with the issues it asks GitHub for. `cards` decides the column and what belongs together. The cards under Ready are in `board_ready` (migration 62). `src/ui/roostBoard.ts` works out what each card says.
+`roost_board` puts the same work on cards (`src-tauri/src/roost/board.rs`), with the issues it asks GitHub for. `cards` decides the column and what belongs together. The cards under Ready are in `board_ready` (migration 62), and the assistants that were chosen in `board_crew` (migration 63). `src/ui/roostBoard.ts` works out what each card says.
 
 `reporters.rs` knows the tools that only leave notes, and which of them are turned off (the setting `roost_notes_off`).

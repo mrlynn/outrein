@@ -1107,6 +1107,15 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     // (roost/board.rs). The card's id is `owner/name#12`, and nothing else from
     // GitHub is kept.
     "CREATE TABLE board_ready (card TEXT PRIMARY KEY, at INTEGER NOT NULL);",
+    // v63: which assistants the person wants on a card, or on every card of a
+    // column when `card` is empty. `job` is `build` or `check`, and `who` a JSON
+    // list of their keys.
+    "CREATE TABLE board_crew (
+        card TEXT NOT NULL,
+        job  TEXT NOT NULL,
+        who  TEXT NOT NULL,
+        PRIMARY KEY (card, job)
+    );",
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
