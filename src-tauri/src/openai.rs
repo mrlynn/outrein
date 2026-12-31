@@ -189,6 +189,10 @@ fn load_time(first_word: Option<std::time::Duration>, prompt_ns: Option<u64>) ->
 
 #[derive(Deserialize, Debug)]
 struct StreamChoice {
+    // This harness consumes one completion. Older compatible servers omit
+    // the choice index; keep treating those responses as choice zero.
+    #[serde(default)]
+    index: Option<usize>,
     #[serde(default)]
     delta: Delta,
     #[serde(default)]
@@ -837,6 +841,9 @@ impl OpenAiCompat {
                     return Err(unreadable_reply(&msg).unwrap_or(AppError::Other(msg)));
                 }
                 for choice in chunk.choices {
+                    if choice.index.unwrap_or(0) != 0 {
+                        continue;
+                    }
                     if let Some(thinking) = choice
                         .delta
                         .reasoning_content
@@ -2093,5 +2100,83 @@ mod tests {
             assert_eq!(calls.len(), 1);
             assert_eq!(stats.eval_count, expected_tokens);
         }
+    }
+    #[tokio::test]
+    async fn alternate_choices_do_not_contaminate_selected_response() {
+        let body = format!(
+            "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+            json!({"choices":[
+                {"index":1,"delta":{"content":"wrong","reasoning_content":"wrong reasoning","tool_calls":[{"index":0,"id":"other","function":{"name":"write_file","arguments":"{}"}}]},"finish_reason":"length"},
+                {"index":0,"delta":{"content":"Selected","reasoning_content":"selected reasoning","tool_calls":[{"index":0,"id":"selected","function":{"name":"read_","arguments":"{\"path\":"}}]}}
+            ]}),
+            json!({"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"file","arguments":"\"a.txt\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":17,"completion_tokens":5}})
+        );
+        let url = serve_raw_stream(body.into_bytes()).await;
+        let mut text = String::new();
+        let mut thinking = String::new();
+        let mut calls = Vec::new();
+        let mut stats = crate::ollama::TurnStats::default();
+        OpenAiCompat::new(url, None)
+            .chat_stream(
+                "m",
+                &[],
+                None,
+                &GenParams::default(),
+                &AtomicBool::new(false),
+                |chunk| {
+                    stats.observe(&chunk);
+                    if let Some(m) = chunk.message {
+                        text.push_str(&m.content);
+                        thinking.push_str(&m.thinking);
+                        calls.extend(m.tool_calls.unwrap_or_default());
+                    }
+                    Ok(())
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(text, "Selected");
+        assert_eq!(thinking, "selected reasoning");
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].id.as_deref(), Some("selected"));
+        assert_eq!(calls[0].function.name, "read_file");
+        assert_eq!(calls[0].function.arguments, json!({"path":"a.txt"}));
+        assert_eq!(stats.done_reason.as_deref(), Some("tool_calls"));
+        assert_eq!(stats.prompt_eval_count, Some(17));
+        assert_eq!(stats.eval_count, Some(5));
+    }
+
+    #[tokio::test]
+    async fn alternate_choice_finish_cannot_complete_interrupted_primary() {
+        let body = format!(
+            "data: {}\n\ndata: {}\n\n",
+            json!({"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"pending","function":{"name":"write_file","arguments":"{}"}}]}}]}),
+            json!({"choices":[{"index":1,"delta":{},"finish_reason":"stop"}]})
+        );
+        let url = serve_raw_stream(body.into_bytes()).await;
+        let mut completed = false;
+        let mut calls = Vec::new();
+        let result = OpenAiCompat::new(url, None)
+            .chat_stream(
+                "m",
+                &[],
+                None,
+                &GenParams::default(),
+                &AtomicBool::new(false),
+                |chunk| {
+                    completed |= chunk.done;
+                    if let Some(m) = chunk.message {
+                        calls.extend(m.tool_calls.unwrap_or_default());
+                    }
+                    Ok(())
+                },
+            )
+            .await;
+        assert!(
+            result.is_err(),
+            "another choice cannot finish the primary response"
+        );
+        assert!(calls.is_empty());
+        assert!(!completed);
     }
 }
