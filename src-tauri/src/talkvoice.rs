@@ -30,7 +30,88 @@ pub const MEMORY: u64 = 700_000_000;
 const CONTEXT: u32 = 2048;
 const GIB: u64 = 1024 * 1024 * 1024;
 
+/// A voice model Talk can download and keep warm.
+#[derive(Clone, Copy)]
+pub struct Model {
+    pub name: &'static str,
+    pub label: &'static str,
+    pub repo: &'static str,
+    pub file: &'static str,
+    pub bytes: u64,
+    pub memory: u64,
+}
+
+pub const SMALL: Model = Model {
+    name: NAME,
+    label: LABEL,
+    repo: REPO,
+    file: FILE,
+    bytes: BYTES,
+    memory: MEMORY,
+};
+pub const MID: Model = Model {
+    name: "Qwen2.5-1.5B-Instruct",
+    label: "Qwen2.5 1.5B",
+    repo: "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+    file: "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    bytes: 1_117_320_736,
+    memory: 1_800_000_000,
+};
+/// Stronger small talk, still under half a second to the first sentence on the processor.
+pub const LARGE: Model = Model {
+    name: "Qwen2.5-3B-Instruct",
+    label: "Qwen2.5 3B",
+    repo: "Qwen/Qwen2.5-3B-Instruct-GGUF",
+    file: "qwen2.5-3b-instruct-q4_k_m.gguf",
+    bytes: 2_104_932_768,
+    memory: 4_000_000_000,
+};
+
 static ENGINE: OnceLock<LlamaEngine> = OnceLock::new();
+static CHOICE: Mutex<String> = Mutex::new(String::new());
+static LOADED: Mutex<Option<&'static str>> = Mutex::new(None);
+
+/// Remembers Auto, Off, or an explicit model name from Settings.
+pub fn remember(choice: Option<&str>) {
+    if let Some(choice) = choice {
+        *CHOICE.lock().unwrap() = choice.to_string();
+    }
+}
+
+fn choice() -> String {
+    let saved = CHOICE.lock().unwrap().clone();
+    if saved.is_empty() {
+        "auto".into()
+    } else {
+        saved
+    }
+}
+
+/// Auto: 0.5B under 32 GB, 3B from 32 GB up. An explicit name wins.
+pub fn pick(ram: Option<u64>, choice: &str) -> Model {
+    match choice {
+        "Qwen2.5-0.5B-Instruct" => SMALL,
+        "Qwen2.5-1.5B-Instruct" => MID,
+        "Qwen2.5-3B-Instruct" => LARGE,
+        _ => auto_model(ram),
+    }
+}
+
+pub fn auto_model(ram: Option<u64>) -> Model {
+    match ram {
+        Some(ram) if ram >= 32 * GIB => LARGE,
+        _ => SMALL,
+    }
+}
+
+fn current() -> Model {
+    pick(crate::imageengine::ram_bytes(), &choice())
+}
+
+/// The model Talk is set to use on this Mac.
+pub fn current_name() -> &'static str {
+    current().name
+}
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -65,11 +146,16 @@ static FETCH: Mutex<Fetch> = Mutex::new(Fetch {
 });
 static WARM: AtomicBool = AtomicBool::new(false);
 
+#[cfg(test)]
 fn request() -> GgufRequest {
+    request_for(SMALL)
+}
+
+fn request_for(model: Model) -> GgufRequest {
     GgufRequest {
-        name: NAME.into(),
-        repo: REPO.into(),
-        files: vec![FILE.into()],
+        name: model.name.into(),
+        repo: model.repo.into(),
+        files: vec![model.file.into()],
         for_model: None,
     }
 }
@@ -91,45 +177,55 @@ fn engine(data_dir: &Path) -> &'static LlamaEngine {
 }
 
 fn is_here(data_dir: &Path) -> bool {
-    is_installed(&folder(data_dir), &request())
+    is_installed(&folder(data_dir), &request_for(current()))
 }
 
 /// Auto keeps two models only when this Mac has more than 16 GB and room for both.
 pub fn together(ram: Option<u64>, main_bytes: u64) -> bool {
+    together_for(ram, main_bytes, auto_model(ram).memory, "auto")
+}
+
+fn together_for(ram: Option<u64>, main_bytes: u64, memory: u64, choice: &str) -> bool {
     let Some(ram) = ram else {
         return false;
     };
-    if ram <= 16 * GIB {
+    if choice == "auto" && ram <= 16 * GIB {
         return false;
     }
-    ram > main_bytes.saturating_add(MEMORY).saturating_add(2 * GIB)
+    ram > main_bytes.saturating_add(memory).saturating_add(2 * GIB)
 }
 
 pub fn status(data_dir: &Path, main_bytes: u64) -> Status {
     let fetch = FETCH.lock().unwrap();
     let ready = is_here(data_dir);
-    let total = fetch.at.as_ref().map_or(BYTES, |p| p.total);
+    let model = current();
+    let total = fetch.at.as_ref().map_or(model.bytes, |p| p.total);
     let done = match &fetch.at {
         _ if ready => total,
         Some(p) => p.done,
-        None => partial_bytes(&folder(data_dir), &request()),
+        None => partial_bytes(&folder(data_dir), &request_for(model)),
     };
     let ram = crate::imageengine::ram_bytes();
-    let together = together(ram, main_bytes);
+    let choice = choice();
+    let together = if choice == "auto" {
+        together(ram, main_bytes)
+    } else {
+        together_for(ram, main_bytes, model.memory, &choice)
+    };
     Status {
         ready,
         running: fetch.cancel.is_some(),
-        warm: WARM.load(Ordering::SeqCst),
+        warm: WARM.load(Ordering::SeqCst) && *LOADED.lock().unwrap() == Some(model.name),
         done: done.min(total),
         total,
         bytes_per_sec: fetch.at.as_ref().map_or(0, |p| p.bytes_per_sec),
         error: fetch.error.clone(),
         together,
         degrade: !together,
-        model: NAME,
-        label: LABEL,
-        bytes: BYTES,
-        memory: MEMORY,
+        model: model.name,
+        label: model.label,
+        bytes: model.bytes,
+        memory: model.memory,
         ram,
     }
 }
@@ -156,13 +252,15 @@ pub async fn get(data_dir: &Path, hub: &reqwest::Client) -> Result<(), String> {
             cancel: &cancel,
             free: crate::disk::available(&models),
         }
-        .run(&request(), |p| {
+        .run(&request_for(current()), |p| {
             FETCH.lock().unwrap().at = Some(p);
         })
         .await
         .map(drop),
     };
     engine(data_dir).stop().await;
+    WARM.store(false, Ordering::SeqCst);
+    *LOADED.lock().unwrap() = None;
     *FETCH.lock().unwrap() = Fetch {
         error: result.as_ref().err().filter(|e| *e != CANCELLED).cloned(),
         ..Fetch::default()
@@ -177,6 +275,11 @@ pub async fn warm(data_dir: &Path) -> AppResult<()> {
             "The voice model isn't on this Mac yet.".into(),
         ));
     }
+    let model = current();
+    if *LOADED.lock().unwrap() != Some(model.name) {
+        engine(data_dir).stop().await;
+        WARM.store(false, Ordering::SeqCst);
+    }
     let engine = engine(data_dir);
     let base = engine.ensure_running().await.map_err(AppError::Other)?;
     let client = OpenAiCompat::new(base, Some(engine.api_key()));
@@ -190,7 +293,7 @@ pub async fn warm(data_dir: &Path) -> AppResult<()> {
     };
     client
         .chat_stream(
-            NAME,
+            model.name,
             &[ChatMessage::text("user", "Hi")],
             None,
             &params,
@@ -199,11 +302,13 @@ pub async fn warm(data_dir: &Path) -> AppResult<()> {
         )
         .await?;
     WARM.store(true, Ordering::SeqCst);
+    *LOADED.lock().unwrap() = Some(model.name);
     Ok(())
 }
 
 pub async fn cool(data_dir: &Path) {
     WARM.store(false, Ordering::SeqCst);
+    *LOADED.lock().unwrap() = None;
     engine(data_dir).stop().await;
 }
 
@@ -226,7 +331,8 @@ async fn complete(
     json_mode: bool,
     mut on_delta: impl FnMut(&str),
 ) -> AppResult<String> {
-    if !WARM.load(Ordering::SeqCst) {
+    let model = current();
+    if !WARM.load(Ordering::SeqCst) || *LOADED.lock().unwrap() != Some(model.name) {
         warm(data_dir).await?;
     }
     let engine = engine(data_dir);
@@ -236,7 +342,7 @@ async fn complete(
     let mut out = String::new();
     client
         .chat_stream(
-            NAME,
+            model.name,
             messages,
             None,
             &params(max_tokens, json_mode),
@@ -324,5 +430,19 @@ mod tests {
         assert_eq!(req.repo, REPO);
         assert_eq!(req.files, vec![FILE]);
         assert_eq!(BYTES, 491_400_032);
+    }
+
+    #[test]
+    fn auto_scales_the_voice_model_with_memory() {
+        assert_eq!(auto_model(Some(16 * GIB)).name, SMALL.name);
+        assert_eq!(auto_model(Some(24 * GIB)).name, SMALL.name);
+        assert_eq!(auto_model(Some(32 * GIB)).name, LARGE.name);
+        assert_eq!(auto_model(Some(48 * GIB)).name, LARGE.name);
+        assert_eq!(
+            pick(Some(48 * GIB), "Qwen2.5-0.5B-Instruct").name,
+            SMALL.name
+        );
+        assert_eq!(pick(Some(24 * GIB), "Qwen2.5-3B-Instruct").name, LARGE.name);
+        assert_eq!(pick(Some(48 * GIB), "Qwen2.5-1.5B-Instruct").name, MID.name);
     }
 }

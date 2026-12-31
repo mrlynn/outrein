@@ -13,4 +13,10 @@ describe("the Talk voice setting", () => {
     setTalkVoiceChoice("auto");
     expect(talkVoiceChoice()).toBe("auto");
   });
+
+  it("keeps an explicit model choice", () => {
+    setTalkVoiceChoice("Qwen2.5-3B-Instruct");
+    expect(talkVoiceChoice()).toBe("Qwen2.5-3B-Instruct");
+    expect(talkTwoStageWanted()).toBe(true);
+  });
 });

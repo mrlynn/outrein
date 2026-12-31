@@ -4022,9 +4022,9 @@ export const api = {
   listenAllow: (who: Speaker) => invoke<void>("listen_allow", { who }),
   /** Loads a model ahead of the first question. Does nothing for a cloud model. */
   wakeModel: (model: string) => invoke<void>("wake_model", { model }),
-  talkVoiceStatus: (mainBytes?: number) => invoke<TalkVoiceStatus>("talk_voice_status", { mainBytes: mainBytes ?? 0 }),
-  talkVoiceGet: () => invoke<void>("talk_voice_get"),
-  talkVoiceOpen: () => invoke<void>("talk_voice_open"),
+  talkVoiceStatus: (mainBytes?: number, choice?: string) => invoke<TalkVoiceStatus>("talk_voice_status", { mainBytes: mainBytes ?? 0, choice: choice ?? "auto" }),
+  talkVoiceGet: (choice?: string) => invoke<void>("talk_voice_get", { choice: choice ?? "auto" }),
+  talkVoiceOpen: (choice?: string) => invoke<void>("talk_voice_open", { choice: choice ?? "auto" }),
   talkVoiceClose: () => invoke<void>("talk_voice_close"),
   talkVoiceRoute: (text: string) => invoke<string>("talk_voice_route", { text }),
   talkVoiceReply: (conversationId: string | null, text: string, kind: "chat" | "ack" | "summary", onEvent: (e: { text: string }) => void) => {

@@ -27,12 +27,12 @@ While Pip speaks, the line under him says you can talk to cut in, and the stroke
 
 **Settings › General › Voice model** is **Auto** unless you change it.
 
-- A small model, Qwen2.5 0.5B Instruct, answers small talk, clarifying questions and other chat. It is downloaded the first time Talk needs it, about 470 MB on disk and about 630 MB once loaded, and stays warm while Talk is open. Cheap rules decide chat from work; only an unsure turn asks the small model.
+- A small model answers small talk, clarifying questions and other chat. Auto uses Qwen2.5 0.5B Instruct on a Mac with about 24 GB, and Qwen2.5 3B Instruct on 32 GB and up, where the first sentence still arrives in under half a second on the processor. The 3B file is about 2.0 GB on disk and about 4 GB once loaded. Settings can also pick 0.5B, 1.5B or 3B. The chosen model is downloaded the first time Talk needs it and stays warm while Talk is open. Cheap rules decide chat from work; only an unsure turn asks the small model.
 - When the turn needs tools, files, research, code or long reasoning, Pip says a short acknowledgement and the chat model does the work. The full result goes on screen. Pip then speaks a short summary.
 - While that work runs, you can keep talking. Chat is answered, a new task waits until this one finishes, **stop** ends the work, and **also …** waits the same way.
 - **Off** sends every spoken turn through the chat model, as before.
 
-On a Mac with 16 GB or less, Auto keeps one model: short replies from the chat model, and a canned **On it.** while work runs. The small model can still sit beside a larger one on a Mac with more memory. The voice model runs in an engine of its own, so Ollama, LM Studio and the built-in engine can keep the chat model loaded. If that second engine cannot start, Talk falls back to one model.
+On a Mac with 16 GB or less, Auto keeps one model: short replies from the chat model, and a canned acknowledgement while work runs. The voice model can still sit beside a larger one on a Mac with more memory. It runs on the processor, in an engine of its own, so Ollama, LM Studio and the built-in engine can keep the chat model loaded. If that second engine cannot start, Talk falls back to one model.
 
 ![Pip is working, and still listening](talk/working-light.webp)
 

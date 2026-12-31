@@ -73,10 +73,12 @@ export function SpeakSettings() {
           <MenuItem value="auto">Auto</MenuItem>
           <MenuItem value="off">Off — use the chat model</MenuItem>
           <MenuItem value="Qwen2.5-0.5B-Instruct">Qwen2.5 0.5B</MenuItem>
+          <MenuItem value="Qwen2.5-1.5B-Instruct">Qwen2.5 1.5B</MenuItem>
+          <MenuItem value="Qwen2.5-3B-Instruct">Qwen2.5 3B</MenuItem>
         </TextField>
       </Box>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1, ml: 7.25, maxWidth: 520 }}>
-        Auto answers small talk on a small model, and hands real work to the chat model. Off sends every spoken turn through the chat model, as before. On a Mac with 16 GB or less, Auto keeps one model and a short canned acknowledgement while work runs.
+        Auto answers small talk on a small model, and hands real work to the chat model. On about 24 GB it uses Qwen2.5 0.5B; on 32 GB and up, Qwen2.5 3B. Off sends every spoken turn through the chat model, as before. On a Mac with 16 GB or less, Auto keeps one model and a short canned acknowledgement while work runs.
       </Typography>
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, mt: 1.5, ml: 7.25, alignItems: "flex-end" }}>
         <TextField

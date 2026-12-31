@@ -1131,13 +1131,19 @@ async fn wake_model(state: State<'_, AppState>, model: String) -> AppResult<()> 
 
 /// The small Talk model: here, on its way, and whether it can sit beside the main one.
 #[tauri::command]
-fn talk_voice_status(state: State<'_, AppState>, main_bytes: Option<u64>) -> talkvoice::Status {
+fn talk_voice_status(
+    state: State<'_, AppState>,
+    main_bytes: Option<u64>,
+    choice: Option<String>,
+) -> talkvoice::Status {
+    talkvoice::remember(choice.as_deref());
     talkvoice::status(&state.data_dir, main_bytes.unwrap_or(0))
 }
 
 /// Downloads the voice model on first use of Talk, and waits until it is here.
 #[tauri::command]
-async fn talk_voice_get(state: State<'_, AppState>) -> AppResult<()> {
+async fn talk_voice_get(state: State<'_, AppState>, choice: Option<String>) -> AppResult<()> {
+    talkvoice::remember(choice.as_deref());
     talkvoice::get(&state.data_dir, &state.http)
         .await
         .map_err(AppError::Other)
@@ -1145,7 +1151,8 @@ async fn talk_voice_get(state: State<'_, AppState>) -> AppResult<()> {
 
 /// Loads the voice model and keeps it warm while Talk is open.
 #[tauri::command]
-async fn talk_voice_open(state: State<'_, AppState>) -> AppResult<()> {
+async fn talk_voice_open(state: State<'_, AppState>, choice: Option<String>) -> AppResult<()> {
+    talkvoice::remember(choice.as_deref());
     talkvoice::warm(&state.data_dir).await
 }
 
@@ -1201,7 +1208,13 @@ async fn talk_voice_reply(
         && let Some(id) = conversation_id.as_deref()
     {
         let conn = state.db.lock().unwrap();
-        db::insert_message(&conn, id, "assistant", &reply, Some(talkvoice::NAME))?;
+        db::insert_message(
+            &conn,
+            id,
+            "assistant",
+            &reply,
+            Some(talkvoice::current_name()),
+        )?;
     }
     Ok(reply)
 }

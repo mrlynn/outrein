@@ -12,7 +12,7 @@ import { talkBargeEnabled } from "./talkBarge";
 import { bargeCutsIn, micOpen, phaseOf, type TalkPhase, type Turn } from "./talkTurn";
 import { hear, emptyStage, interrupt, workDone, type Stage } from "./talkStage";
 import { CANNED_CHAT, nextAck, routeFromModel, routeSpoken } from "./talkRoute";
-import { talkTwoStageWanted } from "./talkVoice";
+import { talkTwoStageWanted, talkVoiceChoice } from "./talkVoice";
 import { describeCall } from "./work";
 
 export type { TalkPhase };
@@ -135,7 +135,8 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
     let live = true;
     const start = async () => {
       try {
-        let status = await api.talkVoiceStatus(mainBytes);
+        const choice = talkVoiceChoice();
+        let status = await api.talkVoiceStatus(mainBytes, choice);
         if (!live) return;
         if (status.degrade) {
           setTwoStage(true);
@@ -143,12 +144,12 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
           return;
         }
         if (!status.ready) {
-          await api.talkVoiceGet().catch(() => {});
-          status = await api.talkVoiceStatus(mainBytes);
+          await api.talkVoiceGet(choice).catch(() => {});
+          status = await api.talkVoiceStatus(mainBytes, choice);
         }
         if (!live) return;
         if (status.ready && status.together) {
-          await api.talkVoiceOpen();
+          await api.talkVoiceOpen(choice);
           if (!live) return;
           setVoiceModel(true);
           setTwoStage(true);
