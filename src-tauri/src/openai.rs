@@ -1886,7 +1886,7 @@ mod tests {
         tokio::spawn(async move {
             let (mut sock, _) = listener.accept().await.unwrap();
             let mut req = [0u8; 16384];
-            sock.read(&mut req).await.unwrap();
+            assert!(sock.read(&mut req).await.unwrap() > 0);
             let header = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
