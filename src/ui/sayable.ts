@@ -58,3 +58,36 @@ export function inSentences(markdown: string, writing = false): string[] {
   const said = out.filter((s) => /[\p{L}\p{N}]/u.test(s));
   return writing ? said.slice(0, -1) : said;
 }
+
+function firstClause(plain: string): string | null {
+  const text = plain.replace(/\s+/g, " ").trim();
+  const match = text.match(/^(.{12,}?[,;:])(?:\s+|$)/);
+  if (!match) return null;
+  const clause = match[1].trim();
+  return /\p{L}{2}/u.test(clause) ? clause : null;
+}
+
+/** Keep a clause already spoken as the first piece when the sentence finishes. */
+function withClause(parts: string[], plain: string): string[] {
+  const clause = firstClause(plain);
+  if (!parts.length) return clause ? [clause] : [];
+  if (!clause || parts[0] === clause || !parts[0].startsWith(clause)) return parts;
+  const rest = parts[0].slice(clause.length).trim();
+  return rest ? [clause, rest, ...parts.slice(1)] : parts;
+}
+
+/**
+ * What Talk can say while a reply is still being written. A finished first
+ * sentence goes out at once, and a first clause if no sentence is ready yet.
+ * `inSentences` stays unchanged: it still holds the last piece while writing.
+ */
+export function spokenLead(markdown: string, writing = false): string[] {
+  if (!writing) return withClause(inSentences(markdown, false), plainWords(markdown));
+  const sure = markdown.replace(/(?:^|\n)(?:[^\n]*\|[^\n]*\n?)+$/, "\n");
+  const plain = plainWords(sure);
+  const all = inSentences(sure, false);
+  // plainWords adds a stop to a line that has none, so look at the raw reply.
+  const finished = /[.!?…]["'”’)]*\s*$/.test(sure.trim());
+  const ready = finished ? all : all.slice(0, -1);
+  return withClause(ready, plain);
+}

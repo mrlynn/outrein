@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, type Message, type Voice } from "../api";
 import { splitThink } from "../components/MessageBubble";
-import { inSentences, plainWords } from "./sayable";
+import { inSentences, plainWords, spokenLead as leadOf } from "./sayable";
 
 const ALOUD_KEY = "outrein.answerAloud";
 const VOICE_KEY = "outrein.voice";
@@ -56,6 +56,9 @@ export const toSay = (markdown: string) => plainWords(splitThink(markdown).visib
 
 /** A reply as sentences to say one by one. */
 export const sentences = (markdown: string, writing = false) => inSentences(splitThink(markdown).visible, writing);
+
+/** The first clause or finished sentence, so Talk can start speaking sooner. */
+export const spokenLead = (markdown: string, writing = false) => leadOf(splitThink(markdown).visible, writing);
 
 let speakingId: string | null = null;
 let voiceList: Promise<Voice[]> | null = null;

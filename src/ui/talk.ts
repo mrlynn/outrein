@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Message } from "../api";
 import { dictation, useMicrophone } from "./dictation";
-import { sentences, speaker } from "./speak";
+import { sentences, speaker, spokenLead } from "./speak";
 import { talkBargeEnabled } from "./talkBarge";
 import { bargeCutsIn, micOpen, phaseOf, type TalkPhase, type Turn } from "./talkTurn";
 import { hear, emptyStage, interrupt, workDone, type Stage } from "./talkStage";
@@ -239,10 +239,17 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
             let spoken = "";
             const reply = await api.talkVoiceReply(id, next.action.text, "chat", (e) => {
               spoken += e.text;
-              const parts = sentences(spoken, true);
-              if (parts.length) setSaid(parts);
+              const parts = spokenLead(spoken, true);
+              if (parts.length) {
+                setSaid((prev) =>
+                  parts.length >= prev.length && prev.every((p, i) => parts[i] === p) ? parts : prev.length ? prev : parts,
+                );
+              }
             });
-            setSaid(sentences(reply));
+            setSaid((prev) => {
+              const parts = spokenLead(reply, false);
+              return parts.length >= prev.length && prev.every((p, i) => parts[i] === p) ? parts : prev.length ? prev : parts;
+            });
             saved?.();
           } else {
             await go(next.action.text);
@@ -297,8 +304,8 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
     if (!on || !a || localSay.current) return;
     const from = lastAsked(messages);
     if (from < 0 || messages[from].id === a.before) return;
-    const parts = messages.slice(from + 1).filter((m) => m.role === "assistant").map((m) => sentences(m.content));
-    if (streamingText) parts.push(sentences(streamingText, true));
+    const parts = messages.slice(from + 1).filter((m) => m.role === "assistant").map((m) => spokenLead(m.content));
+    if (streamingText) parts.push(spokenLead(streamingText, true));
     const fresh = parts.flatMap((p, i) => {
       const had = a.taken[i] ?? 0;
       a.taken[i] = Math.max(had, p.length);

@@ -28,7 +28,7 @@ While Pip speaks, the line under him says you can talk to cut in, and the stroke
 **Settings › General › Voice model** is **Auto** unless you change it.
 
 - A small model answers small talk, clarifying questions and other chat. Auto uses Qwen2.5 0.5B Instruct on a Mac with about 24 GB, and Qwen2.5 3B Instruct on 32 GB and up, where the first sentence still arrives in under half a second on the processor. The 3B file is about 2.0 GB on disk and about 4 GB once loaded. Settings can also pick 0.5B, 1.5B or 3B. The chosen model is downloaded the first time Talk needs it and stays warm while Talk is open. Cheap rules decide chat from work; only an unsure turn asks the small model.
-- When the turn needs tools, files, research, code or long reasoning, Pip says a short acknowledgement and the chat model does the work. The full result goes on screen. Pip then speaks a short summary.
+- When the turn needs tools, files, research, code or long reasoning, Pip says a short acknowledgement and the chat model does the work. The acknowledgements are **On it.**, **Sure, working on it.** and **Give me a moment.**, rotated so the same line is not said every time. Those lines, and the other fixed Talk lines, are made ahead in Pip's current voice and start in about a tenth of a second. A new voice or speed makes them again. The full result goes on screen. Pip then speaks a short summary.
 - While that work runs, you can keep talking. Chat is answered, a new task waits until this one finishes, **stop** ends the work, and **also …** waits the same way.
 - **Off** sends every spoken turn through the chat model, as before.
 
@@ -52,8 +52,8 @@ Plans and edits to review are read in the chat; Pip offers to take you there.
 - While Pip answers chat, the microphone stays open if cut-in is on. While the chat model works, two-stage Talk keeps listening so you can speak again.
 - Pip is told that you are talking, so he keeps it short. With a cloud model, the written words go to that provider as in any chat. The sound never does.
 - While he thinks, Pip rocks on his branch, a ripple runs out from him, and the line below says what he is doing and for how long: writing down what you said, reading your question, or the file he is looking at.
-- The chat model starts loading when you open the screen, so your first words cover some of that wait. The voice model loads then too, once it is on this Mac. The natural voice loads then as well. Pip answers without thinking first, unless you turned thinking on for that model.
-- Pip starts speaking once his first sentence is written, so a fast model makes for a better conversation.
+- The chat model starts loading when you open the screen, so your first words cover some of that wait. The voice model loads then too, once it is on this Mac. The natural voice loads then as well, and the fixed Talk lines are made in the voice chosen now. Pip answers without thinking first, unless you turned thinking on for that model.
+- Pip starts speaking on the first clause or finished sentence as it is written, so a fast model makes for a better conversation.
 
 ## How it works
 
