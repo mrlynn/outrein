@@ -814,8 +814,8 @@ export interface Dictation {
 
 export type DictationEnd = { id: number } & (
   | { how: "text"; text: string; note: string | null }
-  /** Hands free only: no words came. `waited` when nobody spoke for a while. */
-  | { how: "nothing"; waited: boolean }
+  /** Hands free only: no words came. `waited` when nobody spoke for a while. `microphone` is the one that was open. */
+  | { how: "nothing"; waited: boolean; microphone: string | null }
   | { how: "cancelled" }
   | { how: "denied" }
   | { how: "failed"; why: string }

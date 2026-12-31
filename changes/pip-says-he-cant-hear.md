@@ -1,0 +1,1 @@
+- **Pip says when he can't make out your words.** Talk with Pip used to go on saying "I'm listening" when you were too far from the microphone. Now he says he didn't catch that, and after three times he stops and names the microphone he was using.

@@ -107,6 +107,30 @@ describe("a conversation", () => {
     expect(t.send).not.toHaveBeenCalled();
   });
 
+  it("says when it hears sound but no words, and stops when that goes on", async () => {
+    const t = talk();
+    await tick();
+    const mumble = { how: "nothing", waited: false, microphone: "Desk Camera" };
+    expect(t.now().missed).toBe(false);
+    await ends(mumble);
+    expect(t.now()).toMatchObject({ phase: "listening", missed: true });
+    await ends(mumble);
+    expect(t.now().phase).toBe("listening");
+    await ends(mumble);
+    expect(start).toHaveBeenCalledTimes(3);
+    expect(t.now().phase).toBe("muted");
+    expect(t.now().problem?.text).toMatch(/can't make out any words.*“Desk Camera”/);
+    // Starting over gives it the same chances again.
+    act(() => t.now().mute());
+    await tick();
+    expect(t.now()).toMatchObject({ phase: "listening", missed: false, problem: null });
+    await ends(mumble);
+    expect(t.now()).toMatchObject({ phase: "listening", missed: true });
+    // Words clear it.
+    await ends({ how: "text", text: "Hello", note: null });
+    expect(t.now().missed).toBe(false);
+  });
+
   it("has the next sentence made while one is said", async () => {
     const t = talk();
     await tick();
