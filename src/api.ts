@@ -4039,6 +4039,7 @@ export const api = {
   speakVoices: () => invoke<Voice[]>("speak_voices"),
   /** Makes the sound of what comes next, so it follows without a gap. */
   speakPrepare: (text: string, voice: string | null, rate: number) => invoke<void>("speak_prepare", { text, voice, rate }),
+  speakWarm: (voice: string | null, rate: number) => invoke<void>("speak_warm", { voice, rate }),
   speakNatural: () => invoke<NaturalVoice>("speak_natural"),
   /** Downloads it; how it goes comes as `speak-natural`. */
   speakNaturalGet: () => invoke<void>("speak_natural_get"),

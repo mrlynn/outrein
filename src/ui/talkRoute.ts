@@ -37,7 +37,22 @@ export function routeFromModel(raw: string): TalkRoute {
   return "work";
 }
 
-export const CANNED_ACK = "On it.";
+export const CANNED_ACKS = ["On it.", "Sure, working on it.", "Give me a moment."] as const;
+export const CANNED_ACK = CANNED_ACKS[0];
 export const CANNED_STOP = "Stopped.";
 export const CANNED_QUEUE = "I'll do that next.";
 export const CANNED_CHAT = "I'm here.";
+
+let ackAt = 0;
+
+/** The next short acknowledgement, so the same line is not said every time. */
+export function nextAck(): string {
+  const line = CANNED_ACKS[ackAt % CANNED_ACKS.length];
+  ackAt += 1;
+  return line;
+}
+
+/** Tests start from the first acknowledgement. */
+export function resetAcks() {
+  ackAt = 0;
+}

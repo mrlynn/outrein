@@ -5047,6 +5047,12 @@ async fn speak_prepare(app: tauri::AppHandle, text: String, voice: Option<String
     speak::prepare(&app, &text, voice.as_deref(), rate);
 }
 
+/// Loads Pip's voice and pre-renders the fixed Talk lines.
+#[tauri::command]
+async fn speak_warm(app: tauri::AppHandle, voice: Option<String>, rate: f32) {
+    speak::warm(&app, voice, rate).await;
+}
+
 /// The natural voice: here, on its way or missing.
 #[tauri::command(async)]
 fn speak_natural(state: State<'_, AppState>) -> speak::natural::Natural {
@@ -8313,6 +8319,7 @@ pub fn run() {
             speak_stop,
             speak_voices,
             speak_prepare,
+            speak_warm,
             speak_natural,
             speak_natural_get,
             speak_natural_stop,

@@ -11,7 +11,7 @@ import { sentences, speaker } from "./speak";
 import { talkBargeEnabled } from "./talkBarge";
 import { bargeCutsIn, micOpen, phaseOf, type TalkPhase, type Turn } from "./talkTurn";
 import { hear, emptyStage, interrupt, workDone, type Stage } from "./talkStage";
-import { CANNED_ACK, CANNED_CHAT, routeFromModel, routeSpoken } from "./talkRoute";
+import { CANNED_CHAT, nextAck, routeFromModel, routeSpoken } from "./talkRoute";
 import { talkTwoStageWanted } from "./talkVoice";
 import { describeCall } from "./work";
 
@@ -175,8 +175,11 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
   }, [on, model]);
 
   useEffect(() => {
-    // Loads the voice too, with the one sentence that is sure to be needed.
-    if (on) speaker.prepare(NEEDS_CLICK).catch(() => {});
+    // Loads the voice, and the fixed lines, so an acknowledgement can start at once.
+    if (on) {
+      speaker.warm().catch(() => {});
+      speaker.prepare(NEEDS_CLICK).catch(() => {});
+    }
   }, [on]);
 
   useEffect(() => {
@@ -252,7 +255,7 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
       }
       if (next.action.type === "work") {
         localSay.current = voice;
-        speakNow([CANNED_ACK]);
+        speakNow([nextAck()]);
         workBusy.current = true;
         setSending(true);
         try {

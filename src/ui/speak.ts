@@ -138,6 +138,11 @@ export const speaker = {
     const voices = await voicesHere();
     await api.speakPrepare(sentence, voiceToUse(voices, chosenVoice()), RATES[voicePace()]);
   },
+  /** Loads the voice and the fixed Talk lines, in the voice chosen now. */
+  async warm() {
+    const voices = await voicesHere();
+    await api.speakWarm(voiceToUse(voices, chosenVoice()), RATES[voicePace()]);
+  },
   stop() {
     turn++;
     if (speakingId || starting) void api.speakStop();

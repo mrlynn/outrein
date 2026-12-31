@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { routeFromModel, routeSpoken } from "./talkRoute";
+import { nextAck, resetAcks, routeFromModel, routeSpoken } from "./talkRoute";
 
 describe("routing a spoken turn", () => {
   it("keeps small talk on the voice stage", () => {
@@ -23,6 +23,14 @@ describe("routing a spoken turn", () => {
 
   it("asks the small model when the cheap rules cannot tell", () => {
     expect(routeSpoken("Could you take a look at what we decided yesterday afternoon?")).toBe("unsure");
+  });
+
+  it("rotates the short acknowledgements", () => {
+    resetAcks();
+    expect(nextAck()).toBe("On it.");
+    expect(nextAck()).toBe("Sure, working on it.");
+    expect(nextAck()).toBe("Give me a moment.");
+    expect(nextAck()).toBe("On it.");
   });
 
   it("reads a JSON decision and treats a muddle as work", () => {

@@ -88,6 +88,7 @@ export function SpeakSettings() {
             const id = e.target.value || null;
             setVoice(id);
             setChosenVoice(id);
+            void speaker.warm().catch(() => {});
           }}
           sx={{ width: 230 }}
           slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
@@ -109,6 +110,7 @@ export function SpeakSettings() {
             const next = e.target.value as Pace;
             setPace(next);
             setVoicePace(next);
+            void speaker.warm().catch(() => {});
           }}
           sx={{ width: 120 }}
         >

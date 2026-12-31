@@ -4,7 +4,7 @@ import { api, type DictationEnd, type Message, type TalkVoiceStatus } from "../a
 import { dictation } from "./dictation";
 import { forgetVoices, speaker } from "./speak";
 import { useTalk, type TalkRun } from "./talk";
-import { CANNED_ACK } from "./talkRoute";
+import { CANNED_ACK, CANNED_ACKS, resetAcks } from "./talkRoute";
 
 const msg = (id: string, role: "user" | "assistant", content: string) => ({ id, role, content }) as Message;
 const IDLE: TalkRun & { on: boolean } = { on: true, messages: [], streamingText: null, streamingThink: "", busy: false, asks: false, error: null };
@@ -51,6 +51,7 @@ beforeEach(() => {
   dictation.set(null);
   speaker.set(null);
   said = [];
+  resetAcks();
   localStorage.removeItem("outrein.talkVoice");
   localStorage.removeItem("outrein.talkBarge");
   vi.spyOn(api, "wakeModel").mockResolvedValue();
@@ -110,6 +111,7 @@ describe("two-stage Talk with Pip", () => {
     await tick();
     await tick();
     await ends({ how: "text", text: "Look through my calendar", note: null });
+    expect(said.some((line) => (CANNED_ACKS as readonly string[]).includes(line))).toBe(true);
     expect(said).toContain(CANNED_ACK);
     expect(t.send).toHaveBeenCalledWith("Look through my calendar");
   });
