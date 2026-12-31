@@ -23,6 +23,12 @@ describe("the conversation screen", () => {
     expect(screen.getByRole("status").textContent).toBe("Your microphone is off");
   });
 
+  it("says when it heard no words", () => {
+    render(<Talk {...base} {...{ onMute: vi.fn(), onCutIn: vi.fn(), onType: vi.fn(), onEnd: vi.fn() }} phase="listening" missed />);
+    expect(screen.getByRole("status").textContent).toBe("I didn't catch that");
+    expect(screen.getByText(/closer to the microphone/)).toBeTruthy();
+  });
+
   it("cuts in with Space", async () => {
     const on = show("speaking");
     await userEvent.keyboard(" ");

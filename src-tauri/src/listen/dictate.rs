@@ -72,8 +72,10 @@ pub enum Outcome {
         note: Option<String>,
     },
     /// Hands free only: no words came. `waited` when nobody spoke for a while.
+    /// `microphone` is the one that was open, since it is often the wrong one.
     Nothing {
         waited: bool,
+        microphone: Option<String>,
     },
     Cancelled,
     /// macOS doesn't let Outrein use the microphone.
@@ -334,6 +336,14 @@ fn result((said, missing): (Vec<String>, bool), note: Option<&str>) -> Outcome {
     }
 }
 
+fn nothing(waited: bool) -> Outcome {
+    let microphone = macos::microphones()
+        .into_iter()
+        .find(|m| m.usual)
+        .map(|m| m.name);
+    Outcome::Nothing { waited, microphone }
+}
+
 /// The model, warm from last time or started now, and whether it is new.
 async fn ears(state: &AppState) -> Result<(Arc<Ears>, bool), String> {
     let warm = DESK.lock().unwrap().warm.take();
@@ -486,7 +496,7 @@ async fn listen(
                         let _ = work.send(p);
                     }
                     if hands_free && let Some(waited) = turn.over(Instant::now(), cutter.hears(), watcher.began) {
-                        break if waited { Err(Outcome::Nothing { waited }) } else { Ok(None) };
+                        break if waited { Err(nothing(true)) } else { Ok(None) };
                     }
                 }
                 Some(Heard::Silent(_)) => break Err(Outcome::Failed {
@@ -541,10 +551,8 @@ async fn listen(
         biased;
         () = cancelled(asked) => Ok(Outcome::Cancelled),
         w = writer => match w {
-            // A cough, or a door.
-            Ok(Ok((said, false))) if hands_free && said.is_empty() => {
-                Ok(Outcome::Nothing { waited: false })
-            }
+            // A cough, a door, or someone too far away.
+            Ok(Ok((said, false))) if hands_free && said.is_empty() => Ok(nothing(false)),
             Ok(Ok(written)) => Ok(result(written, note)),
             Ok(Err(e)) => Err(e),
             Err(_) => Err("The speech model stopped.".into()),

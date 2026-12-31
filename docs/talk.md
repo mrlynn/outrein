@@ -12,6 +12,10 @@ If Pip still has the Mac's own voice, a line at the bottom offers the [natural o
 
 - **Cut in** by clicking Pip or pressing Space. That stops the answer too, if Pip is still writing it.
 - **Mute** closes the microphone. So does 45 seconds without a word, and Pip says so.
+- **I didn't catch that** means Pip heard sound but no words. After three in a row he closes the microphone and names the one he was using. Move closer to it, or choose another in **System Settings › Sound**. He uses the microphone of the Mac that Outrein runs on, so with screen sharing he can't hear you in another room.
+
+![Pip heard sound but no words](talk/missed-light.webp)
+
 - **Type instead** goes back to the same chat. Everything said is in it, like any chat.
 - **End**, Escape, or going to another chat closes the microphone and stops the voice. An answer that is being written still finishes in the chat.
 
@@ -36,4 +40,4 @@ Plans and edits to review are read in the chat; Pip offers to take you there.
 
 ## How it works
 
-`src/ui/talk.ts` decides whose turn it is. It uses the microphone of `listen/dictate.rs`, where `hands_free` ends a turn at a pause, and the voice of `speak.rs`, one sentence at a time. The next sentence is made while one is said. Previews: `?preview=1#talk-listening`, `#talk-thinking`, `#talk-speaking`, `#talk-asking`, `#talk-muted`.
+`src/ui/talk.ts` decides whose turn it is. It uses the microphone of `listen/dictate.rs`, where `hands_free` ends a turn at a pause, and the voice of `speak.rs`, one sentence at a time. The next sentence is made while one is said. Previews: `?preview=1#talk-listening`, `#talk-missed`, `#talk-unheard`, `#talk-thinking`, `#talk-speaking`, `#talk-asking`, `#talk-muted`.

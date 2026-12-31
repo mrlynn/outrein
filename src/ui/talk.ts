@@ -15,6 +15,9 @@ export type TalkPhase = "opening" | "listening" | "thinking" | "speaking" | "ask
 /** Said when Pip needs a yes. The yes itself is a click. */
 export const NEEDS_CLICK = "I need a click from you for this one.";
 const QUIET = "I stopped listening because it was quiet.";
+/** Sound without words this often in a row is no cough: the person can't be made out. */
+const MISSES = 3;
+const using = (microphone: string | null) => (microphone ? ` I'm using “${microphone}”.` : "");
 
 export interface TalkRun {
   messages: Message[];
@@ -65,6 +68,8 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
   const [sending, setSending] = useState(false);
   /** Grows each time the microphone has to open again. */
   const [again, setAgain] = useState(0);
+  /** How many times in a row there was sound but no words. */
+  const [misses, setMisses] = useState(0);
   const latest = useRef({ messages, send, stop });
   latest.current = { messages, send, stop };
 
@@ -84,6 +89,7 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
     dictation.cancel();
     setMuted(false);
     setProblem(null);
+    setMisses(0);
     setHeard(undefined);
     setSaid([]);
     setAt(null);
@@ -115,6 +121,7 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
     setSaid([]);
     setNext(0);
     setProblem(null);
+    setMisses(0);
     setSending(true);
     try {
       await go(text);
@@ -180,14 +187,19 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
     void dictation.start(
       (text) => void ask(text),
       (end) => {
-        if (end.how === "nothing" && !end.waited) setAgain((n) => n + 1);
-        else if (end.how === "nothing") halt(QUIET);
+        if (end.how === "nothing" && end.waited) halt(QUIET + using(end.microphone));
+        else if (end.how === "nothing" && misses + 1 >= MISSES)
+          halt(`I hear sound but can't make out any words.${using(end.microphone)} Move closer to it, or choose another in System Settings › Sound.`);
+        else if (end.how === "nothing") {
+          setMisses(misses + 1);
+          setAgain((n) => n + 1);
+        }
         else if (end.how === "failed") halt(end.why, { failed: true });
         else if (end.how === "denied") halt("macOS doesn't let Outrein use the microphone.", { denied: true });
         else setMuted(true);
       },
     );
-  }, [mine, again, ask, halt]);
+  }, [mine, again, misses, ask, halt]);
 
   const phase: TalkPhase = asks
     ? "asking"
@@ -206,6 +218,8 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
     doing: doingNow({ messages, streamingText, streamingThink }, !working),
     muted,
     problem,
+    /** The last thing it heard had no words in it. */
+    missed: misses > 0,
     heard,
     said,
     at: at ?? 0,
@@ -215,6 +229,7 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
     mute() {
       if (!muted) dictation.cancel();
       setMuted(!muted);
+      setMisses(0);
       setProblem(null);
     },
     /** Pip stops, and it is the person's turn. */

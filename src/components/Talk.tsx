@@ -18,6 +18,8 @@ interface Props {
   doing?: string;
   /** Why it stopped listening. */
   problem?: { text: string; denied?: boolean; failed?: boolean } | null;
+  /** There was sound, but no words in it. */
+  missed?: boolean;
   /** macOS is asking about the microphone. */
   permission?: boolean;
   /** How loud it is now, 0 to 1. */
@@ -70,6 +72,7 @@ const noSpace = (e: KeyboardEvent) => {
 /** A conversation with Pip: the whole window, no message box, hands free. */
 export function Talk(p: Props) {
   const { phase } = p;
+  const missed = p.missed && phase === "listening";
   const canCutIn = phase === "speaking" || phase === "thinking";
   const cut = useRef(p.onCutIn);
   cut.current = p.onCutIn;
@@ -111,7 +114,7 @@ export function Talk(p: Props) {
           </Box>
         </Box>
         <Typography role="status" component="h1" sx={{ mt: 1, fontFamily: "var(--oh-font-display)", fontSize: 34, lineHeight: 1.2, letterSpacing: "-0.01em" }}>
-          {(phase === "thinking" && p.doing) || (phase === "muted" && p.problem?.failed && "Something went wrong") || SAY[phase]}
+          {(phase === "thinking" && p.doing) || (phase === "muted" && p.problem?.failed && "Something went wrong") || (missed && "I didn't catch that") || SAY[phase]}
         </Typography>
         {p.problem ? (
           <Box role="alert" sx={{ mt: 0.75, display: "flex", alignItems: "center", gap: 1, fontSize: 15, maxWidth: 560, textAlign: "center" }}>
@@ -125,7 +128,7 @@ export function Talk(p: Props) {
         ) : (
           <Typography sx={{ mt: 0.75, minHeight: 22, fontSize: 15, color: "var(--oh-label-2)" }}>
             {phase === "thinking" && <Waited />}
-            {phase === "opening" && p.permission ? "macOS asks if I may use the microphone" : HINT[phase]}
+            {phase === "opening" && p.permission ? "macOS asks if I may use the microphone" : missed ? "I heard sound but no words. Say it again, closer to the microphone." : HINT[phase]}
           </Typography>
         )}
         <Box onKeyDownCapture={noSpace} onKeyUpCapture={noSpace} sx={{ mt: 3, width: "min(660px, 100%)", minHeight: 0, overflowY: phase === "asking" ? "auto" : "hidden", p: 0.5 }}>{phase === "asking" ? p.asks : <Words {...p} />}</Box>
