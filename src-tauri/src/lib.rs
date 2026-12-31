@@ -3587,6 +3587,8 @@ struct ActivityFeed {
     running: Vec<activity::View>,
     needs: Vec<activity_log::Need>,
     done: Vec<activity_log::Record>,
+    /// What waits in other tools, which this list doesn't show.
+    elsewhere: usize,
     badge: usize,
 }
 
@@ -3599,7 +3601,11 @@ async fn activity_feed(app: tauri::AppHandle) -> AppResult<ActivityFeed> {
         let mut needs = activity_log::needs_from_live(&now.jobs);
         needs.extend(activity_log::extra_needs(&conn, &now.jobs)?);
         let done = activity_log::list_done(&conn)?;
-        let waiting = needs.len();
+        let elsewhere = outside_work(state, &conn, chrono::Utc::now().timestamp_millis())?
+            .iter()
+            .filter(|w| w.stage == roost::Stage::Waiting)
+            .count();
+        let waiting = needs.len() + elsewhere;
         let unseen = activity_log::unseen_finished(&conn)?;
         Ok(ActivityFeed {
             running: now
@@ -3609,6 +3615,7 @@ async fn activity_feed(app: tauri::AppHandle) -> AppResult<ActivityFeed> {
                 .collect(),
             needs,
             done,
+            elsewhere,
             badge: waiting + unseen,
         })
     })
@@ -3623,9 +3630,129 @@ async fn roost_feed(app: tauri::AppHandle, day_start: i64) -> AppResult<Vec<roos
         let now = activity::now(state);
         let conn = state.db.lock().unwrap();
         activity_log::sync(&conn, &now.jobs)?;
-        roost::outrein(&conn, &now.jobs, day_start)
+        roost::claude::watched();
+        let mut work = roost::outrein(&conn, &now.jobs, day_start)?;
+        work.extend(outside_work(state, &conn, day_start)?);
+        Ok(work)
     })
     .await
+}
+
+fn outside_work(
+    state: &AppState,
+    conn: &Connection,
+    day_start: i64,
+) -> AppResult<Vec<roost::Work>> {
+    let on = db::get_setting(conn, roost::claude::SETTING)?.as_deref() == Some("on");
+    let now = chrono::Utc::now().timestamp_millis();
+    roost::others(conn, &state.data_dir, on, day_start, now)
+}
+
+/// Whether Claude Code is on this Mac, and whether Roost shows it.
+#[tauri::command]
+async fn roost_claude(app: tauri::AppHandle) -> AppResult<roost::claude::Status> {
+    on_worker(app, |state| {
+        let conn = state.db.lock().unwrap();
+        Ok(roost::claude::Status {
+            found: roost::claude::path().is_some(),
+            choice: db::get_setting(&conn, roost::claude::SETTING)?.unwrap_or_default(),
+            plugin: db::get_setting(&conn, roost::claude::SETTING_PLUGIN)?.is_some(),
+        })
+    })
+    .await
+}
+
+/// Shows Claude Code in Roost and adds the plugin to it, or takes both away.
+/// The choice is kept even when Claude Code refuses the plugin.
+#[tauri::command]
+async fn roost_set_claude(app: tauri::AppHandle, on: bool) -> AppResult<()> {
+    let dir = {
+        let state = app.state::<AppState>();
+        let conn = state.db.lock().unwrap();
+        db::set_setting(&conn, roost::claude::SETTING, if on { "on" } else { "off" })?;
+        state.data_dir.clone()
+    };
+    let had = {
+        let state = app.state::<AppState>();
+        let conn = state.db.lock().unwrap();
+        db::get_setting(&conn, roost::claude::SETTING_PLUGIN)?.is_some()
+    };
+    let done = if on {
+        roost::claude::add_plugin(&dir).await
+    } else if had {
+        roost::claude::remove_plugin(&dir).await
+    } else {
+        Ok(())
+    };
+    if done.is_ok() {
+        let state = app.state::<AppState>();
+        let conn = state.db.lock().unwrap();
+        if on {
+            db::set_setting(&conn, roost::claude::SETTING_PLUGIN, "1")?;
+        } else {
+            db::delete_setting(&conn, roost::claude::SETTING_PLUGIN)?;
+        }
+    }
+    done.map_err(AppError::Other)
+}
+
+/// Brings forward the app that a Claude Code session runs in.
+#[tauri::command]
+async fn roost_go_to(session: String) -> AppResult<()> {
+    roost::claude::go_to(&session).await
+}
+
+/// Asks Claude Code how its sessions are, for as long as the app is open and
+/// the person has that turned on.
+async fn watch_claude(app: tauri::AppHandle) {
+    let (dir, on) = {
+        let state = app.state::<AppState>();
+        let conn = state.db.lock().unwrap();
+        let has = |key| db::get_setting(&conn, key).ok().flatten();
+        let on = has(roost::claude::SETTING).as_deref() == Some("on")
+            && has(roost::claude::SETTING_PLUGIN).is_some();
+        (state.data_dir.clone(), on)
+    };
+    // The app may have moved since the plugin was written.
+    if on && let Ok(exe) = cli_install::running_binary() {
+        let _ = roost::claude::write_plugin(&dir, &exe);
+    }
+    let mut last: Option<std::time::Instant> = None;
+    let mut seen = 0;
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let on = {
+            let state = app.state::<AppState>();
+            let conn = state.db.lock().unwrap();
+            db::get_setting(&conn, roost::claude::SETTING)
+                .ok()
+                .flatten()
+        };
+        if on.as_deref() != Some("on") {
+            continue;
+        }
+        let mut mine = roost::notes::all(&dir);
+        mine.retain(|n| n.from == roost::notes::CLAUDE);
+        let newest = mine.iter().map(|n| n.time).max().unwrap_or(0);
+        let waits = mine.iter().any(|n| n.state == roost::notes::State::Waiting);
+        if !roost::claude::due(last.map(|l| l.elapsed()), newest > seen, waits) {
+            continue;
+        }
+        seen = seen.max(newest);
+        last = Some(std::time::Instant::now());
+        let asked = chrono::Utc::now().timestamp_millis();
+        // When it can't say, nothing is kept, and Roost says when it last heard.
+        let Ok(list) = roost::claude::sessions().await else {
+            continue;
+        };
+        let at = chrono::Utc::now().timestamp_millis();
+        let state = app.state::<AppState>();
+        let conn = state.db.lock().unwrap();
+        let all = roost::notes::all(&dir);
+        if let Err(e) = roost::claude::keep(&conn, &dir, &list, &all, asked, at) {
+            eprintln!("roost: {e}");
+        }
+    }
 }
 
 #[tauri::command]
@@ -8258,6 +8385,7 @@ pub fn run() {
             let quick = quickask::load(&state.db.lock().unwrap()).unwrap_or_default();
             app.manage(state);
             tauri::async_runtime::spawn(listen::scribe::work(app.handle().clone()));
+            tauri::async_runtime::spawn(watch_claude(app.handle().clone()));
             app.manage(OpenedRecipeFiles(Mutex::new(Vec::new())));
             app.manage(updater::PendingUpdate::default());
             updater::start_background(app.handle().clone());
@@ -8760,6 +8888,9 @@ pub fn run() {
             activity_stop,
             activity_feed,
             roost_feed,
+            roost_claude,
+            roost_set_claude,
+            roost_go_to,
             activity_seen,
             activity_clear,
             activity_undo_clear,

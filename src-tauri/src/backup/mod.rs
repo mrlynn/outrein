@@ -62,6 +62,8 @@ const LEFT_OUT: &[&str] = &[
     "voice",
     WORKING_COPIES,
     "activity",
+    // What other tools say they need can hold a secret (roost/notes.rs).
+    "roost",
     "session-locks",
     "secrets.json",
     switch::LOCK,

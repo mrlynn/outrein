@@ -26,6 +26,7 @@ impl Home {
         home.write("llm/models/big.gguf", "weights");
         home.write("worktrees/thread/a.txt", "work");
         home.write("activity/x.json", "{}");
+        home.write("roost/notes/x.json", "{}");
         home.write("secrets.json", "{\"a\":\"file-secret\"}");
         std::fs::create_dir_all(home.data().join("scratch/c1/.git/refs/heads")).unwrap();
         home
@@ -256,7 +257,7 @@ fn models_working_copies_and_keys_stay_out() {
     for i in 0..zip.len() {
         let mut e = zip.by_index(i).unwrap();
         let name = e.name().to_string();
-        for out in ["llm", "worktrees", "activity", "secrets.json"] {
+        for out in ["llm", "worktrees", "activity", "roost", "secrets.json"] {
             assert!(!name.starts_with(&format!("files/{out}")), "{name}");
         }
         let mut bytes = Vec::new();

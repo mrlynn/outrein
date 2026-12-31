@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
-import { api, type ActivityNeed, type ActivityRecord, type Job, type RoostWork } from "../api";
-import { AssistantBird } from "../art/AssistantBird";
+import { api, type ActivityNeed, type ActivityRecord, type Job, type RoostClaudeStatus, type RoostWork } from "../api";
 import { PipScene } from "../art/PipScene";
 import { RoostBranch } from "../art/RoostBranch";
 import { cssVar, layout, radius, typeScale } from "../design/tokens";
@@ -10,6 +9,8 @@ import {
   type Bird, type ProjectDay, type Span, type Tone,
 } from "../ui/roost";
 import { ActivityView } from "./ActivityView";
+import { RoostClaudeAsk, RoostClaudeLine, useRoostClaude } from "./RoostClaude";
+import { RoostToken } from "./RoostToken";
 import { EmptyState, ErrorState, ListRow, LoadingState, SectionHeader } from "./design";
 
 const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2 } as const;
@@ -22,6 +23,7 @@ const FILL: Record<Tone, object> = {
   working: { bgcolor: cssVar.lampMark, color: "#2b1a00" },
   waiting: { background: HATCH, border: `1.5px solid ${cssVar.lampMark}` },
   stopped: { bgcolor: cssVar.fill2, color: cssVar.label },
+  unheard: { bgcolor: "transparent", color: cssVar.label2, border: `1.5px dashed ${cssVar.label2}` },
   failed: { bgcolor: `color-mix(in srgb, ${cssVar.red} 16%, transparent)`, color: cssVar.label, border: `1.5px solid ${cssVar.red}` },
 };
 
@@ -31,30 +33,8 @@ const KEY: { tone: Tone; label: string; always?: boolean }[] = [
   { tone: "waiting", label: "Waiting for you", always: true },
   { tone: "stopped", label: "Stopped" },
   { tone: "failed", label: "Failed" },
+  { tone: "unheard", label: "Not heard from" },
 ];
-
-/** A round frame, so a bird, an emoji and later another app's mark all sit the same. */
-function Token({ who, size }: { who: RoostWork["who"]; size: number }) {
-  return (
-    <Box
-      component="span"
-      aria-hidden
-      sx={{
-        width: size,
-        height: size,
-        flex: "none",
-        display: "grid",
-        placeItems: "center",
-        overflow: "hidden",
-        borderRadius: "50%",
-        border: `${size > 30 ? 1.5 : 1}px solid var(--oh-engrave)`,
-        bgcolor: cssVar.elevated,
-      }}
-    >
-      <AssistantBird who={who} size={Math.round(size * 0.8)} />
-    </Box>
-  );
-}
 
 function Perch({ list, picked, onPick }: { list: Bird[]; picked: string | null; onPick: (key: string) => void }) {
   return (
@@ -88,7 +68,7 @@ function Perch({ list, picked, onPick }: { list: Bird[]; picked: string | null; 
                 "&:focus-visible": { outline: `3px solid ${cssVar.accentRing}`, outlineOffset: -3 },
               }}
             >
-              <Token who={b.who} size={PERCH} />
+              <RoostToken who={b.who} app={b.app} size={PERCH} />
               {b.lit && (
                 <Box
                   component="span"
@@ -110,18 +90,18 @@ function Perch({ list, picked, onPick }: { list: Bird[]; picked: string | null; 
   );
 }
 
-function NeedRow({ work, now, busy, onOpen, onAnswer }: { work: RoostWork; now: number; busy: boolean; onOpen: () => void; onAnswer: (yes: boolean) => void }) {
+function NeedRow({ work, now, busy, onOpen, onAnswer }: { work: RoostWork; now: number; busy: boolean; onOpen?: () => void; onAnswer: (yes: boolean) => void }) {
   const time = waited(work, now);
   const yes = work.action === "allow" && work.askId ? "Allow" : work.recipeRunId && work.action === "approve" ? "Approve" : work.recipeRunId && work.action === "resume" ? "Resume" : null;
   return (
     <ListRow label={work.title} onOpen={onOpen}>
-      <Token who={work.who} size={34} />
+      <RoostToken who={work.who} app={work.app} size={34} />
       <Box sx={{ flex: "1 1 18rem", minWidth: 0 }}>
         <Typography sx={{ ...CUT, fontSize: typeScale.body, fontWeight: 600, lineHeight: 1.4 }}>{work.title}</Typography>
         <Typography sx={{ ...NOTE, color: cssVar.label, overflowWrap: "anywhere" }}>{work.detail}</Typography>
         <Typography sx={NOTE}>{[birdName(work), work.projectName].filter(Boolean).join(" · ")}</Typography>
       </Box>
-      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, ml: "auto", minHeight: 34 }}>
+      <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.5, ml: "auto", minHeight: 34, "& button": { whiteSpace: "nowrap" } }}>
         {time && (
           <Typography sx={{ mr: 1, fontSize: typeScale.small, fontWeight: 600, color: cssVar.lamp, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{time}</Typography>
         )}
@@ -135,20 +115,21 @@ function NeedRow({ work, now, busy, onOpen, onAnswer }: { work: RoostWork; now: 
             Deny
           </Button>
         )}
-        <Button size="small" onClick={onOpen}>
-          Open
-        </Button>
+        {onOpen && (
+          <Button size="small" onClick={onOpen}>
+            {work.app ? "Go to it" : "Open"}
+          </Button>
+        )}
       </Box>
     </ListRow>
   );
 }
 
-function Stretch({ span, place, onOpen }: { span: Span; place: (ms: number) => number; onOpen: () => void }) {
+function Stretch({ span, place, onOpen }: { span: Span; place: (ms: number) => number; onOpen?: () => void }) {
   const left = place(span.from);
   return (
     <Box
-      component="button"
-      type="button"
+      {...(onOpen ? { component: "button", type: "button" } : { role: "img" })}
       title={spanLabel(span)}
       aria-label={spanLabel(span)}
       onClick={onOpen}
@@ -166,7 +147,7 @@ function Stretch({ span, place, onOpen }: { span: Span; place: (ms: number) => n
         fontSize: typeScale.caption,
         lineHeight: "18px",
         textAlign: "left",
-        cursor: "pointer",
+        cursor: onOpen ? "pointer" : "default",
         ...CUT,
         textOverflow: "clip",
         ...FILL[span.tone],
@@ -206,13 +187,13 @@ function ProjectRow({ day, picked, place, onOpen, onOpenProject }: { day: Projec
         {day.lanes.map((lane) => (
           <Box key={lane.key} role="group" aria-label={lane.name} sx={{ display: "flex", gap: 1.25, opacity: picked && picked !== lane.key ? 0.2 : 1 }}>
             <Box title={lane.name} sx={{ display: "flex", height: 24, alignItems: "center" }}>
-              <Token who={lane.who} size={22} />
+              <RoostToken who={lane.who} app={lane.app} size={22} />
             </Box>
             <Box sx={{ flex: 1, minWidth: 0 }}>
               {lane.rows.map((row, i) => (
                 <Box key={i} sx={{ position: "relative", height: 24 }}>
                   {row.map((span) => (
-                    <Stretch key={`${span.work.id}:${span.tone}`} span={span} place={place} onOpen={() => onOpen(span.work)} />
+                    <Stretch key={`${span.work.id}:${span.tone}`} span={span} place={place} onOpen={canOpen(span.work) ? () => onOpen(span.work) : undefined} />
                   ))}
                 </Box>
               ))}
@@ -260,12 +241,15 @@ function Today({ work, now, picked, onOpen, onOpenProject }: { work: RoostWork[]
       </Box>
       <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0 }}>
         {days.map((d) => (
-          <ProjectRow key={d.id ?? "other"} day={d} picked={picked} place={place} onOpen={onOpen} onOpenProject={onOpenProject} />
+          <ProjectRow key={d.id ?? `folder:${d.name}`} day={d} picked={picked} place={place} onOpen={onOpen} onOpenProject={onOpenProject} />
         ))}
       </Box>
     </Box>
   );
 }
+
+/** Another tool's work can be gone to while its session is open. */
+const canOpen = (w: RoostWork) => !w.app || w.action === "goTo";
 
 const plain = (e: unknown) => String(e).replace(/^Error: /, "");
 
@@ -275,6 +259,7 @@ const plain = (e: unknown) => String(e).replace(/^Error: /, "");
  */
 export function RoostView({
   fixture,
+  claude,
   at,
   active = true,
   onOpen,
@@ -282,6 +267,7 @@ export function RoostView({
   ...history
 }: {
   fixture?: RoostWork[];
+  claude?: RoostClaudeStatus;
   /** The time a fixture shows, so its pictures stay the same. */
   at?: number;
   /** When false the screen stays mounted but hidden, so polling pauses. */
@@ -298,8 +284,12 @@ export function RoostView({
   const [picked, setPicked] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Why a session couldn't be gone to. The next look doesn't clear it. */
+  const [miss, setMiss] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+
+  const shows = useRoostClaude(active && !fixture, claude);
 
   const look = useCallback(async () => {
     if (fixture) return;
@@ -343,6 +333,11 @@ export function RoostView({
     }
   };
 
+  const open = (w: RoostWork) => {
+    if (!w.app) onOpen(w);
+    else if (!fixture) api.roostGoTo(w.session!).then(() => setMiss(null), (e) => setMiss(plain(e)));
+  };
+
   if (all) return <ActivityView active={active} {...history} onBack={() => setAll(false)} />;
   if (!work && error) {
     return (
@@ -371,7 +366,8 @@ export function RoostView({
             <PipScene scene="subagents" size={190} />
           </Box>
         </Box>
-        {error && <ErrorState>{error}</ErrorState>}
+        {(error ?? miss) && <ErrorState>{error ?? miss}</ErrorState>}
+        <RoostClaudeAsk {...shows} />
         {(asks.length > 0 || note) && (
           <Box component="section" aria-label="Needs you" data-rows>
             <SectionHeader
@@ -385,7 +381,7 @@ export function RoostView({
             </SectionHeader>
             <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0.75, borderRadius: `${radius.lg}px`, bgcolor: cssVar.elevated, boxShadow: cssVar.shadowCard }}>
               {shown.map((w) => (
-                <NeedRow key={w.id} work={w} now={now} busy={busy === w.id} onOpen={() => onOpen(w)} onAnswer={(yes) => void answer(w, yes)} />
+                <NeedRow key={w.id} work={w} now={now} busy={busy === w.id} onOpen={canOpen(w) ? () => open(w) : undefined} onAnswer={(yes) => void answer(w, yes)} />
               ))}
               {!shown.length && (
                 <Typography component="li" sx={{ ...NOTE, px: 1.5, py: 1.5 }}>
@@ -396,10 +392,11 @@ export function RoostView({
           </Box>
         )}
         {work.length ? (
-          <Today work={work} now={now} picked={pick?.key ?? null} onOpen={onOpen} onOpenProject={onOpenProject} />
+          <Today work={work} now={now} picked={pick?.key ?? null} onOpen={open} onOpenProject={onOpenProject} />
         ) : (
           <EmptyState title="A quiet day so far" body="Start a chat, a recipe or a download, then come back. Older work is under All activity." />
         )}
+        <RoostClaudeLine {...shows} />
       </Box>
     </Box>
   );

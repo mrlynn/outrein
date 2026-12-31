@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RoostWork } from "../api";
 import { birds, headline, hours, needs, projectDays, spanLabel, spans, summary } from "./roost";
-import { ROOST_NOW as NOW, ROOST_WORK } from "./roostFixture";
+import { ROOST_NOW as NOW, ROOST_OUTSIDE, ROOST_WORK } from "./roostFixture";
 
 const HOUR = 3_600_000;
 const base = ROOST_WORK.find((w) => w.id === "f1")!;
@@ -57,5 +57,21 @@ describe("roost", () => {
     const c = make({ id: "c", startedAt: NOW - HOUR, endedAt: NOW });
     const [lane] = projectDays([a, b, c], NOW)[0].lanes;
     expect(lane.rows.map((r) => r.map((s) => s.work.id))).toEqual([["a", "c"], ["b"]]);
+  });
+
+  it("puts another tool in the project it works for, or under its folder's name", () => {
+    const days = projectDays([...ROOST_WORK, ...ROOST_OUTSIDE], NOW);
+    const garden = days.find((d) => d.id === "p1")!;
+    expect(garden.lanes.map((l) => l.name)).toContain("Claude Code");
+    const folder = days.find((d) => d.name === "weather-station")!;
+    expect([folder.id, folder.line]).toEqual([null, "Claude Code is working on Tidy the parser."]);
+    expect(birds(ROOST_OUTSIDE).map((b) => [b.name, b.status])).toEqual([["Outrein", "Quiet today"], ["Claude Code", "1 waiting, 1 working"]]);
+  });
+
+  it("says when it last heard, and never calls that finished", () => {
+    const lost = make({ source: "claude-code", app: "Claude Code", stage: "unheard", startedAt: NOW - 2 * HOUR, endedAt: NOW - HOUR });
+    expect(birds([lost])[1].status).toMatch(/^Last heard, /);
+    expect(summary([lost], NOW)).not.toMatch(/ended/);
+    expect(spanLabel(spans(lost, NOW - 3 * HOUR, NOW)[0])).toContain("not heard from since");
   });
 });

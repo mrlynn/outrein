@@ -9,12 +9,13 @@ export const midnight = (now = Date.now()) => new Date(now).setHours(0, 0, 0, 0)
 /** One perch on the branch, and what the filter compares: an app, or an Outrein assistant. */
 export const birdKey = (w: Pick<RoostWork, "source" | "who">) => (w.who ? `${w.source}:${w.who.id}` : w.source);
 
-export const birdName = (w: Pick<RoostWork, "source" | "who">) => w.who?.name ?? "Outrein";
+export const birdName = (w: Pick<RoostWork, "app" | "who">) => w.who?.name ?? w.app ?? "Outrein";
 
 export interface Bird {
   key: string;
   name: string;
   who: RoostWork["who"];
+  app: string | null;
   status: string;
   /** Working, or waiting for the person. */
   lit: boolean;
@@ -30,11 +31,12 @@ export function birds(work: RoostWork[]): Bird[] {
     const waiting = mine.filter((w) => w.stage === "waiting").length;
     const working = mine.filter((w) => w.stage === "working").length;
     const last = Math.max(0, ...mine.map((w) => w.endedAt ?? 0));
+    const lost = mine.some((w) => w.stage === "unheard" && w.endedAt === last);
     const status =
       [waiting && `${waiting} waiting`, working && `${working} working`].filter(Boolean).join(", ") ||
-      (last ? `Done, ${clock(last)}` : "Quiet today");
+      (last ? `${lost ? "Last heard" : "Done"}, ${clock(last)}` : "Quiet today");
     return {
-      bird: { key, name: mine[0] ? birdName(mine[0]) : "Outrein", who: mine[0]?.who ?? null, status, lit: waiting + working > 0 },
+      bird: { key, name: mine[0] ? birdName(mine[0]) : "Outrein", who: mine[0]?.who ?? null, app: mine[0]?.app ?? null, status, lit: waiting + working > 0 },
       rank: [key === "outrein" ? 0 : 1, waiting ? 0 : 1, working ? 0 : 1, -last],
     };
   });
@@ -58,12 +60,12 @@ export function headline(work: RoostWork[]): string {
 
 const inProject = (w: RoostWork) => (w.projectName ? `${w.title}, in ${w.projectName}` : w.title);
 
-/** The two sentences under the headline: where to start, and what goes on without you. */
+/** The sentences under the headline: where to start, and what goes on without you. */
 export function summary(work: RoostWork[], now = Date.now()): string {
   const first = needs(work)[0];
   const working = work.filter((w) => w.stage === "working");
   const failed = work.filter((w) => w.stage === "failed").length;
-  const ended = work.filter((w) => w.endedAt !== null).length;
+  const ended = work.filter((w) => w.endedAt !== null && w.stage !== "unheard").length;
   const out: string[] = [];
   if (first) {
     const time = waited(first, now).toLowerCase();
@@ -72,14 +74,15 @@ export function summary(work: RoostWork[], now = Date.now()): string {
   if (working.length === 1) out.push(`${birdName(working[0])} is working on ${inProject(working[0])}.`);
   else if (working.length) out.push(`${working.length} jobs are going by themselves.`);
   if (!first && !working.length) {
-    if (!ended) out.push("When Pip or one of your assistants starts something, you'll see it here.");
+    if (work.length && !ended) out.push("Nothing is known to be going on.");
+    else if (!ended) out.push("When Pip or one of your assistants starts something, you'll see it here.");
     else out.push(ended === 1 ? "One job ended today." : `${ended} jobs ended today.`);
   }
   if (failed) out.push(failed === 1 ? "One failed." : `${failed} failed.`);
   return out.join(" ");
 }
 
-export type Tone = "finished" | "working" | "waiting" | "stopped" | "failed";
+export type Tone = "finished" | "working" | "waiting" | "stopped" | "failed" | "unheard";
 
 export interface Span {
   work: RoostWork;
@@ -124,6 +127,7 @@ export interface Lane {
   key: string;
   name: string;
   who: RoostWork["who"];
+  app: string | null;
   /** Work at the same time goes on rows of its own. */
   rows: Span[][];
 }
@@ -144,7 +148,7 @@ function lanes(work: RoostWork[], from: number, to: number): Lane[] {
     .sort((a, b) => a.s[0].from - b.s[0].from);
   for (const { w, s } of placed) {
     const key = birdKey(w);
-    const lane = by.get(key) ?? { key, name: birdName(w), who: w.who, rows: [] };
+    const lane = by.get(key) ?? { key, name: birdName(w), who: w.who, app: w.app, rows: [] };
     by.set(key, lane);
     const row = lane.rows.find((r) => r[r.length - 1].to <= s[0].from);
     if (row) row.push(...s);
@@ -158,7 +162,8 @@ export function projectDays(work: RoostWork[], now = Date.now()): ProjectDay[] {
   const { from, to } = hours(work, now);
   const by = new Map<string, RoostWork[]>();
   for (const w of work) {
-    const id = w.projectName ? (w.projectId ?? "") : "";
+    // A folder of another tool's that is no project here goes by its name.
+    const id = w.projectName ? (w.projectId ?? `folder:${w.projectName}`) : "";
     by.set(id, [...(by.get(id) ?? []), w]);
   }
   const days = [...by].map(([id, mine]) => {
@@ -171,7 +176,7 @@ export function projectDays(work: RoostWork[], now = Date.now()): ProjectDay[] {
         ? `${birdName(going)} is working on ${going.title}.`
         : `Last: ${last?.title ?? ""}`;
     return {
-      day: { id: id || null, name: id ? mine[0].projectName! : "Other work", line, waiting: !!wait, lanes: lanes(mine, from, to) },
+      day: { id: mine[0].projectName ? mine[0].projectId : null, name: id ? mine[0].projectName! : "Other work", line, waiting: !!wait, lanes: lanes(mine, from, to) },
       rank: [id ? 0 : 1, wait ? 0 : 1, wait ? (wait.since ?? now) : 0, going ? 0 : 1, -(last?.endedAt ?? 0)],
     };
   });
@@ -185,11 +190,13 @@ const TONES: Record<Tone, string> = {
   waiting: "waiting for you",
   stopped: "stopped",
   failed: "failed",
+  unheard: "not heard from since",
 };
 
 /** What a stretch on a lane says to a screen reader, and on hover. */
 export function spanLabel(s: Span): string {
   const tone = s.tone === "finished" && s.work.stage === "waiting" ? "worked" : TONES[s.tone];
+  if (s.tone === "unheard") return `${s.work.title}, ${tone} ${clock(s.to)}`;
   const open = s.tone === "working" || s.tone === "waiting";
   return `${s.work.title}, ${tone}, ${open ? `since ${clock(s.from)}` : `${clock(s.from)} to ${clock(s.to)}`}`;
 }

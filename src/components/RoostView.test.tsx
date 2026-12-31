@@ -2,12 +2,15 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EMPTY_FEED } from "../ui/activityFeed";
-import { ROOST_NOW, ROOST_WORK } from "../ui/roostFixture";
+import { ROOST_NOW, ROOST_OUTSIDE, ROOST_WORK } from "../ui/roostFixture";
 
 const calls = {
   roostFeed: vi.fn(),
   activitySeen: vi.fn(() => Promise.resolve()),
   activityFeed: vi.fn(() => Promise.resolve(EMPTY_FEED)),
+  roostClaude: vi.fn(() => Promise.resolve({ found: false, choice: "", plugin: false })),
+  roostSetClaude: vi.fn((_on: boolean) => Promise.resolve()),
+  roostGoTo: vi.fn((_session: string) => Promise.resolve()),
   respondToolCall: vi.fn(() => Promise.resolve()),
 };
 vi.mock("../api", async (importOriginal) => {
@@ -82,5 +85,38 @@ describe("Roost", () => {
     expect(screen.getByRole("heading", { name: "Activity" })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Back to Roost" }));
     await waitFor(() => expect(screen.getByText("A quiet day so far")).toBeTruthy());
+  });
+
+  it("goes to a Claude Code session, and says why when it can't", async () => {
+    calls.roostFeed.mockResolvedValue(ROOST_OUTSIDE);
+    calls.roostGoTo.mockRejectedValueOnce(new Error("That session isn't open any more."));
+    const did = handlers();
+    render(<RoostView {...did} />);
+    const row = await screen.findByRole("listitem", { name: "Session in seed-catalog" });
+    expect(within(row).queryByRole("button", { name: "Allow" })).toBeNull();
+    await userEvent.click(within(row).getByRole("button", { name: "Go to it" }));
+    expect(calls.roostGoTo).toHaveBeenCalledWith("c1");
+    expect((await screen.findByRole("alert")).textContent).toContain("isn't open any more");
+    expect(did.onOpen).not.toHaveBeenCalled();
+    // A finished session has nowhere to go, so it isn't a button.
+    expect(screen.queryByRole("button", { name: /^Session in weather-station/ })).toBeNull();
+    expect(screen.getByRole("img", { name: /^Session in weather-station, finished/ })).toBeTruthy();
+  });
+
+  it("adds Claude Code only when asked to, and can take it away", async () => {
+    calls.roostFeed.mockResolvedValue([]);
+    calls.roostClaude.mockResolvedValue({ found: true, choice: "", plugin: false });
+    render(<RoostView {...handlers()} />);
+    const yes = await screen.findByRole("button", { name: "Show Claude Code" });
+    expect(calls.roostSetClaude).not.toHaveBeenCalled();
+    calls.roostSetClaude.mockRejectedValueOnce(new Error("Claude Code said no."));
+    calls.roostClaude.mockResolvedValue({ found: true, choice: "on", plugin: false });
+    await userEvent.click(yes);
+    expect((await screen.findByRole("alert")).textContent).toContain("Claude Code said no.");
+    expect(screen.getByRole("button", { name: "Add the plugin" })).toBeTruthy();
+    calls.roostClaude.mockResolvedValue({ found: true, choice: "off", plugin: false });
+    await userEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    expect(calls.roostSetClaude.mock.calls).toEqual([[true], [false]]);
+    expect(await screen.findByText("Claude Code is not shown.")).toBeTruthy();
   });
 });

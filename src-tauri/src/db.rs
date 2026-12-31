@@ -1083,6 +1083,26 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     // v60: when a job began to wait for the person, so Roost can put the
     // longest wait first (roost.rs). Empty while it isn't waiting.
     "ALTER TABLE activity_log ADD COLUMN waiting_since INTEGER;",
+    // v61: work that other tools on this Mac did (roost/outside.rs), a row for
+    // each stretch from start to end. What a tool asked is never kept here.
+    r#"
+    CREATE TABLE outside_work (
+        id          TEXT PRIMARY KEY,
+        source      TEXT NOT NULL,
+        app         TEXT NOT NULL,
+        session     TEXT NOT NULL,
+        folder      TEXT NOT NULL,
+        title       TEXT NOT NULL,
+        asks        TEXT NOT NULL DEFAULT '',
+        stage       TEXT NOT NULL,
+        started_at  INTEGER NOT NULL,
+        since       INTEGER,
+        seen_at     INTEGER NOT NULL,
+        ended_at    INTEGER
+    );
+    CREATE INDEX idx_outside_work_open ON outside_work(source, session, ended_at);
+    CREATE INDEX idx_outside_work_ended ON outside_work(ended_at);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
