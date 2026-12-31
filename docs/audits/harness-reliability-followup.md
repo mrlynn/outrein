@@ -48,3 +48,9 @@ Four additional regressions exercise the previously unverified combinations. The
 Folder and branch cases exercise `run_one`; the app case exercises the real `ask_app` approval entry point without accessing a live Mac app. Each covers cancellation with no response, queued session/persistent or branch/stay decisions, pending-entry cleanup, absence of persisted grants or branch choices and file changes, and a successful approval control. These tests do not claim live accessibility-tool execution coverage.
 
 Mutation checks confirmed that all three approval regressions fail when their entry points bypass the cancellation-aware wait, and that the accounting regression fails when each routed attempt receives a new logical-step ID. The temporary production mutations were restored; this follow-up changes tests and documentation only. Fresh-agent static review still does not replace isolated independent verification.
+
+## Specialized waiter and success-control follow-up
+
+Three further cancellation tests explicitly poll the actual folder, app, and branch approval futures to `Pending`, verify the pending registration, and only then issue Stop. Each covers both an unanswered receiver and queued approval choices before the next poll, without scheduling sleeps. The existing success controls now assert the exact chat-local folder grant (and no global/other-chat grant), the persisted branch choice, the proposed branch being checked out, and preservation of `main` alongside the new branch.
+
+All 13 cancellation tests passed. Mutation checks made the three new tests fail when cancellation wakeup was disabled, and made the success controls fail when folder-grant or branch-choice persistence was omitted. The temporary production mutations were restored. These additions remain shared-workspace regression evidence, not isolated independent verification.

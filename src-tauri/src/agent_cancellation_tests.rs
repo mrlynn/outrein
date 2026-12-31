@@ -159,6 +159,15 @@ async fn stop_wakes_an_already_polling_approval_and_cleans_up() {
 // Exercise the real approval entry points, including their persistence and
 // dispatch behavior, rather than only the shared decision helper.
 async fn specialized_approval_case(kind: &str, answer: Option<Decision>, stop: bool) {
+    specialized_approval_timing_case(kind, answer, stop, false).await;
+}
+
+async fn specialized_approval_timing_case(
+    kind: &str,
+    answer: Option<Decision>,
+    stop: bool,
+    after_poll: bool,
+) {
     let state = tests::state_for("http://localhost:1");
     let ws = if kind == "branch" {
         crate::git::tests::repo()
@@ -209,6 +218,7 @@ async fn specialized_approval_case(kind: &str, answer: Option<Decision>, stop: b
     };
     let cancel = AtomicBool::new(false);
     let asks = std::sync::atomic::AtomicUsize::new(0);
+    let proposed_branch = Mutex::new(None::<String>);
     let sink = |event| {
         if let ChatEvent::ApprovalNeeded {
             call_id,
@@ -221,7 +231,13 @@ async fn specialized_approval_case(kind: &str, answer: Option<Decision>, stop: b
             assert_eq!(folder.is_some(), kind == "folder");
             assert_eq!(app.is_some(), kind == "app");
             assert_eq!(branch.is_some(), kind == "branch");
+            if let Some(branch) = branch {
+                *proposed_branch.lock().unwrap() = Some(branch.proposed);
+            }
             asks.fetch_add(1, Ordering::SeqCst);
+            if after_poll {
+                return Ok(());
+            }
             if let Some(decision) = answer {
                 state
                     .pending
@@ -240,7 +256,7 @@ async fn specialized_approval_case(kind: &str, answer: Option<Decision>, stop: b
         Ok(())
     };
     let clock = ToolClock::new();
-    let granted = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+    let waiting = async {
         if kind == "app" {
             ask_app(&state, &ctx, &call, &app, &sink, &cancel, &clock)
                 .await
@@ -260,9 +276,38 @@ async fn specialized_approval_case(kind: &str, answer: Option<Decision>, stop: b
             .unwrap()
             .0
         }
-    })
-    .await
-    .expect("Stop must release the actual approval waiter");
+    };
+    tokio::pin!(waiting);
+    if after_poll {
+        use std::future::Future;
+        use std::task::Poll;
+        assert!(stop);
+        // Drive the actual entry point until its approval receiver is Pending.
+        // Queue an optional response and Stop before polling it again.
+        std::future::poll_fn(|cx| {
+            assert!(waiting.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        assert_eq!(asks.load(Ordering::SeqCst), 1);
+        assert!(state.pending.lock().unwrap().contains_key(&call.id));
+        assert!(!cancel.load(Ordering::SeqCst));
+        if let Some(decision) = answer {
+            state
+                .pending
+                .lock()
+                .unwrap()
+                .remove(&call.id)
+                .unwrap()
+                .tx
+                .send(decision)
+                .unwrap();
+        }
+        cancel.store(true, Ordering::SeqCst);
+    }
+    let granted = tokio::time::timeout(std::time::Duration::from_secs(2), waiting)
+        .await
+        .expect("Stop must release the actual approval waiter");
     assert_eq!(asks.load(Ordering::SeqCst), 1);
     assert_eq!(granted, !stop);
     assert!(state.pending.lock().unwrap().is_empty());
@@ -299,9 +344,52 @@ async fn specialized_approval_case(kind: &str, answer: Option<Decision>, stop: b
         assert!(crate::computer::granted(&conn, &conv.id, &app.bundle_id).unwrap());
     } else {
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "changed");
+        if kind == "folder" {
+            let expected = Path::new(&outside)
+                .canonicalize()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            assert_eq!(
+                crate::folders::list_chat(&conn, &conv.id).unwrap(),
+                [expected]
+            );
+            assert!(crate::folders::list_always(&conn).unwrap().is_empty());
+            assert!(
+                crate::folders::list_chat(&conn, "another-chat")
+                    .unwrap()
+                    .is_empty()
+            );
+        } else if kind == "branch" {
+            assert_eq!(
+                crate::gitops::branch_choice(&conn, &conv.id).unwrap(),
+                Some(crate::gitops::BranchChoice::Branch)
+            );
+            let proposed = proposed_branch.lock().unwrap().clone().unwrap();
+            assert_ne!(proposed, "main");
+            let current = std::process::Command::new("git")
+                .args(["branch", "--show-current"])
+                .current_dir(&ws)
+                .output()
+                .unwrap();
+            assert!(current.status.success());
+            assert_eq!(String::from_utf8(current.stdout).unwrap().trim(), proposed);
+            let branches = std::process::Command::new("git")
+                .args(["branch", "--format=%(refname:short)"])
+                .current_dir(&ws)
+                .output()
+                .unwrap();
+            assert!(branches.status.success());
+            let branches = String::from_utf8(branches.stdout).unwrap();
+            let mut actual: Vec<_> = branches.lines().collect();
+            actual.sort_unstable();
+            let mut expected = vec!["main", proposed.as_str()];
+            expected.sort_unstable();
+            assert_eq!(actual, expected);
+        }
     }
     drop(conn);
-    std::fs::remove_dir_all(ws).unwrap();
+    std::fs::remove_dir_all(&ws).unwrap();
     std::fs::remove_dir_all(outside).unwrap();
 }
 
@@ -331,4 +419,29 @@ async fn branch_approval_stop_does_not_choose_branch_or_edit() {
         specialized_approval_case("branch", answer, true).await;
     }
     specialized_approval_case("branch", Some(Decision::Branch), false).await;
+}
+
+#[tokio::test]
+async fn folder_approval_stop_after_waiter_polls() {
+    for answer in [
+        None,
+        Some(Decision::AllowFolder),
+        Some(Decision::AlwaysFolder),
+    ] {
+        specialized_approval_timing_case("folder", answer, true, true).await;
+    }
+}
+
+#[tokio::test]
+async fn app_approval_stop_after_waiter_polls() {
+    for answer in [None, Some(Decision::AllowApp), Some(Decision::AlwaysApp)] {
+        specialized_approval_timing_case("app", answer, true, true).await;
+    }
+}
+
+#[tokio::test]
+async fn branch_approval_stop_after_waiter_polls() {
+    for answer in [None, Some(Decision::Branch), Some(Decision::Stay)] {
+        specialized_approval_timing_case("branch", answer, true, true).await;
+    }
 }
