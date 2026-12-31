@@ -2230,7 +2230,20 @@ export default function App() {
     error: run.error ?? error,
     send,
     stop: run.stop,
+    chatId: selectedId,
     chat: selectedId,
+    mainBytes: models.find((m) => m.key === model)?.size ?? 0,
+    ensureChat: async () => {
+      if (selectedId) return selectedId;
+      const conv = await createChat();
+      setConversations((cs) => [conv, ...cs]);
+      setSelectedId(conv.id);
+      return conv.id;
+    },
+    onSaved: () => {
+      const id = selectedId;
+      if (id) void api.listMessages(id).then(run.setMessages).catch(() => {});
+    },
   });
 
   /** After a turn stops at its tool-step limit: let the agent carry on from there. */

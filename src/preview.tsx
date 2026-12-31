@@ -2282,6 +2282,9 @@ type Screen =
   | "talk-ducked"
   | "talk-asking"
   | "talk-muted"
+  | "talk-working"
+  | "talk-timing"
+  | "talk-voice-settings"
   | "read-aloud"
   | "read-aloud-settings"
   | "modes"
@@ -2639,6 +2642,9 @@ function screenFromHash(): Screen {
     case "talk-ducked":
     case "talk-asking":
     case "talk-muted":
+    case "talk-working":
+    case "talk-timing":
+    case "talk-voice-settings":
     case "read-aloud":
     case "read-aloud-settings":
     case "modes":
@@ -2932,6 +2938,9 @@ function sectionFor(screen: Screen): Section {
     case "talk-ducked":
     case "talk-asking":
     case "talk-muted":
+    case "talk-working":
+    case "talk-timing":
+    case "talk-voice-settings":
     case "read-aloud":
     case "read-aloud-settings":
     case "modes":
@@ -3252,7 +3261,7 @@ function AttachScreen() {
 const NATURAL_VOICE: NaturalVoice = { ready: false, running: false, done: 0, total: 270_230_752, bytesPerSec: 0, error: null, unavailable: null, trouble: null };
 
 /** A conversation with Pip, one phase a screen: `#talk-listening`, `#talk-speaking` and so on. */
-function TalkScreen({ phase, hearing, ducked }: { phase: TalkPhase; hearing?: boolean; ducked?: boolean }) {
+function TalkScreen({ phase, hearing, ducked, timing }: { phase: TalkPhase; hearing?: boolean; ducked?: boolean; timing?: boolean }) {
   // `?offer` shows it on a Mac without the natural voice.
   if (new URLSearchParams(window.location.search).has("offer")) Object.assign(api, { speakNatural: async () => NATURAL_VOICE });
   const ask: Message = {
@@ -3267,10 +3276,35 @@ function TalkScreen({ phase, hearing, ducked }: { phase: TalkPhase; hearing?: bo
       phase={phase}
       hearing={hearing}
       ducked={ducked}
+      timing={
+        timing
+          ? {
+              pauseMs: 0,
+              transcribeMs: 420,
+              routeMs: 18,
+              route: "chat",
+              voiceFirstMs: 610,
+              mainWaitMs: null,
+              promptMs: 80,
+              promptTokens: 96,
+              firstTokenMs: 640,
+              tokensPerSec: 42.2,
+              ttsFirstMs: 1380,
+              totalMs: 1380,
+              voiceModel: "Qwen2.5-0.5B-Instruct",
+              voiceWarm: true,
+              ttsModel: "Kokoro-82M",
+              ttsWarm: true,
+              memoryPressure: "normal",
+              swapUsedMb: 0,
+            }
+          : null
+      }
+      timingOpen={timing}
       muted={phase === "muted"}
       level={0.75}
-      doing="Reading src/upload.test.ts"
-      heard={phase === "asking" ? "Then run the tests and tell me if anything broke." : "Why does the upload test fail every other time?"}
+      doing={hearing && phase === "thinking" ? "Looking through your calendar" : "Reading src/upload.test.ts"}
+      heard={phase === "asking" ? "Then run the tests and tell me if anything broke." : hearing && phase === "thinking" ? "What's on my calendar tomorrow?" : "Why does the upload test fail every other time?"}
       said={["The test starts the upload before the server is ready.", "On a fast run it wins that race, and on a slow one it loses.", "I'd wait for the server first. Shall I change it?"]}
       at={1}
       asks={<TalkAsks messages={[ask]} awaiting={new Set(["run"])} hints={{ run: { suggestedPattern: "npm test *" } }} onDecide={() => {}} onShow={() => {}} />}
@@ -4660,7 +4694,15 @@ function PreviewScreens() {
         )}
         {screen === "plugin-install" && <PluginDialog open onClose={() => {}} fixture={PLUGIN_INSTALL_PREVIEW} fixtureTried={PLUGIN_TRIED} />}
         {screen === "attach" && <AttachScreen />}
-        {screen.startsWith("talk-") && <TalkScreen phase={(screen === "talk-hearing" || screen === "talk-ducked" ? "speaking" : screen.slice(5)) as TalkPhase} hearing={screen === "talk-hearing" || screen === "talk-ducked"} ducked={screen === "talk-ducked"} />}
+        {screen.startsWith("talk-") && screen !== "talk-voice-settings" && (
+          <TalkScreen
+            phase={(screen === "talk-hearing" || screen === "talk-ducked" || screen === "talk-timing" || screen === "talk-working" ? (screen === "talk-working" ? "thinking" : "speaking") : screen.slice(5)) as TalkPhase}
+            hearing={screen === "talk-hearing" || screen === "talk-ducked" || screen === "talk-working"}
+            ducked={screen === "talk-ducked"}
+            timing={screen === "talk-timing"}
+          />
+        )}
+        {screen === "talk-voice-settings" && <ReadAloudScreen settings />}
         {(screen === "read-aloud" || screen === "read-aloud-settings") && <ReadAloudScreen settings={screen === "read-aloud-settings"} />}
         {(screen === "dictation" || screen === "dictation-model") && <DictationScreen model={screen === "dictation"} />}
         {screen === "modes" && <ModesScreen />}

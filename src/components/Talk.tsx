@@ -9,6 +9,7 @@ import { Pip, type PipState } from "../art/pip/Pip";
 import type { TimeOfDay } from "../art/land";
 import type { TalkPhase } from "../ui/talk";
 import { VoiceOffer } from "./NaturalVoice";
+import { timingLine, timingRows, type TalkTiming } from "../ui/talkTiming";
 
 interface Props {
   open: boolean;
@@ -26,6 +27,10 @@ interface Props {
   hearing?: boolean;
   /** Possible speech: Pip is quieter, waiting to see if it is a cut-in. */
   ducked?: boolean;
+  /** The last turn's wait, when Settings asks to show it. */
+  timing?: TalkTiming | null;
+  /** Preview: open the timing breakdown. */
+  timingOpen?: boolean;
   /** What the person said last. */
   heard?: string;
   /** The reply so far, a sentence each, and the one being said. */
@@ -129,9 +134,10 @@ export function Talk(p: Props) {
         ) : (
           <Typography sx={{ mt: 0.75, minHeight: 22, fontSize: 15, color: "var(--oh-label-2)" }}>
             {phase === "thinking" && <Waited />}
-            {phase === "opening" && p.permission ? "macOS asks if I may use the microphone" : phase === "speaking" && p.ducked ? "Listening…" : phase === "speaking" && p.hearing ? "Talk to cut in, or click Pip or press Space" : HINT[phase]}
+            {phase === "opening" && p.permission ? "macOS asks if I may use the microphone" : phase === "speaking" && p.ducked ? "Listening…" : phase === "speaking" && p.hearing ? "Talk to cut in, or click Pip or press Space" : phase === "thinking" && p.hearing ? "I'm working. You can keep talking." : HINT[phase]}
           </Typography>
         )}
+        {p.timing && <Timing timing={p.timing} startOpen={p.timingOpen} />}
         <Box onKeyDownCapture={noSpace} onKeyUpCapture={noSpace} sx={{ mt: 3, width: "min(660px, 100%)", minHeight: 0, overflowY: phase === "asking" ? "auto" : "hidden", p: 0.5 }}>{phase === "asking" ? p.asks : <Words {...p} />}</Box>
       </Box>
       <Box aria-hidden sx={{ position: "absolute", left: 0, right: 0, bottom: 0, height: "34vh", opacity: 0.75, maskImage: "linear-gradient(transparent, #000 55%)", WebkitMaskImage: "linear-gradient(transparent, #000 55%)", pointerEvents: "none", display: "flex", alignItems: "flex-end" }}>
@@ -173,6 +179,33 @@ function Tool({ children, onClick, muted, strong }: { children: ReactNode; onCli
     >
       {children}
     </Button>
+  );
+}
+
+/** A quiet line under the hint. The rest of the wait is one click away. */
+function Timing({ timing, startOpen }: { timing: TalkTiming; startOpen?: boolean }) {
+  const [open, setOpen] = useState(!!startOpen);
+  return (
+    <Box sx={{ mt: 1, textAlign: "center" }}>
+      <Typography
+        component="button"
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        sx={{ border: 0, p: 0, bgcolor: "transparent", fontSize: 12, color: "var(--oh-label-3, var(--oh-label-2))", cursor: "pointer", letterSpacing: "0.01em" }}
+      >
+        {timingLine(timing)}
+      </Typography>
+      {open && (
+        <Box sx={{ mt: 1, mx: "auto", maxWidth: 360, textAlign: "left", fontSize: 12, color: "var(--oh-label-2)", lineHeight: 1.55 }}>
+          {timingRows(timing).map(([label, value]) => (
+            <Box key={label} sx={{ display: "flex", justifyContent: "space-between", gap: 2 }}>
+              <span>{label}</span>
+              <span>{value}</span>
+            </Box>
+          ))}
+        </Box>
+      )}
+    </Box>
   );
 }
 

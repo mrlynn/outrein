@@ -2,9 +2,10 @@
 //! macOS already has. Nothing leaves the Mac. One reply at a time, and never
 //! while the microphone is open: Pip would write down its own words.
 
+pub mod canned;
 #[cfg(target_os = "macos")]
 #[path = "speak/mac.rs"]
-mod mac;
+pub(super) mod mac;
 pub mod natural;
 
 use std::path::PathBuf;
@@ -145,9 +146,21 @@ fn natural_voice(voice: Option<&str>) -> Option<&'static str> {
         .filter(|_| !natural::resting())
 }
 
+/// Loads the voice and makes the fixed Talk lines, so they can start at once.
+pub async fn warm(app: &AppHandle, voice: Option<String>, rate: f32) {
+    let dir = data_dir(app);
+    if natural_voice(voice.as_deref()).is_some() {
+        let _ = natural::warm(&dir).await;
+    }
+    canned::warm(&dir, voice.as_deref(), pace(rate)).await;
+}
+
 /// Makes the sound of what will be said next, so it follows without a gap.
 /// The Mac's own voices need no such thing.
 pub fn prepare(app: &AppHandle, text: &str, voice: Option<&str>, rate: f32) {
+    if canned::ready(&data_dir(app), voice.unwrap_or(""), pace(rate), text).is_some() {
+        return;
+    }
     let Some(voice) = natural_voice(voice) else {
         return;
     };
@@ -191,6 +204,20 @@ pub async fn start(
     };
     tell(app);
     let rate = pace(rate);
+    if breaths.len() == 1
+        && let Some(wav) = canned::ready(
+            &data_dir(app),
+            voice.as_deref().unwrap_or(""),
+            rate,
+            &breaths[0],
+        )
+        && on_main(app, move || sys::play(&wav)).await == Some(true)
+    {
+        crate::talktime::tts_model("canned", true);
+        crate::talktime::tts_first();
+        tauri::async_runtime::spawn(follow(app.clone(), turn));
+        return Ok(());
+    }
     if let Some(natural) = natural_voice(voice.as_deref()) {
         tauri::async_runtime::spawn(perform(app.clone(), turn, breaths, natural, rate));
         return Ok(());
@@ -201,6 +228,8 @@ pub async fn start(
         over(app, turn);
         return Err(AppError::Other("Reading aloud needs a Mac.".into()));
     }
+    crate::talktime::tts_model("macOS", true);
+    crate::talktime::tts_first();
     tauri::async_runtime::spawn(follow(app.clone(), turn));
     Ok(())
 }
@@ -254,6 +283,8 @@ async fn perform(app: AppHandle, turn: u64, breaths: Vec<String>, voice: &'stati
         if on_main(&app, move || !is_turn(turn) || sys::play(&wav)).await != Some(true) {
             break Some(No::Failed("macOS couldn't play it".into()));
         }
+        crate::talktime::tts_model("Kokoro-82M", natural::warm_now());
+        crate::talktime::tts_first();
         said += 1;
         while is_turn(turn) && on_main(&app, sys::speaking).await == Some(true) {
             tokio::time::sleep(LOOK / 2).await;

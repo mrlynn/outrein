@@ -820,6 +820,7 @@ export function useAgentRun(conversationId: string | null) {
     suggesting,
     dismissSuggestion,
     send,
+    setMessages,
     runGoal,
     stop,
     decide,

@@ -3,6 +3,8 @@ import { Box, Button, MenuItem, TextField, ToggleButton, ToggleButtonGroup, Typo
 import { api, type Voice } from "../api";
 import { answerAloud, chosenVoice, setAnswerAloud, setChosenVoice, setVoicePace, speaker, useSpeakingId, voicePace, voicesFor, type Pace } from "../ui/speak";
 import { setTalkBargeEnabled, setTalkBargeSensitivity, talkBargeEnabled, talkBargeSensitivity, type CutInSensitivity } from "../ui/talkBarge";
+import { setTalkVoiceChoice, talkVoiceChoice, type TalkVoiceChoice } from "../ui/talkVoice";
+import { setTalkTimingShown, talkTimingShown } from "../ui/talkTiming";
 import { useNaturalVoice } from "../ui/naturalVoice";
 import { NaturalVoiceCard } from "./NaturalVoice";
 import { Setting } from "./Setting";
@@ -14,7 +16,9 @@ const QUALITY: Record<Voice["quality"], string> = { natural: " (Natural)", premi
 export function SpeakSettings() {
   const [aloud, setAloud] = useState(answerAloud);
   const [barge, setBarge] = useState(talkBargeEnabled);
+  const [talkVoice, setTalkVoice] = useState<TalkVoiceChoice>(talkVoiceChoice);
   const [sensitivity, setSensitivity] = useState(talkBargeSensitivity);
+  const [timing, setTiming] = useState(talkTimingShown);
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voice, setVoice] = useState(chosenVoice);
   const [pace, setPace] = useState<Pace>(voicePace);
@@ -85,6 +89,43 @@ export function SpeakSettings() {
           </ToggleButtonGroup>
         </Box>
       )}
+      <Box sx={{ mt: 2 }}>
+        <Setting
+          id="talk-timing-switch-help"
+          checked={timing}
+          onChange={(on) => {
+            setTiming(on);
+            setTalkTimingShown(on);
+          }}
+          title="Show response timing"
+        >
+          A small line in Talk with Pip, from the pause to the first sound, with each stage of the wait.
+        </Setting>
+      </Box>
+      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, mt: 1.5, ml: 7.25, alignItems: "flex-end" }}>
+        <TextField
+          select
+          size="small"
+          label="Voice model"
+          value={talkVoice}
+          onChange={(e) => {
+            const next = e.target.value as TalkVoiceChoice;
+            setTalkVoice(next);
+            setTalkVoiceChoice(next);
+          }}
+          sx={{ width: 280 }}
+          slotProps={{ inputLabel: { shrink: true } }}
+        >
+          <MenuItem value="auto">Auto</MenuItem>
+          <MenuItem value="off">Off — use the chat model</MenuItem>
+          <MenuItem value="Qwen2.5-0.5B-Instruct">Qwen2.5 0.5B</MenuItem>
+          <MenuItem value="Qwen2.5-1.5B-Instruct">Qwen2.5 1.5B</MenuItem>
+          <MenuItem value="Qwen2.5-3B-Instruct">Qwen2.5 3B</MenuItem>
+        </TextField>
+      </Box>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1, ml: 7.25, maxWidth: 520 }}>
+        Auto answers small talk on a small model, and hands real work to the chat model. On about 24 GB it uses Qwen2.5 0.5B; on 32 GB and up, Qwen2.5 3B. Off sends every spoken turn through the chat model, as before. On a Mac with 16 GB or less, Auto keeps one model and a short canned acknowledgement while work runs.
+      </Typography>
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, mt: 1.5, ml: 7.25, alignItems: "flex-end" }}>
         <TextField
           select
@@ -95,6 +136,7 @@ export function SpeakSettings() {
             const id = e.target.value || null;
             setVoice(id);
             setChosenVoice(id);
+            void speaker.warm().catch(() => {});
           }}
           sx={{ width: 230 }}
           slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
@@ -116,6 +158,7 @@ export function SpeakSettings() {
             const next = e.target.value as Pace;
             setPace(next);
             setVoicePace(next);
+            void speaker.warm().catch(() => {});
           }}
           sx={{ width: 120 }}
         >

@@ -11,6 +11,7 @@ import type { MeterReport, RecipeInfo, RecipeRun, RecipeRunView } from "./recipe
 import type { CollisionChoice, RecipeSharePreview } from "./recipes/share";
 import type { GalleryFetch } from "./recipes/gallery";
 import type { RecipeDocument } from "./recipes/document";
+import type { TalkTiming } from "./ui/talkTiming";
 
 /** How an Ollama model's size compares with the configured VRAM budget. */
 export type VramFit = "fits" | "tight" | "spill";
@@ -785,6 +786,24 @@ export interface Voice {
   /** Such as "en-US". */
   language: string;
   quality: "standard" | "enhanced" | "premium" | "natural";
+}
+
+/** The small model that answers Talk with Pip. */
+export interface TalkVoiceStatus {
+  ready: boolean;
+  running: boolean;
+  warm: boolean;
+  done: number;
+  total: number;
+  bytesPerSec: number;
+  error: string | null;
+  together: boolean;
+  degrade: boolean;
+  model: string;
+  label: string;
+  bytes: number;
+  memory: number;
+  ram: number | null;
 }
 
 /** The natural voice: here, on its way or missing. */
@@ -4004,6 +4023,16 @@ export const api = {
   listenAllow: (who: Speaker) => invoke<void>("listen_allow", { who }),
   /** Loads a model ahead of the first question. Does nothing for a cloud model. */
   wakeModel: (model: string) => invoke<void>("wake_model", { model }),
+  talkVoiceStatus: (mainBytes?: number, choice?: string) => invoke<TalkVoiceStatus>("talk_voice_status", { mainBytes: mainBytes ?? 0, choice: choice ?? "auto" }),
+  talkVoiceGet: (choice?: string) => invoke<void>("talk_voice_get", { choice: choice ?? "auto" }),
+  talkVoiceOpen: (choice?: string) => invoke<void>("talk_voice_open", { choice: choice ?? "auto" }),
+  talkVoiceClose: () => invoke<void>("talk_voice_close"),
+  talkVoiceRoute: (text: string) => invoke<string>("talk_voice_route", { text }),
+  talkVoiceReply: (conversationId: string | null, text: string, kind: "chat" | "ack" | "summary", onEvent: (e: { text: string }) => void) => {
+    const channel = new Channel<{ text: string }>();
+    channel.onmessage = onEvent;
+    return invoke<string>("talk_voice_reply", { conversationId, text, kind, onEvent: channel });
+  },
   /** Reads text aloud; how it goes comes as `speak-state`. */
   speakStart: (id: string, text: string, voice: string | null, rate: number) => invoke<void>("speak_start", { id, text, voice, rate }),
   speakStop: () => invoke<void>("speak_stop"),
@@ -4011,6 +4040,7 @@ export const api = {
   speakVoices: () => invoke<Voice[]>("speak_voices"),
   /** Makes the sound of what comes next, so it follows without a gap. */
   speakPrepare: (text: string, voice: string | null, rate: number) => invoke<void>("speak_prepare", { text, voice, rate }),
+  speakWarm: (voice: string | null, rate: number) => invoke<void>("speak_warm", { voice, rate }),
   speakNatural: () => invoke<NaturalVoice>("speak_natural"),
   /** Downloads it; how it goes comes as `speak-natural`. */
   speakNaturalGet: () => invoke<void>("speak_natural_get"),
@@ -4032,6 +4062,8 @@ export const api = {
   /** Keeps the spoken part of a reply that was cut in. */
   talkKeepSpoken: (conversationId: string, messageId: string, content: string) =>
     invoke<Message>("talk_keep_spoken", { conversationId, messageId, content }),
+  talkTiming: (conversationId?: string | null) => invoke<TalkTiming | null>("talk_timing", { conversationId: conversationId ?? null }),
+  talkTimingRoute: (route: string) => invoke<void>("talk_timing_route", { route }),
   /** Why this computer can't take dictation, if it can't. */
   dictateProblem: () => invoke<string | null>("dictate_problem"),
   /** Gets the speech model alone; how it goes comes as `listen-models`. */
