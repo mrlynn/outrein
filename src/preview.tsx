@@ -2281,6 +2281,8 @@ type Screen =
   | "talk-hearing"
   | "talk-asking"
   | "talk-muted"
+  | "talk-working"
+  | "talk-voice-settings"
   | "read-aloud"
   | "read-aloud-settings"
   | "modes"
@@ -2637,6 +2639,8 @@ function screenFromHash(): Screen {
     case "talk-hearing":
     case "talk-asking":
     case "talk-muted":
+    case "talk-working":
+    case "talk-voice-settings":
     case "read-aloud":
     case "read-aloud-settings":
     case "modes":
@@ -2929,6 +2933,8 @@ function sectionFor(screen: Screen): Section {
     case "talk-hearing":
     case "talk-asking":
     case "talk-muted":
+    case "talk-working":
+    case "talk-voice-settings":
     case "read-aloud":
     case "read-aloud-settings":
     case "modes":
@@ -3265,8 +3271,8 @@ function TalkScreen({ phase, hearing }: { phase: TalkPhase; hearing?: boolean })
       hearing={hearing}
       muted={phase === "muted"}
       level={0.75}
-      doing="Reading src/upload.test.ts"
-      heard={phase === "asking" ? "Then run the tests and tell me if anything broke." : "Why does the upload test fail every other time?"}
+      doing={hearing && phase === "thinking" ? "Looking through your calendar" : "Reading src/upload.test.ts"}
+      heard={phase === "asking" ? "Then run the tests and tell me if anything broke." : hearing && phase === "thinking" ? "What's on my calendar tomorrow?" : "Why does the upload test fail every other time?"}
       said={["The test starts the upload before the server is ready.", "On a fast run it wins that race, and on a slow one it loses.", "I'd wait for the server first. Shall I change it?"]}
       at={1}
       asks={<TalkAsks messages={[ask]} awaiting={new Set(["run"])} hints={{ run: { suggestedPattern: "npm test *" } }} onDecide={() => {}} onShow={() => {}} />}
@@ -4656,7 +4662,13 @@ function PreviewScreens() {
         )}
         {screen === "plugin-install" && <PluginDialog open onClose={() => {}} fixture={PLUGIN_INSTALL_PREVIEW} fixtureTried={PLUGIN_TRIED} />}
         {screen === "attach" && <AttachScreen />}
-        {screen.startsWith("talk-") && <TalkScreen phase={(screen === "talk-hearing" ? "speaking" : screen.slice(5)) as TalkPhase} hearing={screen === "talk-hearing"} />}
+        {screen.startsWith("talk-") && screen !== "talk-voice-settings" && (
+          <TalkScreen
+            phase={(screen === "talk-hearing" || screen === "talk-working" ? (screen === "talk-working" ? "thinking" : "speaking") : screen.slice(5)) as TalkPhase}
+            hearing={screen === "talk-hearing" || screen === "talk-working"}
+          />
+        )}
+        {screen === "talk-voice-settings" && <ReadAloudScreen settings />}
         {(screen === "read-aloud" || screen === "read-aloud-settings") && <ReadAloudScreen settings={screen === "read-aloud-settings"} />}
         {(screen === "dictation" || screen === "dictation-model") && <DictationScreen model={screen === "dictation"} />}
         {screen === "modes" && <ModesScreen />}

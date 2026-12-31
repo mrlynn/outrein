@@ -142,6 +142,7 @@ mod steplimit;
 mod subagent;
 mod synthesis;
 mod tables;
+mod talkvoice;
 mod tauri_events;
 mod telemetry;
 #[cfg(all(test, unix))]
@@ -1126,6 +1127,83 @@ pub(crate) async fn effective_prefs(state: &AppState, model: &str) -> AppResult<
 #[tauri::command]
 async fn wake_model(state: State<'_, AppState>, model: String) -> AppResult<()> {
     wake(&state, &model).await
+}
+
+/// The small Talk model: here, on its way, and whether it can sit beside the main one.
+#[tauri::command]
+fn talk_voice_status(state: State<'_, AppState>, main_bytes: Option<u64>) -> talkvoice::Status {
+    talkvoice::status(&state.data_dir, main_bytes.unwrap_or(0))
+}
+
+/// Downloads the voice model on first use of Talk, and waits until it is here.
+#[tauri::command]
+async fn talk_voice_get(state: State<'_, AppState>) -> AppResult<()> {
+    talkvoice::get(&state.data_dir, &state.http)
+        .await
+        .map_err(AppError::Other)
+}
+
+/// Loads the voice model and keeps it warm while Talk is open.
+#[tauri::command]
+async fn talk_voice_open(state: State<'_, AppState>) -> AppResult<()> {
+    talkvoice::warm(&state.data_dir).await
+}
+
+/// Lets the voice model go when Talk ends. Idle sleep would do the same later.
+#[tauri::command]
+async fn talk_voice_close(state: State<'_, AppState>) -> AppResult<()> {
+    talkvoice::cool(&state.data_dir).await;
+    Ok(())
+}
+
+/// A JSON route from the small model, when the cheap rules cannot tell.
+#[tauri::command]
+async fn talk_voice_route(state: State<'_, AppState>, text: String) -> AppResult<String> {
+    talkvoice::route(&state.data_dir, &text).await
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TalkVoiceDelta {
+    text: String,
+}
+
+/// A short spoken reply from the voice model. Chat turns are saved in the chat.
+#[tauri::command]
+async fn talk_voice_reply(
+    state: State<'_, AppState>,
+    conversation_id: Option<String>,
+    text: String,
+    kind: Option<String>,
+    on_event: Channel<TalkVoiceDelta>,
+) -> AppResult<String> {
+    let kind = kind.unwrap_or_else(|| "chat".into());
+    let history = if let Some(id) = conversation_id.as_deref() {
+        let conn = state.db.lock().unwrap();
+        db::list_messages(&conn, id)?
+            .into_iter()
+            .map(|m| (m.role, m.content))
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    if kind == "chat"
+        && let Some(id) = conversation_id.as_deref()
+    {
+        let conn = state.db.lock().unwrap();
+        db::insert_message(&conn, id, "user", &text, None)?;
+    }
+    let reply = talkvoice::reply(&state.data_dir, &history, &text, &kind, |delta| {
+        let _ = on_event.send(TalkVoiceDelta { text: delta.into() });
+    })
+    .await?;
+    if kind == "chat"
+        && let Some(id) = conversation_id.as_deref()
+    {
+        let conn = state.db.lock().unwrap();
+        db::insert_message(&conn, id, "assistant", &reply, Some(talkvoice::NAME))?;
+    }
+    Ok(reply)
 }
 
 pub(crate) async fn wake(state: &AppState, model: &str) -> AppResult<()> {
@@ -8241,6 +8319,12 @@ pub fn run() {
             speak_natural_retry,
             speak_natural_remove,
             wake_model,
+            talk_voice_status,
+            talk_voice_get,
+            talk_voice_open,
+            talk_voice_close,
+            talk_voice_route,
+            talk_voice_reply,
             dictate_start,
             dictate_barge_ready,
             dictate_pip_talking,

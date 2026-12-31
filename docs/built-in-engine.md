@@ -13,7 +13,9 @@ OpenAI-compatible servers still work alongside it.
   `~/Library/Application Support/com.outrein.app/llm/models/`. The router holds
   no model itself; the first request for a model loads it, and with
   `--models-max 1` switching models unloads the last one. A loaded model
-  sleeps after ten idle minutes.
+  sleeps after ten idle minutes. Talk with Pip's small voice model uses a
+  second engine of its own, the same way the natural voice does, so it can
+  stay loaded beside the chat model. See [talk.md](talk.md).
 - It listens on `127.0.0.1` on a free port, with a random API key kept in
   `llm/api-key`. Outrein talks to it with the same OpenAI client it uses for
   LM Studio or OMLX, so tools, streaming and the token lens behave the same.

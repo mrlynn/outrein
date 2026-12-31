@@ -787,6 +787,24 @@ export interface Voice {
   quality: "standard" | "enhanced" | "premium" | "natural";
 }
 
+/** The small model that answers Talk with Pip. */
+export interface TalkVoiceStatus {
+  ready: boolean;
+  running: boolean;
+  warm: boolean;
+  done: number;
+  total: number;
+  bytesPerSec: number;
+  error: string | null;
+  together: boolean;
+  degrade: boolean;
+  model: string;
+  label: string;
+  bytes: number;
+  memory: number;
+  ram: number | null;
+}
+
 /** The natural voice: here, on its way or missing. */
 export interface NaturalVoice {
   ready: boolean;
@@ -4004,6 +4022,16 @@ export const api = {
   listenAllow: (who: Speaker) => invoke<void>("listen_allow", { who }),
   /** Loads a model ahead of the first question. Does nothing for a cloud model. */
   wakeModel: (model: string) => invoke<void>("wake_model", { model }),
+  talkVoiceStatus: (mainBytes?: number) => invoke<TalkVoiceStatus>("talk_voice_status", { mainBytes: mainBytes ?? 0 }),
+  talkVoiceGet: () => invoke<void>("talk_voice_get"),
+  talkVoiceOpen: () => invoke<void>("talk_voice_open"),
+  talkVoiceClose: () => invoke<void>("talk_voice_close"),
+  talkVoiceRoute: (text: string) => invoke<string>("talk_voice_route", { text }),
+  talkVoiceReply: (conversationId: string | null, text: string, kind: "chat" | "ack" | "summary", onEvent: (e: { text: string }) => void) => {
+    const channel = new Channel<{ text: string }>();
+    channel.onmessage = onEvent;
+    return invoke<string>("talk_voice_reply", { conversationId, text, kind, onEvent: channel });
+  },
   /** Reads text aloud; how it goes comes as `speak-state`. */
   speakStart: (id: string, text: string, voice: string | null, rate: number) => invoke<void>("speak_start", { id, text, voice, rate }),
   speakStop: () => invoke<void>("speak_stop"),

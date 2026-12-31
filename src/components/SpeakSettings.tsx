@@ -3,6 +3,7 @@ import { Box, Button, MenuItem, TextField, Typography } from "@mui/material";
 import { api, type Voice } from "../api";
 import { answerAloud, chosenVoice, setAnswerAloud, setChosenVoice, setVoicePace, speaker, useSpeakingId, voicePace, voicesFor, type Pace } from "../ui/speak";
 import { setTalkBargeEnabled, talkBargeEnabled } from "../ui/talkBarge";
+import { setTalkVoiceChoice, talkVoiceChoice, type TalkVoiceChoice } from "../ui/talkVoice";
 import { useNaturalVoice } from "../ui/naturalVoice";
 import { NaturalVoiceCard } from "./NaturalVoice";
 import { Setting } from "./Setting";
@@ -14,6 +15,7 @@ const QUALITY: Record<Voice["quality"], string> = { natural: " (Natural)", premi
 export function SpeakSettings() {
   const [aloud, setAloud] = useState(answerAloud);
   const [barge, setBarge] = useState(talkBargeEnabled);
+  const [talkVoice, setTalkVoice] = useState<TalkVoiceChoice>(talkVoiceChoice);
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voice, setVoice] = useState(chosenVoice);
   const [pace, setPace] = useState<Pace>(voicePace);
@@ -54,6 +56,28 @@ export function SpeakSettings() {
       >
         While Pip talks, start speaking and he stops and listens. If this Mac can't cancel the echo of his voice, Talk with Pip still takes turns, and you cut in by clicking him or pressing Space.
       </Setting>
+      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, mt: 1.5, ml: 7.25, alignItems: "flex-end" }}>
+        <TextField
+          select
+          size="small"
+          label="Voice model"
+          value={talkVoice}
+          onChange={(e) => {
+            const next = e.target.value as TalkVoiceChoice;
+            setTalkVoice(next);
+            setTalkVoiceChoice(next);
+          }}
+          sx={{ width: 280 }}
+          slotProps={{ inputLabel: { shrink: true } }}
+        >
+          <MenuItem value="auto">Auto</MenuItem>
+          <MenuItem value="off">Off — use the chat model</MenuItem>
+          <MenuItem value="Qwen2.5-0.5B-Instruct">Qwen2.5 0.5B</MenuItem>
+        </TextField>
+      </Box>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1, ml: 7.25, maxWidth: 520 }}>
+        Auto answers small talk on a small model, and hands real work to the chat model. Off sends every spoken turn through the chat model, as before. On a Mac with 16 GB or less, Auto keeps one model and a short canned acknowledgement while work runs.
+      </Typography>
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, mt: 1.5, ml: 7.25, alignItems: "flex-end" }}>
         <TextField
           select

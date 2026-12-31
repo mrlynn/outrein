@@ -1,0 +1,1 @@
+- **Talk with Pip answers small talk quickly.** A small voice model replies to chat, and real work goes to the chat model with a short acknowledgement. You can keep talking while that work runs. Approvals still take a click. On a Mac with 16 GB or less, Talk keeps one model and a canned acknowledgement. Settings › General › Voice model chooses Auto, the small model, or Off.

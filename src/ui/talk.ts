@@ -10,6 +10,9 @@ import { dictation, useMicrophone } from "./dictation";
 import { sentences, speaker } from "./speak";
 import { talkBargeEnabled } from "./talkBarge";
 import { bargeCutsIn, micOpen, phaseOf, type TalkPhase, type Turn } from "./talkTurn";
+import { hear, emptyStage, interrupt, workDone, type Stage } from "./talkStage";
+import { CANNED_ACK, CANNED_CHAT, routeFromModel, routeSpoken } from "./talkRoute";
+import { talkTwoStageWanted } from "./talkVoice";
 import { describeCall } from "./work";
 
 export type { TalkPhase };
@@ -36,6 +39,14 @@ interface Options extends TalkRun {
   send: (text: string) => Promise<void>;
   /** Stops an answer that is being written. */
   stop: () => void;
+  /** The chat Talk is in, once it has one. */
+  chatId?: string | null;
+  /** Makes a chat if the first spoken words need one. */
+  ensureChat?: () => Promise<string | null>;
+  /** Reloads the chat after a voice-stage reply was saved. */
+  onSaved?: () => void;
+  /** Size of the chat model, so Auto can tell whether both fit. */
+  mainBytes?: number;
 }
 
 /** What Pip is doing between hearing a question and answering it. */
@@ -55,7 +66,7 @@ const lastAsked = (messages: Message[]) => {
   return -1;
 };
 
-export function useTalk({ on, model, messages, streamingText, streamingThink, busy, asks, error, send, stop }: Options) {
+export function useTalk({ on, model, messages, streamingText, streamingThink, busy, asks, error, send, stop, chatId, ensureChat, onSaved, mainBytes }: Options) {
   const mic = useMicrophone();
   const [muted, setMuted] = useState(false);
   const [problem, setProblem] = useState<{ text: string; denied?: boolean; failed?: boolean } | null>(null);
@@ -69,8 +80,19 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
   const [echo, setEcho] = useState(false);
   /** Grows each time the microphone has to open again. */
   const [again, setAgain] = useState(0);
-  const latest = useRef({ messages, send, stop });
-  latest.current = { messages, send, stop };
+  const latest = useRef({ messages, send, stop, chatId, ensureChat, onSaved });
+  latest.current = { messages, send, stop, chatId, ensureChat, onSaved };
+  const stage = useRef<Stage>(emptyStage());
+  const [twoStage, setTwoStage] = useState(false);
+  const [voiceModel, setVoiceModel] = useState(false);
+  const twoStageNow = useRef(false);
+  const voiceModelNow = useRef(false);
+  twoStageNow.current = twoStage;
+  voiceModelNow.current = voiceModel;
+  const workBusy = useRef(false);
+  /** Voice-stage lines are said from the stream, not from the saved chat. */
+  const localSay = useRef(false);
+  const askRef = useRef<(text: string) => Promise<void>>(async () => {});
 
   /** The question whose answer is being said: what came before it, and how many sentences of each message were taken. */
   const asked = useRef<{ before: string | null; taken: number[] } | null>(null);
@@ -93,13 +115,59 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
     setAt(null);
     setNext(0);
     asked.current = null;
+    stage.current = emptyStage();
+    workBusy.current = false;
     return () => {
       turn.current++;
       asked.current = null;
       dictation.cancel();
       speaker.stop();
+      void api.talkVoiceClose().catch(() => {});
     };
   }, [on]);
+
+  useEffect(() => {
+    if (!on || !talkTwoStageWanted()) {
+      setTwoStage(false);
+      setVoiceModel(false);
+      return;
+    }
+    let live = true;
+    const start = async () => {
+      try {
+        let status = await api.talkVoiceStatus(mainBytes);
+        if (!live) return;
+        if (status.degrade) {
+          setTwoStage(true);
+          setVoiceModel(false);
+          return;
+        }
+        if (!status.ready) {
+          await api.talkVoiceGet().catch(() => {});
+          status = await api.talkVoiceStatus(mainBytes);
+        }
+        if (!live) return;
+        if (status.ready && status.together) {
+          await api.talkVoiceOpen();
+          if (!live) return;
+          setVoiceModel(true);
+          setTwoStage(true);
+        } else {
+          setTwoStage(true);
+          setVoiceModel(false);
+        }
+      } catch {
+        if (live) {
+          setTwoStage(false);
+          setVoiceModel(false);
+        }
+      }
+    };
+    void start();
+    return () => {
+      live = false;
+    };
+  }, [on, mainBytes]);
 
   useEffect(() => {
     // It loads while the person talks. If it can't, the question says so.
@@ -120,26 +188,109 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
     };
   }, [on]);
 
+  const speakNow = useCallback((lines: string[]) => {
+    asked.current = { before: latest.current.messages[lastAsked(latest.current.messages)]?.id ?? null, taken: [] };
+    setSaid(lines);
+    setNext(0);
+  }, []);
+
   const ask = useCallback(async (text: string) => {
-    const { messages: now, send: go } = latest.current;
+    const { messages: now, send: go, chatId: chat, ensureChat: ensure, onSaved: saved } = latest.current;
     turn.current++;
     asked.current = { before: now[lastAsked(now)]?.id ?? null, taken: [] };
     setHeard(text);
     setSaid([]);
     setNext(0);
     setProblem(null);
+
+    if (twoStageNow.current) {
+      const voice = voiceModelNow.current;
+      let route = routeSpoken(text);
+      if (route === "unsure" && voice) {
+        try {
+          route = routeFromModel(await api.talkVoiceRoute(text));
+        } catch {
+          route = "work";
+        }
+      } else if (route === "unsure") route = "work";
+      const next = hear(stage.current, text, route, asks);
+      stage.current = next.stage;
+      if (next.action.type === "ignore") return;
+      if (next.action.type === "stop") {
+        latest.current.stop();
+        workBusy.current = false;
+        speakNow([next.action.say]);
+        return;
+      }
+      if (next.action.type === "queue") {
+        speakNow([next.action.say]);
+        return;
+      }
+      if (next.action.type === "chat") {
+        setSending(true);
+        localSay.current = voice;
+        try {
+          if (voice) {
+            const id = chat ?? (await ensure?.()) ?? null;
+            let spoken = "";
+            const reply = await api.talkVoiceReply(id, next.action.text, "chat", (e) => {
+              spoken += e.text;
+              const parts = sentences(spoken, true);
+              if (parts.length) setSaid(parts);
+            });
+            setSaid(sentences(reply));
+            saved?.();
+          } else {
+            await go(next.action.text);
+          }
+        } catch {
+          speakNow([CANNED_CHAT]);
+        } finally {
+          setSending(false);
+        }
+        return;
+      }
+      if (next.action.type === "work") {
+        localSay.current = voice;
+        speakNow([CANNED_ACK]);
+        workBusy.current = true;
+        setSending(true);
+        try {
+          await go(next.action.text);
+        } finally {
+          setSending(false);
+          workBusy.current = false;
+          const done = workDone(stage.current);
+          stage.current = done.stage;
+          if (done.next) void askRef.current(done.next);
+          else if (voice) {
+            const id = latest.current.chatId;
+            const fromChat = id ? await api.listMessages(id).catch(() => latest.current.messages) : latest.current.messages;
+            const last = [...fromChat].reverse().find((m) => m.role === "assistant" && m.content.trim());
+            if (last) {
+              void api.talkVoiceReply(id ?? null, last.content, "summary", () => {}).then((sum) => {
+                if (sum.trim()) setSaid(sentences(sum));
+              }).catch(() => {});
+            }
+          }
+        }
+        return;
+      }
+    }
+
     setSending(true);
     try {
       await go(text);
     } finally {
       setSending(false);
     }
-  }, []);
+  }, [asks, speakNow]);
+  askRef.current = ask;
 
   // Pip starts talking as soon as a sentence is complete, while the rest is written.
   useEffect(() => {
     const a = asked.current;
-    if (!on || !a) return;
+    if (!on || !a || localSay.current) return;
     const from = lastAsked(messages);
     if (from < 0 || messages[from].id === a.before) return;
     const parts = messages.slice(from + 1).filter((m) => m.role === "assistant").map((m) => sentences(m.content));
@@ -186,21 +337,23 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
     if (on && following) speaker.prepare(following).catch(() => {});
   }, [on, following]);
 
-  const working = sending || busy;
+  const working = sending || busy || workBusy.current;
   const speaking = at !== null;
   const pending = next < said.length;
   const barge = talkBargeEnabled() && echo;
-  const state: Turn = { on, muted, asks, working, speaking, pending, barge };
+  const state: Turn = { on, muted, asks, working, speaking, pending, barge, workListen: twoStage };
   const mine = micOpen(state);
   useEffect(() => {
     if (!on) return;
     void api.dictatePipTalking(barge && (speaking || pending) && !asks && !muted).catch(() => {});
   }, [on, barge, speaking, pending, asks, muted]);
-  const cutIn = useCallback(() => {
+  const cutIn = useCallback((stopWork = true) => {
     turn.current++;
     asked.current = null;
     speaker.stop();
-    if (working) latest.current.stop();
+    if (working && stopWork) latest.current.stop();
+    stage.current = interrupt(stage.current, working && stopWork);
+    if (stopWork) workBusy.current = false;
     setAt(null);
     setNext(Number.MAX_SAFE_INTEGER);
   }, [working]);
@@ -210,7 +363,8 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
   turnNow.current = state;
   useEffect(() => {
     dictation.barge(() => {
-      if (bargeCutsIn(turnNow.current)) cut.current();
+      // A spoken cut-in stops the voice. Running work keeps going unless they say stop.
+      if (bargeCutsIn(turnNow.current)) cut.current(!turnNow.current.workListen);
     });
     return () => dictation.barge(null);
   }, []);
@@ -257,7 +411,7 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
     at: at ?? 0,
     level: mic.level,
     /** The microphone is open while Pip speaks, waiting for a cut-in. */
-    hearing: barge && (speaking || pending) && !asks && !muted,
+    hearing: ((barge && (speaking || pending)) || (twoStage && working && !speaking)) && !asks && !muted,
     /** macOS is asking about the microphone. */
     permission: mic.now?.phase === "permission",
     mute() {
@@ -266,6 +420,6 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
       setProblem(null);
     },
     /** Pip stops, and it is the person's turn. */
-    cutIn,
+    cutIn: () => cutIn(true),
   };
 }
