@@ -17,6 +17,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::github::{self, Pull, address, time};
+use super::proof::{self, Proof};
 use super::{
     OUTREIN, Project, Stage, Who, Work, belongs_to_origin, projects, reporters, repository,
 };
@@ -57,6 +58,12 @@ pub struct CardPull {
     /// It can't go on without the person.
     pub waiting: bool,
     pub since: Option<i64>,
+    pub commit: String,
+    pub proofs: Vec<Proof>,
+    /// How many commits failed testing or a review.
+    pub rounds: usize,
+    /// What deserves a look before it is merged.
+    pub look: Vec<String>,
 }
 
 /// An assistant that a commit names as its author.
@@ -85,7 +92,7 @@ pub struct Hand {
 pub struct Choice {
     /// Empty for every card that has no choice of its own.
     pub card: String,
-    /// `build` or `check`.
+    /// `build`, `test` or `review`.
     pub job: String,
     pub who: Vec<String>,
 }
@@ -508,7 +515,7 @@ fn choices(conn: &Connection) -> AppResult<Vec<Choice>> {
 /// Keeps who the person wants for a job, on one card or, with an empty `card`,
 /// on all. Nobody means that there is no choice.
 pub fn choose(conn: &Connection, card: &str, job: &str, who: &[String]) -> AppResult<()> {
-    if !matches!(job, "build" | "check") {
+    if !matches!(job, "build" | "test" | "review") {
         return Err(AppError::Other(format!("The board has no job {job}.")));
     }
     if who.is_empty() {
@@ -618,6 +625,10 @@ fn cards(
         detail: p.detail.clone(),
         waiting: p.stage == Stage::Waiting,
         since: p.since,
+        commit: p.commit.clone(),
+        proofs: p.proofs.clone(),
+        rounds: proof::rounds(&p.proofs),
+        look: p.look.clone(),
     };
     // Each card with its repository and the branches of its pull requests.
     let mut all: Vec<(Card, String, Vec<String>)> = Vec::new();
@@ -658,6 +669,10 @@ fn cards(
                     .into(),
                     waiting: false,
                     since: None,
+                    commit: String::new(),
+                    proofs: Vec::new(),
+                    rounds: 0,
+                    look: Vec::new(),
                 }),
             }
         }
@@ -794,6 +809,9 @@ mod tests {
             branch: format!("work-{number}"),
             draft,
             authors: vec!["Dana".into(), "Claude Opus 5".into()],
+            commit: String::new(),
+            proofs: Vec::new(),
+            look: Vec::new(),
             stage: Stage::Waiting,
             detail: "It is ready for a review".into(),
             since: Some(5),
@@ -1008,7 +1026,7 @@ mod tests {
         assert_eq!(ready(&conn).unwrap().len(), 1);
 
         let two = ["claude-code".to_string(), "outrein:w".to_string()];
-        choose(&conn, "", "check", &two[..1]).unwrap();
+        choose(&conn, "", "test", &two[..1]).unwrap();
         choose(&conn, "me/garden#1", "build", &two[..1]).unwrap();
         choose(&conn, "me/garden#1", "build", &two).unwrap();
         choose(&conn, "me/garden#2", "build", &two).unwrap();
@@ -1022,9 +1040,30 @@ mod tests {
         assert_eq!(
             kept,
             [
-                (String::new(), "check".into(), 1),
+                (String::new(), "test".into(), 1),
                 ("me/garden#1".into(), "build".into(), 2)
             ]
+        );
+    }
+
+    #[test]
+    fn whoever_checked_tests_and_reviews_after_the_upgrade() {
+        let conn = Connection::open_in_memory().unwrap();
+        db::migrate_to(&conn, 63).unwrap();
+        conn.execute_batch(
+            "INSERT INTO board_crew VALUES ('', 'build', '[\"a\"]'), ('', 'check', '[\"b\"]')",
+        )
+        .unwrap();
+        db::migrate(&conn).unwrap();
+        let kept: Vec<(String, Vec<String>)> = choices(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.job, c.who))
+            .collect();
+        let row = |job: &str, who: &str| (job.to_string(), vec![who.to_string()]);
+        assert_eq!(
+            kept,
+            [row("build", "a"), row("review", "b"), row("test", "b")]
         );
     }
 

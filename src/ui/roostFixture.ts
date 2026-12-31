@@ -1,4 +1,4 @@
-import type { RoostBoard, RoostCard, RoostHand, RoostTool, RoostWork } from "../api";
+import type { RoostBoard, RoostCard, RoostHand, RoostPull, RoostTool, RoostWork } from "../api";
 import { ASSISTANTS } from "../assistants-fixture";
 
 /** An afternoon, so that the preview and the tests have the same day every time. */
@@ -82,7 +82,7 @@ const card = (c: Partial<RoostCard> & Pick<RoostCard, "id" | "column" | "title">
 };
 const CLAUDE = { source: "claude-code", app: "Claude Code" };
 const CODEX = { source: "codex", app: "Codex" };
-const change = (number: number, detail: string, since: number | null = null) => ({ number, link: `https://github.com/you/repo/pull/${number}`, detail, waiting: since !== null, since });
+const change = (number: number, detail: string, since: number | null = null, more: Partial<RoostPull> = {}): RoostPull => ({ number, link: `https://github.com/you/repo/pull/${number}`, detail, waiting: since !== null, since, commit: "4c1d2e3f5a6b", proofs: [], rounds: 0, look: [], ...more });
 const found = (id: string) => [...ROOST_WORK, ...ROOST_OUTSIDE].find((w) => w.id === id)!;
 
 const app = (key: string, name: string): RoostHand => ({ key, name, who: null, app: name });
@@ -96,15 +96,25 @@ const CREW: RoostHand[] = [
   app("grok-bot", "Grok Bot"),
 ];
 
+const FOUND: Partial<RoostPull> = {
+  rounds: 1,
+  proofs: [
+    { job: "test", pass: true, current: true, by: "codex", at: at(9, 40), link: "https://github.com/you/repo/pull/41#issuecomment-1", lines: ["Searched 2,000 plants: answers in 40 ms, 900 ms before", "Searched for é, for nothing and for 300 letters: no errors", "Not tried: a library on a network disk"] },
+    { job: "review", pass: false, current: true, by: "grok-bot", at: at(9, 58), link: "https://github.com/you/repo/pull/41#issuecomment-2", lines: ["The index isn't updated when a plant is renamed", "The test for an empty search was removed"] },
+  ],
+  look: ["It deletes tests", "It changes the layout of the database"],
+};
+
 /** The same day as cards. */
 export const ROOST_BOARD: RoostBoard = {
   github: "on",
   crew: CREW,
   choices: [
     { card: "", job: "build", who: ["claude-code", "codex"] },
-    { card: "", job: "check", who: ["grok-bot"] },
+    { card: "", job: "test", who: ["codex"] },
+    { card: "", job: "review", who: ["grok-bot"] },
     { card: "you/seeds#33", job: "build", who: ["codex"] },
-    { card: "you/seeds#33", job: "check", who: ["claude-code"] },
+    { card: "you/seeds#33", job: "test", who: ["claude-code"] },
   ],
   cards: [
     card({ id: "you/seeds#32", column: "ideas", title: "Sowing calendar", ...GARDEN }),
@@ -115,7 +125,7 @@ export const ROOST_BOARD: RoostBoard = {
     card({ id: "you/seeds#31", column: "working", title: "New database layout", ...GARDEN, work: [found("c1")] }),
     card({ id: "w1", column: "working", kind: "session", number: null, title: "Spring letter", ...LETTER, work: [found("w1")] }),
     card({ id: "you/weather#5", column: "working", title: "Tidy the parser", projectName: "weather-station", work: [found("c2")], pulls: [change(9, "It is a draft")], by: [CODEX] }),
-    card({ id: "you/seeds#28", column: "checking", title: "Faster search", ...GARDEN, pulls: [change(41, "Its checks passed. It is ready for a review", at(9, 58))], by: [CLAUDE] }),
+    card({ id: "you/seeds#28", column: "checking", title: "Faster search", ...GARDEN, pulls: [change(41, "The review found problems. Send it back to be fixed", at(9, 58), FOUND)], by: [CLAUDE] }),
     card({ id: "you/site#88", column: "checking", kind: "pullRequest", title: "Bigger photos", ...SITE, pulls: [change(88, "Its checks are running")], by: [CLAUDE, CODEX] }),
     card({ id: "you/seeds#25", column: "done", title: "Search ignores accents", ...GARDEN, by: [CLAUDE] }),
     card({ id: "you/site#85", column: "done", kind: "pullRequest", title: "Smaller fonts", ...SITE, by: [CODEX] }),

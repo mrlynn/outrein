@@ -1116,6 +1116,10 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         who  TEXT NOT NULL,
         PRIMARY KEY (card, job)
     );",
+    // v64: checking became two jobs, `test` and `review`. Whoever was chosen to
+    // check does both until the person says otherwise.
+    "INSERT INTO board_crew (card, job, who) SELECT card, 'review', who FROM board_crew WHERE job = 'check';
+     UPDATE board_crew SET job = 'test' WHERE job = 'check';",
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

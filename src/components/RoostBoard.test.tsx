@@ -1,6 +1,7 @@
 import { createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { RoostCard } from "../api";
 import { ROOST_BOARD, ROOST_NOW, ROOST_WORK } from "../ui/roostFixture";
 
 const calls = {
@@ -97,11 +98,11 @@ describe("Roost's board", () => {
   it("chooses several assistants for a column, and starts nothing", async () => {
     localStorage.setItem("oh.roostView", "board");
     render(<RoostView {...handlers()} />);
-    expect(within(await screen.findByRole("listitem", { name: "Print labels for seed packets" })).getByText("Codex builds, Claude Code checks")).toBeTruthy();
-    expect(within(screen.getByRole("listitem", { name: "Page for old letters" })).getByText("Claude Code and Codex build, Grok Bot checks")).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Who checks here: Grok Bot" }));
+    expect(within(await screen.findByRole("listitem", { name: "Print labels for seed packets" })).getByText("Codex builds, Claude Code tests, Grok Bot reviews")).toBeTruthy();
+    expect(within(screen.getByRole("listitem", { name: "Page for old letters" })).getByText("Claude Code and Codex build, Codex tests, Grok Bot reviews")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Who reviews here: Grok Bot" }));
     await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Wren" }));
-    expect(calls.roostChooseCrew).toHaveBeenCalledWith("", "check", ["grok-bot", "outrein:wren"]);
+    expect(calls.roostChooseCrew).toHaveBeenCalledWith("", "review", ["grok-bot", "outrein:wren"]);
     expect(calls.roostGoTo).not.toHaveBeenCalled();
   });
 
@@ -122,15 +123,50 @@ describe("Roost's board", () => {
     expect(text).toContain("`33-print-labels-for-seed-packets`");
     expect(text).toContain("Closes #33");
     // There is nothing to check before the pull request.
-    expect(screen.queryByRole("button", { name: "Copy the task to check it" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy the task to test it" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Back to the board" }));
     await user.click(await screen.findByRole("button", { name: "New database layout" }));
     expect(screen.getByText("Claude Code waits for you")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Copy the task/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Back to the board" }));
     await user.click(await screen.findByRole("button", { name: "Faster search" }));
-    await user.click(screen.getByRole("button", { name: "Copy the task to check it" }));
+    await user.click(screen.getByRole("button", { name: "Copy the task to test it" }));
     expect(await navigator.clipboard.readText()).toContain("https://github.com/you/repo/pull/41");
+  });
+
+  it("shows what testing and reviewing found, and asks for both in the form it reads", async () => {
+    const user = userEvent.setup();
+    shown();
+    const card = within(screen.getByRole("listitem", { name: "Faster search" }));
+    expect(within(card.getByRole("list", { name: "Proof" })).getAllByRole("listitem").map((l) => l.textContent)).toEqual(["Tested", "Review found problems"]);
+    await user.click(card.getByRole("button", { name: "Faster search" }));
+    const review = within(screen.getByRole("listitem", { name: "Review" }));
+    expect(review.getByText(/^By Grok Bot, .* ago$/)).toBeTruthy();
+    expect(review.getByText("The index isn't updated when a plant is renamed")).toBeTruthy();
+    expect(within(screen.getByRole("list", { name: "Look at this before you merge" })).getByText("It deletes tests")).toBeTruthy();
+    expect(screen.getByText("Testing went well")).toBeTruthy();
+
+    const copied = async (job: string) => {
+      await user.click(screen.getByRole("button", { name: `Copy the task to ${job} it` }));
+      return navigator.clipboard.readText();
+    };
+    expect(await copied("test")).toContain("<!-- roost:test pass 4c1d2e3 codex -->");
+    expect(await copied("review")).toContain("<!-- roost:review fail 4c1d2e3 grok-bot -->");
+    // It points at what was found, and doesn't hand on anybody's words.
+    const fix = await copied("build");
+    expect(fix).toContain("The review: https://github.com/you/repo/pull/41#issuecomment-2");
+    expect(fix).not.toContain("Testing:");
+    expect(fix).not.toContain("renamed");
+  });
+
+  it("doesn't take a result for an older commit as proof", async () => {
+    localStorage.setItem("oh.roostView", "board");
+    const old = (c: RoostCard) => ({ ...c, pulls: c.pulls.map((p) => ({ ...p, proofs: p.proofs.map((r) => ({ ...r, pass: true, current: false })) })) });
+    calls.roostBoard.mockResolvedValue({ ...ROOST_BOARD, cards: ROOST_BOARD.cards.map(old) });
+    render(<RoostView {...handlers()} />);
+    const card = within(await screen.findByRole("listitem", { name: "Faster search" }));
+    expect(card.getByText("Tested before it changed")).toBeTruthy();
+    expect(card.getByText("Reviewed before it changed")).toBeTruthy();
   });
 
   it("says why there are no issues, and when it can't look", async () => {

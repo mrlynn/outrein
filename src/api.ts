@@ -829,11 +829,39 @@ export interface RoostCard {
   link: string | null;
   projectId: string | null;
   projectName: string | null;
-  pulls: { number: number; link: string; detail: string; waiting: boolean; since: number | null }[];
+  pulls: RoostPull[];
   /** The sessions at work on it now. */
   work: RoostWork[];
   /** Assistants that its newest commit names as an author. */
   by: { source: string; app: string }[];
+}
+
+export interface RoostPull {
+  number: number;
+  link: string;
+  detail: string;
+  waiting: boolean;
+  since: number | null;
+  /** Its newest commit. Empty when only the issue names it. */
+  commit: string;
+  proofs: RoostProof[];
+  /** How many commits failed testing or a review. */
+  rounds: number;
+  /** What deserves a look before it is merged. */
+  look: string[];
+}
+
+/** A result of testing or reviewing that somebody left on a pull request (roost/proof.rs). The newest comes last. */
+export interface RoostProof {
+  job: "test" | "review";
+  pass: boolean;
+  /** It is about the newest commit. */
+  current: boolean;
+  /** The key of an assistant, as the comment says. */
+  by: string | null;
+  at: number | null;
+  link: string;
+  lines: string[];
 }
 
 /** An assistant on a card, or one that can be chosen for work. */
@@ -845,7 +873,7 @@ export interface RoostHand {
   app: string | null;
 }
 
-export type RoostJob = "build" | "check";
+export type RoostJob = "build" | "test" | "review";
 
 export interface RoostBoard {
   /** `silent` when GitHub didn't answer. */
@@ -4358,7 +4386,7 @@ export const api = {
   roostBoard: (dayStart: number) => invoke<RoostBoard>("roost_board", { dayStart }),
   /** Says that the person wants a card next, or takes that back. */
   roostCardReady: (card: string, ready: boolean) => invoke<void>("roost_card_ready", { card, ready }),
-  /** Keeps who should build or check a card. With no `card`, all of them; with nobody, the choice goes. */
+  /** Keeps who should build, test or review a card. With no `card`, all of them; with nobody, the choice goes. */
   roostChooseCrew: (card: string, job: RoostJob, who: string[]) => invoke<void>("roost_choose_crew", { card, job, who }),
   roostTools: () => invoke<RoostTool[]>("roost_tools"),
   roostSetTool: (id: string, on: boolean) => invoke<void>("roost_set_tool", { id, on }),

@@ -1,5 +1,5 @@
 /** What Roost's board shows, worked out from its cards. */
-import type { RoostBoard, RoostCard, RoostHand as Hand, RoostJob, RoostWork } from "../api";
+import type { RoostBoard, RoostCard, RoostHand as Hand, RoostJob, RoostProof, RoostPull, RoostWork } from "../api";
 import { duration } from "./activityFeed";
 import { WORDS, birdKey, birdName } from "./roost";
 
@@ -36,7 +36,7 @@ export function chosen(board: RoostBoard, card: string, job: RoostJob): { hands:
 /** Those on a card, and those chosen for this card alone. The filter goes by them. */
 const about = (board: RoostBoard, card: RoostCard): Hand[] => [
   ...hands(card),
-  ...(["build", "check"] as const).flatMap((job) => {
+  ...(["build", "test", "review"] as const).flatMap((job) => {
     const c = chosen(board, card.id, job);
     return c.own && card.column !== "done" ? c.hands : [];
   }),
@@ -44,13 +44,15 @@ const about = (board: RoostBoard, card: RoostCard): Hand[] => [
 
 const both = (hands: Hand[]) => hands.map((h) => h.name).join(" and ");
 
-/** Who is meant to do what: "Claude Code builds, Codex checks". */
+/** Who is meant to do what: "Claude Code builds, Codex tests". */
 export function plan(board: RoostBoard, card: RoostCard): string {
   const say = (job: RoostJob, one: string, many: string) => {
     const { hands } = chosen(board, card.id, job);
     return hands.length ? [`${both(hands)} ${hands.length === 1 ? one : many}`] : [];
   };
-  return [...say("build", "builds", "build"), ...say("check", "checks", "check")].join(", ");
+  const names = (job: RoostJob) => both(chosen(board, card.id, job).hands);
+  const checks = names("test") === names("review") ? say("test", "tests and reviews", "test and review") : [...say("test", "tests", "test"), ...say("review", "reviews", "review")];
+  return [...say("build", "builds", "build"), ...checks].join(", ");
 }
 
 /** Every assistant on the board, by name, with Outrein first. */
@@ -107,19 +109,48 @@ export function boardSummary(cards: RoostCard[], now = Date.now()): string {
 
 const slug = (title: string) => title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32).replace(/-$/, "");
 
+const HOW = {
+  test: "Test it by using it. Run it, and try to show that it doesn't do what was asked: unusual input, the steps around it, and what worked before.",
+  review: "Review it by reading the change. Look for mistakes, for what is missing, and for tests or checks that were weakened to make it pass.",
+} as const;
+
+/** Asks for a result in the form that Roost reads (roost/proof.rs). */
+function checkTask(card: RoostCard, pull: RoostPull, job: RoostProof["job"], who: Hand[]): string {
+  const line = (result: string) => `<!-- roost:${job} ${result} ${pull.commit.slice(0, 7) || "COMMIT"} ${who.length === 1 ? who[0].key : "YOUR-NAME"} -->`;
+  const fill = [
+    pull.commit ? "If there is a newer commit by then, name that one." : "Put the first seven characters of the commit in place of COMMIT.",
+    who.length === 1 ? null : "Put your own name in place of YOUR-NAME, such as `codex` or `claude-code`.",
+  ].filter(Boolean).join(" ");
+  return [
+    `Please ${job} pull request ${pull.number}: ${pull.link}`,
+    card.kind === "issue" ? `It is for issue ${card.number}: ${card.link}` : null,
+    `${HOW[job]} Judge the work itself, not what its author says about it.`,
+    `Leave the result as a comment on the pull request. Its first line is exactly this when it is good:\n\n${line("pass")}\n\nAnd this when it isn't:\n\n${line("fail")}\n\n${fill}`,
+    "Under it, list what you tried and what happened, one short line each. Leave out passwords and private data. If you couldn't check something, say so, and don't call it good.",
+    "Don't push to it, approve it or merge it.",
+  ].filter(Boolean).join("\n\n");
+}
+
+/** The newest result of a job. One about an older commit says little by now. */
+export function proof(pull: RoostPull, job: RoostProof["job"]): RoostProof | null {
+  const all = pull.proofs.filter((p) => p.job === job).reverse();
+  return all.find((p) => p.current) ?? all[0] ?? null;
+}
+
 /** What to paste to an assistant so that it does its job on a card, in a way Roost can follow. */
-export function task(card: RoostCard, job: RoostJob): string | null {
+export function task(card: RoostCard, job: RoostJob, who: Hand[] = []): string | null {
   const pull = card.pulls[0];
-  if (job === "check") {
-    if (!pull) return null;
-    return [
-      `Please check pull request ${pull.number}: ${pull.link}`,
-      card.kind === "issue" ? `It is for issue ${card.number}: ${card.link}` : null,
-      "Read the change and try it. Say what is wrong or missing, and what you checked. Don't push to it, approve it or merge it.",
-    ].filter(Boolean).join("\n\n");
-  }
+  if (job !== "build") return pull && card.column !== "done" ? checkTask(card, pull, job, who) : null;
   // Somebody is at it already.
   if (card.column === "done" || card.work.length) return null;
+  const bad = pull ? (["test", "review"] as const).map((j) => proof(pull, j)).filter((p) => p?.current && !p.pass) : [];
+  if (pull && bad.length) {
+    return [
+      `Please fix what was found in pull request ${pull.number}: ${pull.link}`,
+      bad.map((p) => `${p!.job === "test" ? "Testing" : "The review"}: ${p!.link}`).join("\n"),
+      "Work on its own branch. If you disagree with a finding, answer it there instead of changing the code. Don't delete or weaken a test or a check to make it pass, and don't merge it.",
+    ].join("\n\n");
+  }
   if (pull) return `Please carry on with pull request ${pull.number}: ${pull.link}\n\nIt says: ${pull.detail}. Work on its own branch, and don't merge it.`;
   return [
     `Please work on issue ${card.number}, "${card.title}": ${card.link}`,
@@ -150,7 +181,15 @@ export function way(board: RoostBoard, card: RoostCard): Step[] {
     steps.push({ text: card.column === "ready" ? "You want it next" : "You say start", at: at(1), gate: true });
   }
   steps.push({ text: card.column === "working" ? (going ? `${going} ${stuck ? `wait${several ? "" : "s"} for you` : `${several ? "are" : "is"} at work`}` : "Its pull request is a draft") : reached > 2 ? "The work is done" : will("build") ? `${will("build")} will build it` : "Somebody builds it", at: at(2) });
-  steps.push({ text: card.column === "checking" && pull ? `Pull request ${pull.number}: ${pull.detail.replace(/^./, (c) => c.toLowerCase())}` : reached > 3 ? "Checking is over" : will("check") ? `${will("check")} will check it` : "Somebody checks it", at: at(3) });
+  if (reached > 3) steps.push({ text: "Checking is over", at: "done" });
+  else {
+    if (card.column === "checking" && pull) steps.push({ text: `Pull request ${pull.number}: ${pull.detail.replace(/^./, (c) => c.toLowerCase())}`, at: "now" });
+    for (const job of ["test", "review"] as const) {
+      const p = pull && proof(pull, job);
+      const good = !!p && p.current && p.pass;
+      steps.push({ text: good ? (job === "test" ? "Testing went well" : "The review went well") : will(job) ? `${will(job)} will ${job} it` : `Somebody ${job}s it`, at: good ? "done" : "next" });
+    }
+  }
   steps.push({ text: "You say merge", at: reached > 3 ? "done" : "next", gate: true });
   steps.push({ text: "Done", at: reached === 4 ? "done" : "next" });
   return steps;

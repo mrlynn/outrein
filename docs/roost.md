@@ -46,9 +46,36 @@ Everything else would be a guess, so such a session gets a card of its own. When
 
 **Who is on it.** The assistants at work now, and those that the newest commit of the pull request names as an author: Claude, Codex, Cursor, Copilot or Grok.
 
-**Who should work on it.** **Choose who** on **Working** and **Checking** picks the assistants that build and check, for every card. You can pick several, from Outrein and its assistants, Claude Code, Codex, Cursor, Copilot, Grok Bot and any tool that leaves notes. A card can have a choice of its own, on its page. A card under **Ready** says who is meant to do what. Choosing somebody starts nothing.
+**Who should work on it.** **Choose who** on **Working** picks the assistants that build, for every card. **Tests** and **Reviews** on **Checking** do the same for the two ways of checking. You can pick several, from Outrein and its assistants, Claude Code, Codex, Cursor, Copilot, Grok Bot and any tool that leaves notes. A card can have a choice of its own, on its page. A card under **Ready** says who is meant to do what. Choosing somebody starts nothing.
 
-**A card's page.** Click a card's title to see what it waits for, who works on it and its way across the board. **Copy the task** gives a text to paste to the assistant you chose. It names the issue and a branch such as `12-sort-seeds`, so that the card moves by itself once the assistant begins. For checking, it names the pull request, and says not to push to it, approve it or merge it.
+**A card's page.** Click a card's title to see what it waits for, who works on it and its way across the board. **Copy the task** gives a text to paste to the assistant you chose. It names the issue and a branch such as `12-sort-seeds`, so that the card moves by itself once the assistant begins. For testing and reviewing, it names the pull request, asks for the result in the form below, and says not to push to it, approve it or merge it.
+
+### Proof
+
+Testing and reviewing are two jobs. Testing means using the change and trying to show that it doesn't work. Reviewing means reading it. They find different mistakes, so it helps to give them to two assistants, neither of them the one that built it.
+
+Each leaves its result as a comment on the pull request. **Copy the task** asks for that. The first line is hidden on GitHub and says the job, `pass` or `fail`, the commit, and who did it. The lines under it say what was tried:
+
+```
+<!-- roost:test pass 4c1d2e3 codex -->
+- Searched for é, for nothing and for 300 letters: no errors
+- Not tried: a library on a network disk
+```
+
+The card then shows both results, and its page what was tried. The rules:
+
+- A result counts only when the comment is from somebody who has a role in the repository: its owner, a member of the organization or a collaborator. Anyone can comment on a public repository.
+- It counts only for the commit it names. After a new commit, the card says **Tested before it changed**.
+- The newest result of each job wins.
+- The name in the comment is what its writer says. GitHub shows only whose account it came from, which is often yours.
+- When GitHub's own checks fail, that comes first.
+- When testing or the review found problems, **Copy the task** for building points to them. When a second version fails too, the card asks you to decide how to go on.
+
+**Look at this before you merge** lists changes that are easy to miss: to the checks that run on GitHub, deleted tests, the layout of the database, and files that list dependencies. It goes by the names of the first 100 files, so a short list isn't a promise.
+
+A result is what an assistant says, not a guarantee. You still say merge, on GitHub.
+
+This works for your own open pull requests. Roost reads the comments through `gh`, looks only for these lines, and keeps the results in memory.
 
 While the board is on screen, it asks GitHub about issues once a minute. The answers stay in memory. Only the numbers of the cards under **Ready** and whom you chose are stored.
 

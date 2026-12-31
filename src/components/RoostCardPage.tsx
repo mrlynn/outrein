@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import ArrowBack from "@mui/icons-material/ArrowBackRounded";
-import type { RoostBoard, RoostCard, RoostJob } from "../api";
+import type { RoostBoard, RoostCard, RoostJob, RoostPull } from "../api";
 import { GardenGate } from "../art/GardenGate";
 import { cssVar, layout, radius, typeScale } from "../design/tokens";
-import { chosen, place, task, waits, way, type Step } from "../ui/roostBoard";
-import { CardActions, CardLine, CrewPicker, Faces, type CardDoes } from "./RoostCardParts";
+import { duration } from "../ui/activityFeed";
+import { chosen, place, proof, task, waits, way, type Step } from "../ui/roostBoard";
+import { CardActions, CardLine, CrewPicker, Faces, ProofMark, verdict, type CardDoes } from "./RoostCardParts";
 import { ErrorState, SectionHeader } from "./design";
 
 const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2 } as const;
@@ -13,19 +14,20 @@ const PANEL = { p: 2, borderRadius: `${radius.lg}px`, bgcolor: cssVar.elevated, 
 
 const JOBS: { job: RoostJob; name: string; who: string }[] = [
   { job: "build", name: "Builds", who: "Who builds it" },
-  { job: "check", name: "Checks", who: "Who checks it" },
+  { job: "test", name: "Tests", who: "Who tests it" },
+  { job: "review", name: "Reviews", who: "Who reviews it" },
 ];
 
 function JobRow({ card, board, job, name, who, onChoose, onCopy }: { card: RoostCard; board: RoostBoard; job: RoostJob; name: string; who: string; onChoose: (who: string[]) => void; onCopy: (text: string) => void }) {
   const { hands, own } = chosen(board, card.id, job);
-  const text = task(card, job);
+  const text = task(card, job, hands);
   return (
     <Box component="li" aria-label={name} sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 14px", py: 1, "& + &": { borderTop: `1px solid ${cssVar.separator}` } }}>
-      <Typography sx={{ width: 58, fontSize: typeScale.body, fontWeight: 600 }}>{name}</Typography>
+      <Typography sx={{ width: 66, fontSize: typeScale.body, fontWeight: 600 }}>{name}</Typography>
       <Faces hands={hands} label={name} size={30} />
       <Box sx={{ flex: "1 1 180px", minWidth: 0 }}>
         <Typography sx={{ fontSize: typeScale.body, lineHeight: 1.4 }}>{hands.map((h) => h.name).join(", ") || "Nobody yet"}</Typography>
-        <Typography sx={NOTE}>{own ? "Chosen for this card" : hands.length ? "As for every card" : job === "check" && !text ? "Once there is a pull request" : "Anyone can take it"}</Typography>
+        <Typography sx={NOTE}>{own ? "Chosen for this card" : hands.length ? "As for every card" : job !== "build" && !text ? "Once there is a pull request" : "Anyone can take it"}</Typography>
       </Box>
       <Box sx={{ display: "flex", gap: 0.5 }}>
         <CrewPicker label={who} crew={board.crew} picked={hands} onPick={onChoose}>
@@ -37,11 +39,58 @@ function JobRow({ card, board, job, name, who, onChoose, onCopy }: { card: Roost
           </Button>
         )}
         {text && (
-          <Button size="small" aria-label={job === "build" ? "Copy the task to build it" : "Copy the task to check it"} onClick={() => onCopy(text)}>
+          <Button size="small" aria-label={`Copy the task to ${job} it`} onClick={() => onCopy(text)}>
             Copy the task
           </Button>
         )}
       </Box>
+    </Box>
+  );
+}
+
+/** What testing and reviewing showed, and what to look at before saying yes. */
+function Proof({ pull, board, now, onLink }: { pull: RoostPull; board: RoostBoard; now: number; onLink: (url: string) => void }) {
+  return (
+    <Box component="section" aria-label="Proof">
+      <SectionHeader>Proof</SectionHeader>
+      <Box component="ul" sx={{ ...PANEL, py: 0.5, listStyle: "none", m: 0 }}>
+        {(["test", "review"] as const).map((job) => {
+          const p = proof(pull, job);
+          const by = board.crew.find((h) => h.key === p?.by)?.name;
+          const said = p && [by ? `By ${by}` : null, p.at === null ? null : `${duration(p.at, now)} ago`].filter(Boolean).join(", ");
+          return (
+            <Box key={job} component="li" aria-label={job === "test" ? "Testing" : "Review"} sx={{ py: 1.25, "& + &": { borderTop: `1px solid ${cssVar.separator}` } }}>
+              <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.75 }}>
+                <ProofMark p={p} />
+                <Typography sx={{ fontSize: typeScale.body, fontWeight: 600 }}>{verdict(p, job)}</Typography>
+                <Typography sx={{ ...NOTE, flex: 1 }}>{said}</Typography>
+                {p && (
+                  <Button size="small" aria-label={job === "test" ? "Open the result of testing" : "Open the review"} onClick={() => onLink(p.link)}>
+                    Open
+                  </Button>
+                )}
+              </Box>
+              {p && p.lines.length > 0 && (
+                <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 4.75, ...NOTE, overflowWrap: "anywhere" }}>
+                  {p.lines.map((l, i) => (
+                    <li key={i}>{l}</li>
+                  ))}
+                </Box>
+              )}
+            </Box>
+          );
+        })}
+      </Box>
+      {pull.look.length > 0 && (
+        <Box sx={{ mt: 1.5 }}>
+          <Typography sx={{ fontSize: typeScale.body, fontWeight: 600 }}>Look at this before you merge</Typography>
+          <Box component="ul" aria-label="Look at this before you merge" sx={{ m: 0, pl: 2.5, fontSize: typeScale.body, lineHeight: 1.5 }}>
+            {pull.look.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </Box>
+        </Box>
+      )}
     </Box>
   );
 }
@@ -78,6 +127,7 @@ export function RoostCardPage({ card, board, problem, onReady, onChoose, onBack,
 }) {
   const [copied, setCopied] = useState("");
   const wait = waits(card);
+  const pull = card.pulls[0];
   const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => setCopied("Copied. Paste it to the assistant."), () => setCopied("Couldn't copy it."));
   return (
     <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
@@ -110,6 +160,7 @@ export function RoostCardPage({ card, board, problem, onReady, onChoose, onBack,
             <CardActions card={card} {...does} />
           </Box>
         )}
+        {pull && (pull.proofs.length > 0 || pull.look.length > 0) && <Proof pull={pull} board={board} now={does.now} onLink={does.onLink} />}
         {card.column !== "done" && (
           <Box component="section" aria-label="Who works on it">
             <SectionHeader
