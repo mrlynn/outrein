@@ -547,3 +547,200 @@ async fn alternate_choice_write_never_dispatches() {
     drop(conn);
     std::fs::remove_dir_all(ws).unwrap();
 }
+
+async fn interrupted_then_user_retry(openai: bool) {
+    let command = "printf 'executed\\n' >> effects.txt";
+    let call = json!({"name":"run_shell","arguments":{"command":command}});
+    let replies = if openai {
+        let wire = |arguments: String| json!({"index":0,"id":"same-wire-id","function":{"name":"run_shell","arguments":arguments}});
+        vec![
+            format!(
+                "data: {}\n\ndata: {}\n\ndata: {}\n\n",
+                json!({"choices":[],"usage":{"prompt_tokens":17,"completion_tokens":2}}),
+                json!({"choices":[{"delta":{"content":"abandoned-marker","tool_calls":[wire(call["arguments"].to_string()),
+                    {"index":1,"id":"partial","function":{"name":"write_file","arguments":"{\"path\":\"abandoned.txt\","}}
+                ]}}]}),
+                json!({"choices":[],"usage":{"prompt_tokens":17,"completion_tokens":3}})
+            ),
+            format!(
+                "data: {}\n\ndata: [DONE]\n\n",
+                json!({"choices":[{"delta":{"tool_calls":[wire(call["arguments"].to_string())]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":23,"completion_tokens":4}})
+            ),
+            format!(
+                "data: {}\n\ndata: [DONE]\n\n",
+                json!({"choices":[{"delta":{"content":"Executed once."},"finish_reason":"stop"}],"usage":{"prompt_tokens":29,"completion_tokens":2}})
+            ),
+        ]
+    } else {
+        vec![
+            format!(
+                "{}\n{}\n",
+                json!({"message":{"role":"assistant","content":"abandoned-marker","tool_calls":[{"function":call}]},"done":false,"prompt_eval_count":17,"eval_count":2}),
+                json!({"done":false,"prompt_eval_count":17,"eval_count":3})
+            ),
+            format!(
+                "{}\n",
+                json!({"message":{"role":"assistant","content":"","tool_calls":[{"function":call}]},"done":true,"prompt_eval_count":23,"eval_count":4})
+            ),
+            format!(
+                "{}\n",
+                json!({"message":{"role":"assistant","content":"Executed once."},"done":true,"prompt_eval_count":29,"eval_count":2})
+            ),
+        ]
+    };
+    let (url, seen) = tests::fake_ollama(replies).await;
+    let state = tests::state_for(&url);
+    let ws = tests::workspace_with("effects.txt", "");
+    let (conv, model) = {
+        let conn = state.db.lock().unwrap();
+        let model = if openai {
+            crate::backend::save(
+                &conn,
+                &[crate::backend::BackendConfig {
+                    id: "test".into(),
+                    name: "test".into(),
+                    kind: crate::backend::Kind::OpenAi,
+                    base_url: format!("{url}/v1"),
+                    api_key: None,
+                    key_ref: None,
+                    enabled: true,
+                    builtin: false,
+                    auto: false,
+                    hosted: None,
+                }],
+            )
+            .unwrap();
+            "test::m"
+        } else {
+            "m"
+        };
+        db::set_setting(&conn, &permission_key("run_shell"), "allow").unwrap();
+        (
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap(),
+            model,
+        )
+    };
+    let content = "Append one execution record to effects.txt.";
+    let args = || RunArgs {
+        conversation_id: conv.id.clone(),
+        model: model.into(),
+        content: content.into(),
+        use_tools: true,
+        images: vec![],
+        attachments: vec![],
+    };
+    let interrupted = run(&state, args(), &|_| Ok(())).await.unwrap_err();
+    assert!(interrupted.to_string().contains("ended"));
+    assert_eq!(seen.lock().unwrap().len(), 1, "no automatic retry");
+    assert_eq!(
+        std::fs::read_to_string(Path::new(&ws).join("effects.txt")).unwrap(),
+        ""
+    );
+    assert!(!state.running.lock().unwrap().contains_key(&conv.id));
+    assert!(state.pending.lock().unwrap().is_empty());
+    let failed_user_id = {
+        let conn = state.db.lock().unwrap();
+        let history = db::list_messages(&conn, &conv.id).unwrap();
+        assert_eq!(history.len(), 1, "no abandoned output in history");
+        assert_eq!(history[0].role, "user");
+        let usage:(i64,i64,i64,i64) = conn.query_row("SELECT COUNT(*),SUM(model_requests),SUM(prompt_tokens),SUM(output_tokens) FROM usage WHERE conversation_id=?1",[&conv.id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
+        assert_eq!(usage, (1, 1, 17, 3));
+        let id = history[0].id.clone();
+        // Match useAgentRun.resend: archive the failed version, then resend.
+        crate::branches::branch_at(&conn, &conv.id, &id).unwrap();
+        assert!(db::list_messages(&conn, &conv.id).unwrap().is_empty());
+        id
+    };
+    run(&state, args(), &|_| Ok(())).await.unwrap();
+    assert_eq!(
+        std::fs::read_to_string(Path::new(&ws).join("effects.txt")).unwrap(),
+        "executed\n"
+    );
+    assert!(!Path::new(&ws).join("abandoned.txt").exists());
+    assert!(!state.running.lock().unwrap().contains_key(&conv.id));
+    assert!(state.pending.lock().unwrap().is_empty());
+    let requests: Vec<Value> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(requests.len(), 3);
+    let retry = requests[1]["messages"].as_array().unwrap();
+    assert_eq!(retry.iter().filter(|m| m["role"] == "user").count(), 1);
+    assert!(
+        retry
+            .iter()
+            .all(|m| m["role"] != "tool" && m.get("tool_calls").is_none())
+    );
+    for request in &requests[1..] {
+        assert!(!request.to_string().contains("abandoned-marker"));
+    }
+    assert_eq!(
+        requests[2]["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["role"] == "tool")
+            .count(),
+        1
+    );
+    let conn = state.db.lock().unwrap();
+    let history = db::list_messages(&conn, &conv.id).unwrap();
+    assert_eq!(
+        history.iter().map(|m| m.role.as_str()).collect::<Vec<_>>(),
+        ["user", "assistant", "tool", "assistant"]
+    );
+    assert_ne!(history[0].id, failed_user_id);
+    assert_eq!(history[0].content, content);
+    let calls = history[1].tool_calls.as_ref().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].name, "run_shell");
+    assert_eq!(
+        history[2].tool_call_id.as_deref(),
+        Some(calls[0].id.as_str())
+    );
+    assert_eq!(history[2].tool_ok, Some(true));
+    assert_eq!(history[3].content, "Executed once.");
+    let versions = crate::branches::versions(&conn, &conv.id).unwrap();
+    assert_eq!(versions.len(), 1);
+    assert_eq!(versions[0].total, 2);
+    let archived: (String, Option<String>) = conn
+        .query_row(
+            "SELECT content,branch_id FROM messages WHERE id=?1",
+            [&failed_user_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(archived.0, content);
+    assert!(archived.1.is_some());
+    let rows = conn.prepare("SELECT model_requests,prompt_tokens,output_tokens,logical_step_id FROM usage WHERE conversation_id=?1 ORDER BY id").unwrap()
+        .query_map([&conv.id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap().collect::<Result<Vec<UsageRow>,_>>().unwrap();
+    assert_eq!(
+        rows.iter().map(|r| (r.0, r.1, r.2)).collect::<Vec<_>>(),
+        [
+            (Some(1), Some(17), Some(3)),
+            (Some(1), Some(23), Some(4)),
+            (Some(1), Some(29), Some(2))
+        ]
+    );
+    assert_eq!(
+        rows.iter()
+            .map(|r| &r.3)
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        3
+    );
+    drop(conn);
+    std::fs::remove_dir_all(ws).unwrap();
+}
+
+#[tokio::test]
+async fn interrupted_openai_user_retry_executes_once_with_clean_history_and_usage() {
+    interrupted_then_user_retry(true).await;
+}
+
+#[tokio::test]
+async fn interrupted_ollama_user_retry_executes_once_with_clean_history_and_usage() {
+    interrupted_then_user_retry(false).await;
+}
