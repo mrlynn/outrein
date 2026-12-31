@@ -1,0 +1,143 @@
+import { useEffect, useState } from "react";
+import { Box, Button, Typography } from "@mui/material";
+import { api, type RoostTool } from "../api";
+import { cssVar, radius, typeScale } from "../design/tokens";
+import { NOTE_EXAMPLE, noteInstructions } from "../ui/roostNotes";
+import { ErrorState, SectionHeader } from "./design";
+import { Page } from "./learn";
+import { RoostToken } from "./RoostToken";
+import { toolState, type Tools } from "./RoostTools";
+
+const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2 } as const;
+const STEPS = { ...NOTE, m: 0, mt: 0.75, pl: 2.5, "& li": { pb: 0.25 } } as const;
+
+function shares(t: RoostTool): string {
+  switch (t.id) {
+    case "claude-code":
+    case "codex":
+      return "It shares which sessions work, wait or are done, their folder and name, and the command or question that waits for you. Never what you say there.";
+    case "github":
+      return "It shares your open pull requests that need you, and those that ask for your review, if they changed in the last 14 days.";
+    default:
+      return "It shares what it writes in its notes: the title of its work, the folder, how it goes, and what it asks you.";
+  }
+}
+
+/** How to set one up, in the order it happens. */
+function steps(t: RoostTool): string[] {
+  if (t.id === "github") {
+    const show = "Click Show GitHub. Outrein asks through gh, and never sees your sign-in.";
+    return t.found ? [show] : ["Install GitHub's gh command, from cli.github.com.", "Run gh auth login in a terminal, and follow what it says.", show];
+  }
+  const install = t.found ? [] : [`Install ${t.name}, then come back here.`];
+  const show = `Click Show ${t.name}. Outrein adds a small plugin to it, which leaves notes on this Mac.`;
+  return t.id === "codex"
+    ? [...install, show, "Use Codex once. It says that hooks need review. Look at Outrein's hooks, and trust them."]
+    : [...install, show, "Start the sessions again that were already open. New ones work at once."];
+}
+
+function when(ms: number, now: number): string {
+  const day = (t: number) => new Date(t).toDateString();
+  return day(ms) === day(now)
+    ? `at ${new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`
+    : `on ${new Date(ms).toLocaleDateString(undefined, { month: "long", day: "numeric" })}`;
+}
+
+function status(t: RoostTool, now: number): string {
+  const last = t.last ? ` Last heard ${when(t.last, now)}.` : "";
+  if (!t.found) return `${t.id === "github" ? "The gh command isn't here, or isn't signed in." : `${t.name} isn't on this Mac.`}${last}`;
+  if (t.choice === "on") return `${toolState(t)}${last}`;
+  return `${t.choice === "off" ? "Turned off" : "Not shown yet"}. Nothing from it is read.${last}`;
+}
+
+function Source({ tool: t, now, busy, choose }: { tool: RoostTool; now: number } & Pick<Tools, "busy" | "choose">) {
+  const on = t.choice === "on";
+  const setUp = !t.found || !t.choice;
+  return (
+    <Box component="li" aria-label={t.name} sx={{ display: "flex", flexWrap: "wrap", gap: 2, p: 2, "& + &": { borderTop: `1px solid ${cssVar.separator}` } }}>
+      <RoostToken app={t.name} who={null} size={34} />
+      <Box sx={{ flex: "1 1 20rem", minWidth: 0 }}>
+        <Typography component="h3" sx={{ fontSize: typeScale.body, fontWeight: 600, lineHeight: 1.4 }}>
+          {t.name}
+        </Typography>
+        <Typography role="status" sx={{ ...NOTE, color: cssVar.label }}>
+          {status(t, now)}
+        </Typography>
+        <Typography sx={{ ...NOTE, mt: 0.5 }}>{shares(t)}</Typography>
+        {setUp && (
+          <Box component="ol" aria-label={`Set up ${t.name}`} sx={STEPS}>
+            {steps(t).map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </Box>
+        )}
+      </Box>
+      <Box sx={{ display: "flex", gap: 0.5, alignSelf: "flex-start", "& button": { flex: "none" } }}>
+        {on && !t.plugin && (
+          <Button size="small" disabled={!!busy} onClick={() => void choose(t.id, true)}>
+            Add the plugin
+          </Button>
+        )}
+        {(on || t.found) && (
+          <Button size="small" aria-label={on ? `Turn off ${t.name}` : undefined} disabled={!!busy} onClick={() => void choose(t.id, !on)}>
+            {busy === t.id ? "One moment…" : on ? "Turn off" : `Show ${t.name}`}
+          </Button>
+        )}
+      </Box>
+    </Box>
+  );
+}
+
+/** Everything Roost can show, with a way to turn each on or off and to add more. */
+export function RoostConnections({ tools, busy, error, choose, heard, folder: known, now = Date.now(), onBack }: Tools & { heard: Set<string>; folder?: string; now?: number; onBack: () => void }) {
+  const [folder, setFolder] = useState(known ?? "");
+  const [copied, setCopied] = useState("");
+  useEffect(() => {
+    if (!known) void api.roostNotesFolder().then(setFolder, () => {});
+  }, [known]);
+  const copy = () => navigator.clipboard.writeText(noteInstructions(folder)).then(() => setCopied("Copied. Paste it to the assistant."), () => setCopied("Couldn't copy it."));
+  return (
+    <Page
+      title="Connections"
+      subtitle="Where Roost gets what it shows. Outrein's own work is always there. Everything else is up to you."
+      actions={
+        <Button size="small" onClick={onBack}>
+          Back to Roost
+        </Button>
+      }
+    >
+      <Box sx={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {error && <ErrorState>{error}</ErrorState>}
+        <Box component="ul" aria-label="Sources" sx={{ listStyle: "none", m: 0, p: 0, borderRadius: `${radius.lg}px`, bgcolor: cssVar.elevated, boxShadow: cssVar.shadowCard }}>
+          {tools.map((t) => (
+            <Source key={t.id} tool={{ ...t, heard: t.heard || heard.has(t.id) }} now={now} busy={busy} choose={choose} />
+          ))}
+        </Box>
+        <Box component="section" aria-label="Add another tool">
+          <SectionHeader>Add another tool</SectionHeader>
+          <Typography sx={{ ...NOTE, maxWidth: 620 }}>
+            Any assistant that can write a file on this Mac can join. It keeps one small note for each piece of work, and then has a perch of its own. Copy the instructions and paste them to the assistant.
+          </Typography>
+          <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1.5, my: 1.5 }}>
+            <Button size="small" variant="contained" disabled={!folder} onClick={() => void copy()}>
+              Copy the instructions
+            </Button>
+            <Typography role="status" sx={NOTE}>
+              {copied}
+            </Typography>
+          </Box>
+          <Typography sx={NOTE}>A note looks like this:</Typography>
+          <Box
+            component="pre"
+            tabIndex={0}
+            aria-label="An example note"
+            sx={{ m: 0, mt: 0.75, p: 2, overflowX: "auto", borderRadius: `${radius.lg}px`, border: `1px solid ${cssVar.separator}`, fontFamily: "var(--oh-mono)", fontSize: typeScale.small, lineHeight: 1.5 }}
+          >
+            {NOTE_EXAMPLE}
+          </Box>
+          {folder && <Typography sx={{ ...NOTE, mt: 1, overflowWrap: "anywhere" }}>{`Notes go in ${folder}`}</Typography>}
+        </Box>
+      </Box>
+    </Page>
+  );
+}

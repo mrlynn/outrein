@@ -8,7 +8,7 @@ import { RoostToken } from "./RoostToken";
 const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2 } as const;
 
 /** Which other assistants Roost shows, and the way to change that. */
-export function useRoostTools(active: boolean, fixture?: RoostTool[]) {
+export function useRoostTools(active: boolean, often: boolean, fixture?: RoostTool[]) {
   const [tools, setTools] = useState<RoostTool[]>(fixture ?? []);
   /** The one being added or removed. */
   const [busy, setBusy] = useState<string | null>(null);
@@ -18,8 +18,12 @@ export function useRoostTools(active: boolean, fixture?: RoostTool[]) {
     if (!fixture) setTools(await api.roostTools().catch(() => []));
   }, [fixture]);
   useEffect(() => {
-    if (active) void look();
-  }, [active, look]);
+    if (!active) return;
+    void look();
+    if (!often) return;
+    const t = setInterval(() => void look(), 5000);
+    return () => clearInterval(t);
+  }, [active, often, look]);
 
   const choose = async (id: string, on: boolean) => {
     setBusy(id);
@@ -36,7 +40,7 @@ export function useRoostTools(active: boolean, fixture?: RoostTool[]) {
   return { tools, busy, error, choose };
 }
 
-type Tools = ReturnType<typeof useRoostTools>;
+export type Tools = ReturnType<typeof useRoostTools>;
 
 function offer(t: RoostTool): string {
   if (t.id === "github") {
@@ -80,8 +84,7 @@ export function RoostToolsAsk({ tools, busy, choose }: Tools) {
   );
 }
 
-function state(t: RoostTool): string {
-  if (t.choice === "off") return `${t.name} is not shown.`;
+export function toolState(t: RoostTool): string {
   if (t.id === "github") return t.heard ? "GitHub is shown." : "GitHub is shown, but it hasn't answered yet.";
   if (!t.plugin) return `${t.name} is shown, but Roost can't say what a session waits for, because the plugin isn't in place.`;
   if (t.heard) return `${t.name} is shown.`;
@@ -90,31 +93,29 @@ function state(t: RoostTool): string {
     : `${t.name} is shown. Sessions that were already open say what they wait for once you start them again.`;
 }
 
-/** Afterwards each is one quiet line at the end of the screen. */
-export function RoostToolsLines({ tools, busy, error, choose, heard }: Tools & { heard: Set<string> }) {
-  const chosen = tools.filter((t) => t.choice === "on" || (t.choice && t.found));
-  if (!chosen.length) return null;
+/** What is turned on but isn't all there yet. The rest is under Connections. */
+export function RoostToolsLines({ tools, busy, error, choose, heard, onMore }: Tools & { heard: Set<string>; onMore: () => void }) {
+  const unfinished = tools.map((t) => ({ ...t, heard: t.heard || heard.has(t.id) })).filter((t) => t.choice === "on" && !(t.plugin && t.heard));
+  if (!unfinished.length && !error) return null;
   return (
-    <Box component="section" aria-label="Shown on Roost" sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
+    <Box component="section" aria-label="Not set up yet" sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
       {error && <ErrorState>{error}</ErrorState>}
-      {chosen.map((t) => {
-        const on = t.choice === "on";
-        return (
-          <Box key={t.id} sx={{ display: "flex", alignItems: "center", gap: 0.5, "& button": { flex: "none" } }}>
-            <Typography role="status" sx={{ ...NOTE, mr: 0.5 }}>
-              {state({ ...t, heard: t.heard || heard.has(t.id) })}
-            </Typography>
-            {on && !t.plugin && (
-              <Button size="small" disabled={!!busy} onClick={() => void choose(t.id, true)}>
-                Add the plugin
-              </Button>
-            )}
-            <Button size="small" aria-label={on ? `Turn off ${t.name}` : undefined} disabled={!!busy} onClick={() => void choose(t.id, !on)}>
-              {on ? "Turn off" : `Show ${t.name}`}
+      {unfinished.map((t) => (
+        <Box key={t.id} sx={{ display: "flex", alignItems: "center", gap: 0.5, "& button": { flex: "none" } }}>
+          <Typography role="status" sx={{ ...NOTE, mr: 0.5 }}>
+            {toolState(t)}
+          </Typography>
+          {t.plugin ? (
+            <Button size="small" aria-label={`Set up ${t.name}`} onClick={onMore}>
+              Set up
             </Button>
-          </Box>
-        );
-      })}
+          ) : (
+            <Button size="small" disabled={!!busy} onClick={() => void choose(t.id, true)}>
+              Add the plugin
+            </Button>
+          )}
+        </Box>
+      ))}
     </Box>
   );
 }

@@ -109,7 +109,7 @@ import { MeetingsView } from "./components/MeetingsView";
 import { Sidebar, type Section } from "./components/Sidebar";
 import { RunningNow } from "./components/RunningNow";
 import { RoostView } from "./components/RoostView";
-import { ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS, ROOST_TOOLS_NEW, ROOST_WORK } from "./ui/roostFixture";
+import { ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS, ROOST_TOOLS_MIXED, ROOST_TOOLS_NEW, ROOST_WORK } from "./ui/roostFixture";
 import { ActivityView } from "./components/ActivityView";
 import { QuitConfirm } from "./components/QuitConfirm";
 import { ACTIVITY_FEED, QUIT_JOBS } from "./ui/activityFeedFixture";
@@ -2279,6 +2279,7 @@ type Screen =
   | "roost"
   | "roost-quiet"
   | "roost-others"
+  | "roost-connections"
   | "activity-failed"
   | "activity-quit"
   | "attach"
@@ -2644,6 +2645,7 @@ function screenFromHash(): Screen {
     case "roost":
     case "roost-quiet":
     case "roost-others":
+    case "roost-connections":
     case "activity":
     case "activity-failed":
     case "activity-quit":
@@ -3079,6 +3081,7 @@ function sectionFor(screen: Screen): Section {
     case "roost":
     case "roost-quiet":
     case "roost-others":
+    case "roost-connections":
     case "activity":
     case "activity-failed":
     case "activity-quit":
@@ -4285,11 +4288,12 @@ function PreviewScreens() {
             onTick={() => {}}
           />
         )}
-        {(screen === "roost" || screen === "roost-quiet" || screen === "roost-others") && (
+        {(screen === "roost" || screen === "roost-quiet" || screen === "roost-others" || screen === "roost-connections") && (
           <RoostView
             key={screen}
             fixture={screen === "roost" ? ROOST_WORK : screen === "roost-others" ? [...ROOST_WORK, ...ROOST_OUTSIDE] : []}
-            tools={screen === "roost" ? [] : screen === "roost-others" ? ROOST_TOOLS : ROOST_TOOLS_NEW}
+            tools={screen === "roost" ? [] : screen === "roost-others" ? ROOST_TOOLS : screen === "roost-connections" ? ROOST_TOOLS_MIXED : ROOST_TOOLS_NEW}
+            openConnections={screen === "roost-connections"}
             at={ROOST_NOW}
             onOpen={() => setScreen("chat")}
             onOpenProject={() => setScreen("chat")}

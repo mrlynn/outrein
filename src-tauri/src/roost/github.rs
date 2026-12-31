@@ -68,13 +68,17 @@ pub fn choose(conn: &Connection, on: bool) -> AppResult<()> {
 }
 
 pub fn status(conn: &Connection, signed_in: bool) -> AppResult<Status> {
+    let ago = LAST.lock().unwrap().as_ref().map(|(at, _)| at.elapsed());
+    let now = chrono::Utc::now().timestamp_millis();
     Ok(Status {
-        id: ID,
-        name: NAME,
+        id: ID.into(),
+        name: NAME.into(),
         found: signed_in,
         choice: db::get_setting(conn, SETTING)?.unwrap_or_default(),
         plugin: true,
-        heard: LAST.lock().unwrap().is_some(),
+        heard: ago.is_some(),
+        last: ago.map(|a| now - i64::try_from(a.as_millis()).unwrap_or(0)),
+        reports: false,
     })
 }
 

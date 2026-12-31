@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoostTool } from "../api";
 import { EMPTY_FEED } from "../ui/activityFeed";
-import { ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS_NEW, ROOST_WORK } from "../ui/roostFixture";
+import { ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS_MIXED, ROOST_TOOLS_NEW, ROOST_WORK } from "../ui/roostFixture";
 
 const calls = {
   roostFeed: vi.fn(),
@@ -11,6 +11,7 @@ const calls = {
   activityFeed: vi.fn(() => Promise.resolve(EMPTY_FEED)),
   roostTools: vi.fn(() => Promise.resolve([] as RoostTool[])),
   roostSetTool: vi.fn((_id: string, _on: boolean) => Promise.resolve()),
+  roostNotesFolder: vi.fn(() => Promise.resolve("/data/roost/notes")),
   roostGoTo: vi.fn((_source: string, _session: string) => Promise.resolve()),
   respondToolCall: vi.fn(() => Promise.resolve()),
 };
@@ -128,10 +129,40 @@ describe("Roost", () => {
     await userEvent.click(yes);
     expect((await screen.findByRole("alert")).textContent).toContain("Claude Code said no.");
     expect(screen.getByRole("button", { name: "Add the plugin" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Connections" }));
     calls.roostTools.mockResolvedValue([{ ...claude, choice: "off" }, codex]);
     await userEvent.click(screen.getByRole("button", { name: "Turn off Claude Code" }));
     expect(calls.roostSetTool.mock.calls).toEqual([["claude-code", true], ["claude-code", false]]);
-    expect(await screen.findByText("Claude Code is not shown.")).toBeTruthy();
+    expect(await screen.findByText(/^Turned off\. Nothing from it is read/)).toBeTruthy();
+  });
+
+  it("lists every source under Connections, and turns off a tool that joined by itself", async () => {
+    calls.roostFeed.mockResolvedValue([]);
+    calls.roostTools.mockResolvedValue(ROOST_TOOLS_MIXED.map((t) => ({ ...t, choice: t.id === "robin" ? "on" : t.choice })));
+    render(<RoostView {...handlers()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Connections" }));
+    const row = (name: string) => within(screen.getByRole("listitem", { name }));
+    expect(row("Claude Code").getByText(/^Claude Code is shown\. Last heard/)).toBeTruthy();
+    expect(row("Claude Code").queryByRole("list", { name: "Set up Claude Code" })).toBeNull();
+    expect(row("Codex").getByRole("list", { name: "Set up Codex" }).textContent).toContain("trust them");
+    // It can't be turned on before gh is there.
+    expect(row("GitHub").queryByRole("button")).toBeNull();
+    await userEvent.click(row("Robin").getByRole("button", { name: "Turn off Robin" }));
+    expect(calls.roostSetTool).toHaveBeenCalledWith("robin", false);
+    await userEvent.click(screen.getByRole("button", { name: "Back to Roost" }));
+    expect(screen.getByText("A quiet day so far")).toBeTruthy();
+  });
+
+  it("copies instructions that name this Mac's folder", async () => {
+    const user = userEvent.setup();
+    calls.roostFeed.mockResolvedValue([]);
+    calls.roostTools.mockResolvedValue([]);
+    render(<RoostView {...handlers()} />);
+    await user.click(await screen.findByRole("button", { name: "Connections" }));
+    await screen.findByText("Notes go in /data/roost/notes");
+    await user.click(screen.getByRole("button", { name: "Copy the instructions" }));
+    expect(await screen.findByText(/^Copied\./)).toBeTruthy();
+    expect(await navigator.clipboard.readText()).toContain("/data/roost/notes");
   });
 
   it("says that Codex wants its hooks reviewed until it has been heard", async () => {
@@ -143,6 +174,8 @@ describe("Roost", () => {
     unmount();
     calls.roostTools.mockResolvedValue([{ ...on, heard: true }]);
     render(<RoostView {...handlers()} />);
+    await waitFor(() => expect(screen.queryByText(/asks you to review/)).toBeNull());
+    await userEvent.click(screen.getByRole("button", { name: "Connections" }));
     expect(await screen.findByText("Codex is shown.")).toBeTruthy();
   });
 });

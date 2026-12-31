@@ -31,14 +31,27 @@ pub const ALL: [Tool; 2] = [Tool::Claude, Tool::Codex];
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
-    pub id: &'static str,
-    pub name: &'static str,
+    pub id: String,
+    pub name: String,
     pub found: bool,
     /// `on`, `off`, or empty when the person hasn't been asked.
     pub choice: String,
     pub plugin: bool,
     /// The plugin has said something since it was added.
     pub heard: bool,
+    /// When it last said anything, in Unix milliseconds.
+    pub last: Option<i64>,
+    /// It joined by leaving notes. Outrein has no code of its own for it.
+    pub reports: bool,
+}
+
+/// When any work of `source` was last seen.
+pub fn last_heard(conn: &Connection, source: &str) -> AppResult<Option<i64>> {
+    Ok(conn.query_row(
+        "SELECT max(seen_at) FROM outside_work WHERE source = ?1",
+        [source],
+        |r| r.get(0),
+    )?)
 }
 
 impl Tool {
@@ -103,12 +116,14 @@ impl Tool {
             |r| r.get(0),
         )?;
         Ok(Status {
-            id: self.id(),
-            name: self.name(),
+            id: self.id().into(),
+            name: self.name().into(),
             found: self.path().is_some(),
             choice: db::get_setting(conn, self.setting())?.unwrap_or_default(),
             plugin: self.has_plugin(conn)?,
             heard,
+            last: last_heard(conn, self.id())?,
+            reports: false,
         })
     }
 

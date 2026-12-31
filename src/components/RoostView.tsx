@@ -11,6 +11,7 @@ import {
 } from "../ui/roost";
 import { ActivityView } from "./ActivityView";
 import { RoostToken } from "./RoostToken";
+import { RoostConnections } from "./RoostConnections";
 import { RoostToolsAsk, RoostToolsLines, useRoostTools } from "./RoostTools";
 import { EmptyState, ErrorState, ListRow, LoadingState, SectionHeader } from "./design";
 
@@ -269,6 +270,7 @@ export function RoostView({
   tools,
   at,
   active = true,
+  openConnections = false,
   onOpen,
   onOpenProject,
   ...history
@@ -279,6 +281,8 @@ export function RoostView({
   at?: number;
   /** When false the screen stays mounted but hidden, so polling pauses. */
   active?: boolean;
+  /** Starts on the Connections page. For previews. */
+  openConnections?: boolean;
   onOpen: (work: RoostWork) => void;
   onOpenProject: (id: string) => void;
   onOpenJob: (job: Job) => void;
@@ -290,13 +294,14 @@ export function RoostView({
   const [now, setNow] = useState(at ?? Date.now());
   const [picked, setPicked] = useState<string | null>(null);
   const [all, setAll] = useState(false);
+  const [connections, setConnections] = useState(openConnections);
   const [error, setError] = useState<string | null>(null);
   /** Why a session couldn't be gone to. The next look doesn't clear it. */
   const [miss, setMiss] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
 
-  const shows = useRoostTools(active && !fixture, tools ?? (fixture && NO_TOOLS));
+  const shows = useRoostTools(active && !fixture, connections, tools ?? (fixture && NO_TOOLS));
 
   const look = useCallback(async () => {
     if (fixture) return;
@@ -348,6 +353,7 @@ export function RoostView({
   };
 
   if (all) return <ActivityView active={active} {...history} onBack={() => setAll(false)} />;
+  if (connections) return <RoostConnections {...shows} heard={heard} folder={fixture && "~/Library/Application Support/com.outrein.app/roost/notes"} now={now} onBack={() => setConnections(false)} />;
   if (!work && error) {
     return (
       <Box sx={{ width: "100%", maxWidth: layout.page, mx: "auto", px: { xs: 3, sm: 5 }, pt: 4.5 }}>
@@ -366,9 +372,14 @@ export function RoostView({
               {headline(work)}
             </Typography>
             <Typography sx={{ fontSize: typeScale.callout, lineHeight: 1.45, maxWidth: 600, textWrap: "pretty" }}>{summary(work, now)}</Typography>
-            <Button size="small" onClick={() => setAll(true)} sx={{ alignSelf: "flex-start", ml: -1 }}>
-              All activity
-            </Button>
+            <Box sx={{ display: "flex", gap: 0.5, ml: -1 }}>
+              <Button size="small" onClick={() => setAll(true)}>
+                All activity
+              </Button>
+              <Button size="small" onClick={() => setConnections(true)}>
+                Connections
+              </Button>
+            </Box>
           </Box>
           <Perch list={flock} picked={pick?.key ?? null} onPick={(key) => setPicked(key === pick?.key ? null : key)} />
         </Box>
@@ -402,7 +413,7 @@ export function RoostView({
         ) : (
           <EmptyState title="A quiet day so far" body="Start a chat, a recipe or a download, then come back. Older work is under All activity." />
         )}
-        <RoostToolsLines {...shows} heard={heard} />
+        <RoostToolsLines {...shows} heard={heard} onMore={() => setConnections(true)} />
       </Box>
     </Box>
   );

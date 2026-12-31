@@ -56,6 +56,10 @@ A plugin installed from a marketplace remembers `name@marketplace`, and its upda
 
 Once a day the app looks for newer commits of every GitHub and marketplace plugin and marks them **Update available**. Nothing installs on its own: **Update…** opens the dialog, where servers and hooks whose commands or scripts changed start off again.
 
+## Outrein's plugin for other assistants
+
+Outrein also makes a small plugin of its own, `outrein-roost`, for Claude Code and Codex. It shows their sessions in Roost, and is added and removed under **Roost** › **Connections**. See [roost.md](roost.md#connections).
+
 ## Per project
 
 A plugin is on **everywhere** to start with. The **Where** button on its row (Everywhere, Only in Garden, Everywhere but Breakout…) keeps it to some projects or out of some. A chat outside any project counts as on for *Everywhere* and *Everywhere except*, and off for *Only in*. Where a plugin is off, chats there don't get its tools, skills, commands, helper agents or hooks. Its servers keep running for the places it's on.
