@@ -312,3 +312,84 @@ async fn compaction_routing_and_fallback_share_step_but_preserve_all_usage() {
     drop(conn);
     std::fs::remove_dir_all(ws).unwrap();
 }
+
+#[tokio::test]
+async fn later_finish_marker_does_not_dispatch_truncated_write() {
+    for truncated in [true, false] {
+        let first = if truncated { "length" } else { "tool_calls" };
+        let body = format!(
+            "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+            json!({"choices":[{"delta":{},"finish_reason":first}]}),
+            json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"write","function":{
+                "name":"write_file","arguments":"{\"path\":\"a.txt\",\"content\":\"changed\"}"
+            }}]},"finish_reason":"tool_calls"}]})
+        );
+        let done = "data: {\"choices\":[{\"delta\":{\"content\":\"Done\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+        let (url, seen) = tests::fake_ollama(vec![body, done.into()]).await;
+        let state = tests::state_for(&url);
+        let ws = tests::workspace_with("a.txt", "original");
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            crate::backend::save(
+                &conn,
+                &[crate::backend::BackendConfig {
+                    id: "test".into(),
+                    name: "test".into(),
+                    kind: crate::backend::Kind::OpenAi,
+                    base_url: format!("{url}/v1"),
+                    api_key: None,
+                    key_ref: None,
+                    enabled: true,
+                    builtin: false,
+                    auto: false,
+                    hosted: None,
+                }],
+            )
+            .unwrap();
+            db::set_setting(&conn, &permission_key("write_file"), "allow").unwrap();
+            db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+        };
+        run(
+            &state,
+            RunArgs {
+                conversation_id: conv.id.clone(),
+                model: "test::m".into(),
+                content: "Update a.txt".into(),
+                use_tools: true,
+                images: vec![],
+                attachments: vec![],
+            },
+            &|_| Ok(()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(Path::new(&ws).join("a.txt")).unwrap(),
+            if truncated { "original" } else { "changed" }
+        );
+        let requests = seen.lock().unwrap();
+        assert_eq!(
+            requests.len(),
+            2,
+            "use only the existing recovery allowance"
+        );
+        let history = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        assert_eq!(history.iter().any(|m| m.role == "tool"), !truncated);
+        if truncated {
+            let recovery: Value = serde_json::from_str(&requests[1]).unwrap();
+            assert!(
+                recovery["messages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|m| m["role"] != "tool" && m.get("tool_calls").is_none())
+            );
+            assert!(
+                history
+                    .iter()
+                    .all(|m| m.tool_calls.as_ref().is_none_or(Vec::is_empty))
+            );
+        }
+        std::fs::remove_dir_all(ws).unwrap();
+    }
+}

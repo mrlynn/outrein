@@ -867,7 +867,11 @@ impl OpenAiCompat {
                     }
                     if let Some(reason) = choice.finish_reason.filter(|s| !s.is_empty()) {
                         completed = true;
-                        done_reason = Some(reason);
+                        // A later parser-generated finish marker cannot undo
+                        // an explicit output limit, even without usage data.
+                        if done_reason.as_deref() != Some("length") {
+                            done_reason = Some(reason);
+                        }
                     }
                 }
             }
@@ -1826,6 +1830,49 @@ mod tests {
             assert_eq!(matches!(result, Err(AppError::ToolProtocol(_))), rejected);
             if cap == 32 {
                 assert_eq!(done.as_deref(), Some("length"));
+            }
+        }
+    }
+    #[tokio::test]
+    async fn later_finish_marker_cannot_erase_stream_output_limit() {
+        for later in ["stop", "tool_calls"] {
+            for used in [None, Some(3)] {
+                let body = format!(
+                    "data: {}\n\ndata: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+                    json!({"choices":[{"delta":{},"finish_reason":"length"}]}),
+                    json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"write","function":{"name":"write_file","arguments":"{}"}}]},"finish_reason":later}]}),
+                    json!({"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":used}})
+                );
+                let url = serve_once(Box::leak(body.into_boxed_str())).await;
+                let mut calls = Vec::new();
+                let mut stats = crate::ollama::TurnStats::default();
+                OpenAiCompat::new(url, None)
+                    .chat_stream(
+                        "m",
+                        &[],
+                        None,
+                        &GenParams {
+                            num_predict: Some(32),
+                            ..Default::default()
+                        },
+                        &AtomicBool::new(false),
+                        |chunk| {
+                            stats.observe(&chunk);
+                            if let Some(m) = chunk.message {
+                                calls.extend(m.tool_calls.unwrap_or_default());
+                            }
+                            Ok(())
+                        },
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(stats.done_reason.as_deref(), Some("length"));
+                assert!(
+                    calls.is_empty(),
+                    "truncated calls must never leave the client"
+                );
+                assert_eq!(stats.prompt_eval_count, Some(10));
+                assert_eq!(stats.eval_count, used);
             }
         }
     }
