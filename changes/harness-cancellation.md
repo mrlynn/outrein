@@ -1,0 +1,1 @@
+- Stopped agent runs no longer start pending tool calls or consume queued approvals. Tool, folder, app, connected-app, and branch approval waits now wake on cancellation and clear their pending entries.

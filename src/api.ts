@@ -2923,6 +2923,9 @@ export interface ContextReport {
 }
 
 export interface UsageTotals {
+  /** Known physical requests; absent in older exports. */
+  modelRequests?: number;
+  untrackedSteps?: number;
   steps: number;
   promptTokens: number;
   outputTokens: number;

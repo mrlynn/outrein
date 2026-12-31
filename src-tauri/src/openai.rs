@@ -716,6 +716,10 @@ impl OpenAiCompat {
                 )
                 .json(&body)
                 .send();
+            let request = async {
+                crate::usage::request_started();
+                request.await
+            };
             tokio::pin!(request);
             let res = tokio::select! {
                 biased;
@@ -799,6 +803,19 @@ impl OpenAiCompat {
                     .map_err(|e| AppError::Other(format!("bad stream chunk: {e}")))?;
                 first_word.get_or_insert_with(|| started.elapsed());
                 timings = chunk.timings.or(timings);
+                // Usage is cumulative, so publish the latest snapshot before
+                // handling an error or EOF rather than waiting for completion.
+                if let Some(u) = chunk.usage {
+                    completion_tokens = u.completion_tokens.or(completion_tokens);
+                    prompt_tokens = u.prompt_tokens.or(prompt_tokens);
+                    cost = u.cost.or(cost);
+                    on_chunk(ChatChunk {
+                        eval_count: completion_tokens,
+                        prompt_eval_count: prompt_tokens,
+                        cost,
+                        ..Default::default()
+                    })?;
+                }
                 if let Some(err) = chunk.error {
                     let msg = err
                         .get("message")
@@ -806,11 +823,6 @@ impl OpenAiCompat {
                         .map(str::to_string);
                     let msg = msg.unwrap_or_else(|| err.to_string());
                     return Err(unreadable_reply(&msg).unwrap_or(AppError::Other(msg)));
-                }
-                if let Some(u) = chunk.usage {
-                    completion_tokens = u.completion_tokens.or(completion_tokens);
-                    prompt_tokens = u.prompt_tokens.or(prompt_tokens);
-                    cost = u.cost.or(cost);
                 }
                 for choice in chunk.choices {
                     if let Some(thinking) = choice

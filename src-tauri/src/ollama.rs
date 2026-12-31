@@ -937,6 +937,10 @@ pub struct ChatChunk {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TurnStats {
+    /// Physical chat requests attempted, including provider retries. Unknown for
+    /// callers that have not enabled request accounting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_requests: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_eval_count: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1332,6 +1336,10 @@ impl Ollama {
                     },
                 })
                 .send();
+            let request = async {
+                crate::usage::request_started();
+                request.await
+            };
             tokio::pin!(request);
             let res = tokio::select! {
                 biased;
@@ -1375,7 +1383,7 @@ impl Ollama {
             let Some(bytes) = next else { break };
             buf.extend_from_slice(&bytes?);
             for line in drain_lines(&mut buf) {
-                let chunk = parse_line(&line)?;
+                let chunk = parse_line_observed(&line, &mut on_chunk)?;
                 let done = chunk.done;
                 on_chunk(chunk)?;
                 if done {
@@ -1384,7 +1392,7 @@ impl Ollama {
             }
         }
         if !buf.iter().all(u8::is_ascii_whitespace) {
-            let chunk = parse_line(&buf)?;
+            let chunk = parse_line_observed(&buf, &mut on_chunk)?;
             let done = chunk.done;
             on_chunk(chunk)?;
             if done {
@@ -1473,6 +1481,25 @@ fn drain_lines(buf: &mut Vec<u8>) -> Vec<Vec<u8>> {
         }
     }
     lines
+}
+
+/// An error chunk can still carry usage. Publish only that metadata before
+/// returning the error; never expose its text or pending tools as a reply.
+fn parse_line_observed<F>(line: &[u8], on_chunk: &mut F) -> AppResult<ChatChunk>
+where
+    F: FnMut(ChatChunk) -> AppResult<()>,
+{
+    let parsed = parse_line(line);
+    if parsed.is_err()
+        && let Ok(mut chunk) = serde_json::from_slice::<ChatChunk>(line)
+        && chunk.error.is_some()
+    {
+        chunk.message = None;
+        chunk.error = None;
+        chunk.done = false;
+        on_chunk(chunk)?;
+    }
+    parsed
 }
 
 fn parse_line(line: &[u8]) -> AppResult<ChatChunk> {
