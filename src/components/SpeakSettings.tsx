@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Box, Button, MenuItem, TextField, Typography } from "@mui/material";
+import { Box, Button, MenuItem, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { api, type Voice } from "../api";
 import { answerAloud, chosenVoice, setAnswerAloud, setChosenVoice, setVoicePace, speaker, useSpeakingId, voicePace, voicesFor, type Pace } from "../ui/speak";
-import { setTalkBargeEnabled, talkBargeEnabled } from "../ui/talkBarge";
+import { setTalkBargeEnabled, setTalkBargeSensitivity, talkBargeEnabled, talkBargeSensitivity, type CutInSensitivity } from "../ui/talkBarge";
 import { useNaturalVoice } from "../ui/naturalVoice";
 import { NaturalVoiceCard } from "./NaturalVoice";
 import { Setting } from "./Setting";
@@ -14,6 +14,7 @@ const QUALITY: Record<Voice["quality"], string> = { natural: " (Natural)", premi
 export function SpeakSettings() {
   const [aloud, setAloud] = useState(answerAloud);
   const [barge, setBarge] = useState(talkBargeEnabled);
+  const [sensitivity, setSensitivity] = useState(talkBargeSensitivity);
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voice, setVoice] = useState(chosenVoice);
   const [pace, setPace] = useState<Pace>(voicePace);
@@ -54,6 +55,36 @@ export function SpeakSettings() {
       >
         While Pip talks, start speaking and he stops and listens. If this Mac can't cancel the echo of his voice, Talk with Pip still takes turns, and you cut in by clicking him or pressing Space.
       </Setting>
+      {barge && (
+        <Box sx={{ mt: 1.5, ml: 7.25 }}>
+          <Typography id="talk-barge-sensitivity-label" sx={{ fontSize: 15, fontWeight: 600 }}>
+            Cut-in sensitivity
+          </Typography>
+          <Typography id="talk-barge-sensitivity-help" variant="body2" color="text.secondary" sx={{ mt: 0.25, mb: 1.25, maxWidth: 520 }}>
+            Low waits for clearer speech, so a cough or a voice across the room is less likely to stop Pip. High cuts in sooner.
+          </Typography>
+          <ToggleButtonGroup
+            exclusive
+            size="small"
+            value={sensitivity}
+            aria-labelledby="talk-barge-sensitivity-label"
+            aria-describedby="talk-barge-sensitivity-help"
+            onChange={(_, v: CutInSensitivity | null) => {
+              if (!v) return;
+              setSensitivity(v);
+              setTalkBargeSensitivity(v);
+            }}
+            sx={{
+              "& .MuiToggleButton-root": { textTransform: "none", fontSize: 14, px: 2, py: 0.5, lineHeight: 1.3 },
+              "& .MuiToggleButton-root.Mui-selected": { color: "var(--oh-accent)" },
+            }}
+          >
+            <ToggleButton value="low">Low</ToggleButton>
+            <ToggleButton value="normal">Normal</ToggleButton>
+            <ToggleButton value="high">High</ToggleButton>
+          </ToggleButtonGroup>
+        </Box>
+      )}
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, mt: 1.5, ml: 7.25, alignItems: "flex-end" }}>
         <TextField
           select

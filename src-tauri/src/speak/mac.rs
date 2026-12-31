@@ -97,6 +97,8 @@ pub fn speak(lines: &[String], voice: Option<&str>, rate: f32) -> bool {
                 let _: () = msg_send![&*line, setVoice: &**v];
             }
             let _: () = msg_send![&*line, setRate: rate];
+            let volume: f32 = if super::ducked() { 0.18 } else { 1.0 };
+            let _: () = msg_send![&*line, setVolume: volume];
             let _: () = msg_send![&*line, setPostUtteranceDelay: REST];
             let _: () = msg_send![&*speaker, speakUtterance: &*line];
         }
@@ -126,10 +128,25 @@ pub fn play(wav: &[u8]) -> bool {
     let Some(player) = player(wav) else {
         return false;
     };
+    let volume: f32 = if super::ducked() { 0.18 } else { 1.0 };
     // SAFETY: starts playing and says whether it did.
-    let began: bool = unsafe { msg_send![&*player, play] };
+    let began: bool = unsafe {
+        let _: () = msg_send![&*player, setVolume: volume];
+        msg_send![&*player, play]
+    };
     PLAYER.set(Some(player));
     began
+}
+
+/// Lower the playing voice, or put it back. 0.18 is quiet enough to hear the room.
+pub fn duck(on: bool) {
+    let volume: f32 = if on { 0.18 } else { 1.0 };
+    PLAYER.with_borrow(|p| {
+        if let Some(p) = p {
+            // SAFETY: a plain volume, 0 to 1.
+            let _: () = unsafe { msg_send![&**p, setVolume: volume] };
+        }
+    });
 }
 
 /// Either voice is making a sound.
