@@ -786,7 +786,16 @@ impl OpenAiCompat {
                 _ = ollama::wait_cancelled(cancel) => return Err(ollama::cancelled()),
                 next = stream.next() => next,
             };
-            let Some(bytes) = next else { break };
+            let Some(bytes) = next else {
+                // A finish reason does not make a partial trailing SSE line
+                // safe to ignore: it may contain an error or more tool data.
+                if !buf.iter().all(u8::is_ascii_whitespace) {
+                    return Err(AppError::Other(
+                        "server stream ended with an unterminated line".into(),
+                    ));
+                }
+                break;
+            };
             buf.extend_from_slice(&bytes?);
             while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
                 let line: Vec<u8> = buf.drain(..=pos).collect();
@@ -1990,5 +1999,99 @@ mod tests {
         assert_eq!(text, expected);
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].function.arguments["content"], expected);
+    }
+    #[tokio::test]
+    async fn eof_with_unterminated_tail_withholds_calls_despite_finish_reason() {
+        for tail in [
+            b"data: {\"error\":{\"message\":\"failed\"}}".as_slice(),
+            b"data: {\"choices\":[",
+            b"data: [DONE]",
+            b"data: \xff",
+        ] {
+            let prefix = format!(
+                "data: {}\n\n",
+                json!({
+                    "choices":[{"delta":{"tool_calls":[{"index":0,"id":"pending","function":{"name":"write_file","arguments":"{}"}}]},"finish_reason":"tool_calls"}],
+                    "usage":{"prompt_tokens":17,"completion_tokens":4}
+                })
+            );
+            let mut body = prefix.into_bytes();
+            body.extend_from_slice(tail);
+            let url = serve_raw_stream(body).await;
+            let mut calls = Vec::new();
+            let mut completed = false;
+            let mut stats = crate::ollama::TurnStats::default();
+            let result = OpenAiCompat::new(url, None)
+                .chat_stream(
+                    "m",
+                    &[],
+                    None,
+                    &GenParams::default(),
+                    &AtomicBool::new(false),
+                    |chunk| {
+                        stats.observe(&chunk);
+                        completed |= chunk.done;
+                        if let Some(m) = chunk.message {
+                            calls.extend(m.tool_calls.unwrap_or_default());
+                        }
+                        Ok(())
+                    },
+                )
+                .await;
+            assert!(
+                result.is_err(),
+                "a finish reason cannot hide an unterminated tail"
+            );
+            assert!(result.unwrap_err().to_string().contains("unterminated"));
+            assert!(calls.is_empty());
+            assert!(!completed);
+            assert_eq!(stats.prompt_eval_count, Some(17));
+            assert_eq!(stats.eval_count, Some(4));
+        }
+    }
+
+    #[tokio::test]
+    async fn complete_finish_with_clean_eof_still_dispatches_calls() {
+        for (tail, expected_tokens) in [
+            ("", None),
+            (" \t\r", None),
+            (
+                "data: {\"choices\":[],\"usage\":{\"completion_tokens\":5}}\n\n",
+                Some(5),
+            ),
+            ("data: [DONE]\n\n", None),
+        ] {
+            let body = format!(
+                "data: {}\n\n{tail}",
+                json!({"choices":[{"delta":{
+                "tool_calls":[{"index":0,"id":"complete","function":{"name":"write_file","arguments":"{}"}}]
+            },"finish_reason":"tool_calls"}]})
+            );
+            let url = serve_raw_stream(body.into_bytes()).await;
+            let mut calls = Vec::new();
+            let mut completed = false;
+            let mut stats = crate::ollama::TurnStats::default();
+            OpenAiCompat::new(url, None)
+                .chat_stream(
+                    "m",
+                    &[],
+                    None,
+                    &GenParams::default(),
+                    &AtomicBool::new(false),
+                    |chunk| {
+                        stats.observe(&chunk);
+                        completed |= chunk.done;
+                        if let Some(m) = chunk.message {
+                            calls.extend(m.tool_calls.unwrap_or_default());
+                        }
+                        Ok(())
+                    },
+                )
+                .await
+                .unwrap();
+            assert!(completed);
+            assert_eq!(calls.len(), 1);
+            assert_eq!(stats.eval_count, expected_tokens);
+        }
     }
 }

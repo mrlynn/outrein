@@ -393,3 +393,76 @@ async fn later_finish_marker_does_not_dispatch_truncated_write() {
         std::fs::remove_dir_all(ws).unwrap();
     }
 }
+
+#[tokio::test]
+async fn unterminated_tail_after_finish_never_dispatches_or_retries_write() {
+    let body = format!(
+        "data: {}\n\ndata: {{\"error\":",
+        json!({
+            "choices":[{"delta":{"tool_calls":[{"index":0,"id":"write","function":{
+                "name":"write_file","arguments":"{\"path\":\"a.txt\",\"content\":\"changed\"}"
+            }}]},"finish_reason":"tool_calls"}],
+            "usage":{"prompt_tokens":19,"completion_tokens":5}
+        })
+    );
+    let done = "data: {\"choices\":[{\"delta\":{\"content\":\"Done\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+    let (url, seen) = tests::fake_ollama(vec![body, done.into()]).await;
+    let state = tests::state_for(&url);
+    let ws = tests::workspace_with("a.txt", "original");
+    let conv = {
+        let conn = state.db.lock().unwrap();
+        crate::backend::save(
+            &conn,
+            &[crate::backend::BackendConfig {
+                id: "test".into(),
+                name: "test".into(),
+                kind: crate::backend::Kind::OpenAi,
+                base_url: format!("{url}/v1"),
+                api_key: None,
+                key_ref: None,
+                enabled: true,
+                builtin: false,
+                auto: false,
+                hosted: None,
+            }],
+        )
+        .unwrap();
+        db::set_setting(&conn, &permission_key("write_file"), "allow").unwrap();
+        db::create_conversation(&conn, None, Some(ws.clone())).unwrap()
+    };
+    let _ = run(
+        &state,
+        RunArgs {
+            conversation_id: conv.id.clone(),
+            model: "test::m".into(),
+            content: "Update a.txt".into(),
+            use_tools: true,
+            images: vec![],
+            attachments: vec![],
+        },
+        &|_| Ok(()),
+    )
+    .await;
+    assert_eq!(
+        std::fs::read_to_string(Path::new(&ws).join("a.txt")).unwrap(),
+        "original"
+    );
+    assert_eq!(
+        seen.lock().unwrap().len(),
+        1,
+        "never automatically replay an interrupted stream"
+    );
+    let conn = state.db.lock().unwrap();
+    let history = db::list_messages(&conn, &conv.id).unwrap();
+    assert!(
+        history
+            .iter()
+            .all(|m| m.role != "tool" && m.tool_calls.as_ref().is_none_or(Vec::is_empty))
+    );
+    let row: (i64, i64, i64, i64) = conn.query_row(
+        "SELECT COUNT(*), SUM(model_requests), SUM(prompt_tokens), SUM(output_tokens) FROM usage WHERE conversation_id=?1",
+        [&conv.id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
+    assert_eq!(row, (1, 1, 19, 5));
+    drop(conn);
+    std::fs::remove_dir_all(ws).unwrap();
+}

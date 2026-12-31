@@ -1,0 +1,1 @@
+- An OpenAI-compatible response ending with an unterminated non-whitespace line now fails instead of releasing pending tool calls, even after an earlier completion marker. Known usage is retained and interrupted responses are not automatically replayed.
