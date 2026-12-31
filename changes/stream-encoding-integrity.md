@@ -1,0 +1,1 @@
+- OpenAI-compatible streams now reject malformed UTF-8 instead of silently changing reply text or tool arguments. Pending tool calls remain withheld on an encoding error, while valid Unicode is preserved.
