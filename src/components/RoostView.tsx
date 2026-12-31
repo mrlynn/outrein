@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, type ActivityNeed, type ActivityRecord, type Job, type RoostTool, type RoostWork } from "../api";
 import { PipScene } from "../art/PipScene";
 import { RoostBranch } from "../art/RoostBranch";
@@ -40,6 +41,9 @@ function Perch({ list, picked, onPick }: { list: Bird[]; picked: string | null; 
   return (
     <Box sx={{ position: "relative" }}>
       <RoostBranch y={PERCH - 4} />
+      <Box aria-hidden sx={{ display: { xs: "none", md: "block" }, position: "absolute", right: 24, bottom: `calc(100% - ${PERCH + 26}px)`, pointerEvents: "none" }}>
+        <PipScene scene="subagents" size={190} />
+      </Box>
       {/* A long row scrolls along the branch, and stops where Pip sits. */}
       <Box role="group" aria-label="Who is on the roost" sx={{ position: "relative", display: "flex", gap: 0.5, overflowX: "auto", scrollbarWidth: "thin", mr: { xs: 0, md: "210px" } }}>
         {list.map((b) => {
@@ -54,7 +58,7 @@ function Perch({ list, picked, onPick }: { list: Bird[]; picked: string | null; 
               sx={{
                 position: "relative",
                 flex: "0 1 128px",
-                minWidth: 112,
+                minWidth: 96,
                 p: "4px 0 8px",
                 border: 0,
                 borderRadius: `${radius.sm}px`,
@@ -80,7 +84,7 @@ function Perch({ list, picked, onPick }: { list: Bird[]; picked: string | null; 
               <Box component="span" sx={{ ...CUT, maxWidth: "100%", mt: "22px", px: 1, borderRadius: `${radius.xs}px`, fontSize: typeScale.small, fontWeight: 600, lineHeight: "20px", bgcolor: on ? cssVar.accentSoft : "transparent" }}>
                 {b.name}
               </Box>
-              <Box component="span" sx={{ ...CUT, maxWidth: "100%", fontSize: typeScale.caption, lineHeight: "18px", color: b.lit ? cssVar.lamp : cssVar.label2 }}>
+              <Box component="span" sx={{ maxWidth: "100%", fontSize: typeScale.caption, lineHeight: "18px", textWrap: "balance", color: b.lit ? cssVar.lamp : cssVar.label2 }}>
                 {b.status}
               </Box>
             </Box>
@@ -118,7 +122,7 @@ function NeedRow({ work, now, busy, onOpen, onAnswer }: { work: RoostWork; now: 
         )}
         {onOpen && (
           <Button size="small" onClick={onOpen}>
-            {work.app ? "Go to it" : "Open"}
+            {work.action === "goTo" ? "Go to it" : "Open"}
           </Button>
         )}
       </Box>
@@ -251,8 +255,8 @@ function Today({ work, now, picked, onOpen, onOpenProject }: { work: RoostWork[]
 
 const NO_TOOLS: RoostTool[] = [];
 
-/** Another tool's work can be gone to while its session is open. */
-const canOpen = (w: RoostWork) => !w.app || w.action === "goTo";
+/** Another tool's work can be gone to while its session is open, or when it is on the web. */
+const canOpen = (w: RoostWork) => !w.app || w.action === "goTo" || !!w.link;
 
 const plain = (e: unknown) => String(e).replace(/^Error: /, "");
 
@@ -340,7 +344,7 @@ export function RoostView({
 
   const open = (w: RoostWork) => {
     if (!w.app) onOpen(w);
-    else if (!fixture) api.roostGoTo(w.source, w.session!).then(() => setMiss(null), (e) => setMiss(plain(e)));
+    else if (!fixture) (w.link ? openUrl(w.link) : api.roostGoTo(w.source, w.session!)).then(() => setMiss(null), (e) => setMiss(plain(e)));
   };
 
   if (all) return <ActivityView active={active} {...history} onBack={() => setAll(false)} />;
@@ -367,9 +371,6 @@ export function RoostView({
             </Button>
           </Box>
           <Perch list={flock} picked={pick?.key ?? null} onPick={(key) => setPicked(key === pick?.key ? null : key)} />
-          <Box aria-hidden sx={{ display: { xs: "none", md: "block" }, position: "absolute", right: 24, bottom: 46, pointerEvents: "none" }}>
-            <PipScene scene="subagents" size={190} />
-          </Box>
         </Box>
         {(error ?? miss) && <ErrorState>{error ?? miss}</ErrorState>}
         <RoostToolsAsk {...shows} />

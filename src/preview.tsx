@@ -3915,7 +3915,7 @@ function PreviewScreens() {
           onOpenConnect={() => setScreen("connect")}
           connectActive={screen === "connect" || screen === "connect-on" || screen === "connect-code"}
           meetingOpen={screen === "listen-after" || screen === "listen-notes"}
-          activityBadge={screen === "roost" ? 3 : screen === "roost-others" ? 5 : screen === "activity" || screen === "activity-failed" ? ACTIVITY_FEED.badge : 0}
+          activityBadge={screen === "roost" ? 3 : screen === "roost-others" ? 6 : screen === "activity" || screen === "activity-failed" ? ACTIVITY_FEED.badge : 0}
           journalBadge={screen === "journal-empty" ? 0 : 3}
           onChatDreams={() => {}}
           selectedId={CHAT_SCREENS.has(screen) ? "pc1" : null}

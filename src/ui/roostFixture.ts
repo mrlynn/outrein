@@ -31,6 +31,7 @@ const work = (w: Partial<RoostWork> & Pick<RoostWork, "id" | "title" | "stage">)
   recipeRunId: null,
   terminal: false,
   session: null,
+  link: null,
   ...w,
 });
 
@@ -39,16 +40,21 @@ const claude = (w: Parameters<typeof work>[0]) => work({ source: "claude-code", 
 const codex = (w: Parameters<typeof work>[0]) => claude({ source: "codex", app: "Codex", ...w });
 
 const tool = (id: string, name: string, choice: RoostTool["choice"]): RoostTool => ({ id, name, found: true, choice, plugin: !!choice, heard: !!choice });
-export const ROOST_TOOLS = [tool("claude-code", "Claude Code", "on"), tool("codex", "Codex", "on")];
-export const ROOST_TOOLS_NEW = [tool("claude-code", "Claude Code", ""), tool("codex", "Codex", "")];
+export const ROOST_TOOLS = [tool("claude-code", "Claude Code", "on"), tool("codex", "Codex", "on"), tool("github", "GitHub", "on")];
+export const ROOST_TOOLS_NEW = [tool("claude-code", "Claude Code", ""), tool("codex", "Codex", ""), tool("github", "GitHub", "")];
 
-/** The same day with Claude Code and Codex shown. */
+const pull = (w: Parameters<typeof work>[0]) =>
+  work({ source: "github", app: "GitHub", kind: "pullRequest", chatId: null, action: "link", link: `https://github.com/you/repo/pull/${w.id}`, ...w });
+
+/** The same day with Claude Code, Codex and GitHub shown. */
 export const ROOST_OUTSIDE: RoostWork[] = [
   claude({ id: "c1", title: "Session in seed-catalog", detail: "Run npm run migrate -- --dry-run", stage: "waiting", ...GARDEN, startedAt: at(12, 40), since: at(14, 2), action: "goTo" }),
   claude({ id: "c2", title: "Tidy the parser", stage: "working", projectName: "weather-station", startedAt: at(13, 30), action: "goTo" }),
   claude({ id: "c3", title: "Session in weather-station", stage: "finished", projectName: "weather-station", startedAt: at(9, 5), endedAt: at(11, 20) }),
   codex({ id: "x1", title: "Session in site", detail: "Change header.css, logo.svg", stage: "waiting", ...SITE, startedAt: at(13, 45), since: at(14, 11), action: "goTo" }),
   codex({ id: "x2", title: "Compare rain sensors", stage: "unheard", projectName: "weather-station", startedAt: at(11, 45), endedAt: at(12, 30) }),
+  pull({ id: "g1", title: "Search answers in 40 ms", detail: "Its checks passed. It is ready for a review", stage: "waiting", ...GARDEN, since: at(9, 58) }),
+  pull({ id: "g2", title: "Bigger photos", detail: "Its checks are running", stage: "working", ...SITE, startedAt: at(14, 8) }),
 ];
 
 export const ROOST_WORK: RoostWork[] = [

@@ -65,7 +65,14 @@ describe("roost", () => {
     expect(garden.lanes.map((l) => l.name)).toContain("Claude Code");
     const folder = days.find((d) => d.name === "weather-station")!;
     expect([folder.id, folder.line]).toEqual([null, "Claude Code is working on Tidy the parser."]);
-    expect(birds(ROOST_OUTSIDE).map((b) => [b.name, b.status])).toEqual([["Outrein", "Quiet today"], ["Claude Code", "1 waiting, 1 working"], ["Codex", "1 waiting"]]);
+    expect(birds(ROOST_OUTSIDE).map((b) => [b.name, b.status])).toEqual([["Outrein", "Quiet today"], ["Claude Code", "1 waiting, 1 working"], ["GitHub", "1 waiting, 1 working"], ["Codex", "1 waiting"]]);
+  });
+
+  it("puts pull requests after work that stands still, however long they wait", () => {
+    const ids = needs([...ROOST_WORK, ...ROOST_OUTSIDE]).map((w) => w.id);
+    expect(ids.slice(0, 2)).toEqual(["w2", "c1"]);
+    expect(ids[ids.length - 1]).toBe("g1");
+    expect(summary(ROOST_OUTSIDE.filter((w) => w.id === "g2"), NOW)).toBe("GitHub is checking Bigger photos, in Site refresh.");
   });
 
   it("says when it last heard, and never calls that finished", () => {

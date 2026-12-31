@@ -15,9 +15,9 @@ const BASE = process.env.PREVIEW_URL ?? "http://localhost:5199";
 
 const browser = await chromium.launch();
 for (const scheme of ["light", "dark"]) {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 1500 }, deviceScaleFactor: 2, colorScheme: scheme });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 1660 }, deviceScaleFactor: 2, colorScheme: scheme });
   await page.goto(`${BASE}/?preview=1&scheme=${scheme}#roost-others`);
-  await page.getByRole("heading", { name: "Five things need you" }).waitFor({ timeout: 15000 });
+  await page.getByRole("heading", { name: "Six things need you" }).waitFor({ timeout: 15000 });
   await page.waitForTimeout(900);
   const png = join(here, `roost-${scheme}.png`);
   await page.screenshot({ path: png });

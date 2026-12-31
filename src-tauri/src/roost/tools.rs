@@ -412,16 +412,21 @@ pub fn watched() {
     *WATCHED_AT.lock().unwrap() = Some(Instant::now());
 }
 
+/// Whether the person looks at Roost now.
+pub fn on_screen() -> bool {
+    WATCHED_AT
+        .lock()
+        .unwrap()
+        .is_some_and(|t| t.elapsed() < Duration::from_secs(5))
+}
+
 impl Tool {
     /// Whether it is time to ask again, `last` ago: often while Roost is on
     /// screen. Claude Code's list ends a wait, so a new note asks at once, and
     /// a wait asks often. Codex's only adds names and older threads, and takes
     /// a couple of seconds to start.
     pub fn due(self, last: Option<Duration>, new_note: bool, waits: bool) -> bool {
-        let on_screen = WATCHED_AT
-            .lock()
-            .unwrap()
-            .is_some_and(|t| t.elapsed() < Duration::from_secs(5));
+        let on_screen = on_screen();
         let every = Duration::from_secs(match self {
             Self::Claude if new_note => 0,
             Self::Claude if on_screen || waits => 3,

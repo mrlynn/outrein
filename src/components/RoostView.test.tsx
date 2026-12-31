@@ -14,6 +14,8 @@ const calls = {
   roostGoTo: vi.fn((_source: string, _session: string) => Promise.resolve()),
   respondToolCall: vi.fn(() => Promise.resolve()),
 };
+const openUrl = vi.fn((_url: string) => Promise.resolve());
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: (url: string) => openUrl(url) }));
 vi.mock("../api", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../api")>();
   return { ...mod, api: { ...mod.api, ...calls } };
@@ -102,6 +104,15 @@ describe("Roost", () => {
     // A finished session has nowhere to go, so it isn't a button.
     expect(screen.queryByRole("button", { name: /^Session in weather-station/ })).toBeNull();
     expect(screen.getByRole("img", { name: /^Session in weather-station, finished/ })).toBeTruthy();
+  });
+
+  it("opens a pull request on GitHub", async () => {
+    calls.roostFeed.mockResolvedValue(ROOST_OUTSIDE);
+    render(<RoostView {...handlers()} />);
+    const row = await screen.findByRole("listitem", { name: "Search answers in 40 ms" });
+    await userEvent.click(within(row).getByRole("button", { name: "Open" }));
+    expect(openUrl).toHaveBeenCalledWith("https://github.com/you/repo/pull/g1");
+    expect(calls.roostGoTo).not.toHaveBeenCalled();
   });
 
   it("adds a tool only when asked to, and can take it away", async () => {

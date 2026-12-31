@@ -2,7 +2,7 @@
 
 **Roost** is the home for work: what needs you first, then each project's day. It has its own row in the sidebar, above **Library**, with a dot when something needs you or has finished since you last looked.
 
-It shows Outrein's own work, Claude Code's and Codex's sessions when you turn them on, and any tool that leaves [notes](#notes-from-other-tools).
+It shows Outrein's own work, Claude Code's and Codex's sessions and your pull requests on GitHub when you turn them on, and any tool that leaves [notes](#notes-from-other-tools).
 
 Preview: `?preview=1#roost`, `?preview=1#roost-others`, `?preview=1#roost-quiet`.
 
@@ -10,7 +10,7 @@ Preview: `?preview=1#roost`, `?preview=1#roost-others`, `?preview=1#roost-quiet`
 
 - **The headline** counts what needs you, and the line under it says where to start. No model writes it.
 - **The branch.** Outrein always has a perch. Each of your assistants with work today has one too. Click a perch to see only that one, and click it again to see everything.
-- **Needs you.** The longest wait is on top. **Allow** and **Deny** are there when the question can be answered in place. A recipe offers **Approve** or **Resume**. **Open** goes to the chat or page. A few things have no start time, such as the Dream Journal, and sit last.
+- **Needs you.** The longest wait is on top. Pull requests come after everything else, because no assistant stands still for them. **Allow** and **Deny** are there when the question can be answered in place. A recipe offers **Approve** or **Resume**. **Open** goes to the chat or page. A few things have no start time, such as the Dream Journal, and sit last.
 - **Projects today.** A lane for each assistant in each project, from the first work today until now. Green is finished, amber is working, and the striped part is time spent waiting for you. Failed and stopped work have marks of their own. Click a stretch to open it. Another tool's work goes to the project whose folder or repository it is in. If there is none, it goes under its own folder's name. The rest is under **Other work**. Dashed work hasn't been heard from: the tool stopped answering, so Roost doesn't claim to know how it ended.
 - **All activity** opens the full list, with search, **Stop**, **Retry** and older days. See [Activity](activity.md).
 
@@ -42,6 +42,20 @@ A few things to know:
 - Roost shows requests for permission. It doesn't see other questions Codex asks in a thread.
 - Codex in a terminal can share one background process between windows, so **Go to it** may bring forward the terminal that started first.
 - After **Turn off**, Codex keeps its record that you trusted the hooks in `~/.codex/config.toml`. It does nothing without the plugin.
+
+## GitHub
+
+When the [`gh`](https://cli.github.com) command is on this Mac and signed in to github.com, Roost asks once whether to show pull requests. Without it, Roost says nothing about GitHub. Outrein never sees the sign-in: it asks `gh`, and only reads.
+
+Under **Needs you** are open pull requests that changed in the last 14 days and are yours, when:
+
+- a check failed, also in a draft
+- a reviewer asked for changes, or it conflicts with newer work
+- it isn't a draft and is ready for a review or to merge
+
+Pull requests from others are there when they ask for your review. One of yours whose checks are running is shown as working. Other drafts aren't shown.
+
+A pull request goes to the project whose folder has the same repository, or under the repository's name. Roost doesn't say which assistant wrote it, because GitHub doesn't know. It asks every minute while Roost is on screen, and every 5 minutes otherwise. The answers stay in memory and are never stored.
 
 ## Notes from other tools
 
@@ -82,4 +96,4 @@ The file ends in `.json` and is at most 16 KB. Roost reads the 200 newest. Work 
 
 Outrein's part comes from the live jobs and `activity_log`. The time a job began to wait is kept in `activity_log.waiting_since` (migration 60). A wait that was already answered isn't drawn, because only the wait going on now is kept.
 
-Other tools' part is in `outside_work` (migration 61), one row for each stretch of work (`src-tauri/src/roost/outside.rs`). `tools.rs` finds the tools and adds the plugins. `claude.rs` puts Claude Code's list and notes together. The note starts a wait and the list ends it, because Claude Code runs no hook when you say no. When the list can't be read for a minute, its open work turns to not heard from. `codex.rs` does the same for Codex, where the notes say everything and the list only fills in.
+Other tools' part is in `outside_work` (migration 61), one row for each stretch of work (`src-tauri/src/roost/outside.rs`). `tools.rs` finds the tools and adds the plugins. `claude.rs` puts Claude Code's list and notes together. The note starts a wait and the list ends it, because Claude Code runs no hook when you say no. When the list can't be read for a minute, its open work turns to not heard from. `codex.rs` does the same for Codex, where the notes say everything and the list only fills in. `github.rs` keeps the last answer from GitHub in memory.

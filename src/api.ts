@@ -808,17 +808,19 @@ export interface RoostWork {
   /** When it began to wait. */
   since: number | null;
   endedAt: number | null;
-  action: "allow" | "approve" | "resume" | "open" | "goTo" | string | null;
+  action: "allow" | "approve" | "resume" | "open" | "goTo" | "link" | string | null;
   askId: string | null;
   recipeRunId: string | null;
   terminal: boolean;
   /** Another tool's id for it. */
   session: string | null;
+  /** Where it is on the web. */
+  link: string | null;
 }
 
-/** Another assistant that Roost knows by name (roost/tools.rs). */
+/** Another assistant or service that Roost knows by name (roost/tools.rs). */
 export interface RoostTool {
-  id: "claude-code" | "codex" | string;
+  id: "claude-code" | "codex" | "github" | string;
   name: string;
   /** Its command is on this Mac. */
   found: boolean;

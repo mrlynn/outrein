@@ -1,0 +1,353 @@
+//! Open pull requests on GitHub that need the person, once they turn it on.
+//!
+//! It asks through the `gh` command, with the sign-in that `gh` already has.
+//! Outrein never sees the sign-in, and only reads. Nothing is stored: the
+//! last answer is kept in memory. A pull request doesn't say which assistant
+//! wrote it, so Roost doesn't either.
+
+use std::process::Stdio;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use rusqlite::Connection;
+use serde_json::Value;
+
+use super::tools::Status;
+use super::{Project, Stage, Work, belongs_to_origin, blank, projects};
+use crate::error::AppResult;
+use crate::{db, gitops};
+
+pub const ID: &str = "github";
+const NAME: &str = "GitHub";
+const SETTING: &str = "roost_github";
+/// Older ones are left alone, or they would fill the list for ever.
+const DAYS: i64 = 14;
+/// An answer older than this says too little about now.
+const STALE: Duration = Duration::from_secs(30 * 60);
+
+const QUERY: &str = "query($mine: String!, $asked: String!) {
+  mine: search(type: ISSUE, first: 30, query: $mine) { nodes { ...pr } }
+  asked: search(type: ISSUE, first: 30, query: $asked) { nodes { ...pr } }
+}
+fragment pr on PullRequest {
+  id url title number isDraft createdAt mergeable reviewDecision
+  repository { nameWithOwner }
+  commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state contexts(last: 60) { nodes {
+    __typename
+    ... on CheckRun { name conclusion completedAt }
+    ... on StatusContext { context state createdAt }
+  } } } } } }
+  timelineItems(last: 1, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ... on ReviewRequestedEvent { createdAt } } }
+}";
+
+/// One pull request, and what it needs.
+#[derive(Debug, Clone, PartialEq)]
+struct Pull {
+    id: String,
+    url: String,
+    title: String,
+    /// `owner/name`.
+    repo: String,
+    stage: Stage,
+    detail: String,
+    /// When it began to need the person, or when its checks began.
+    since: Option<i64>,
+}
+
+static LAST: Mutex<Option<(Instant, Vec<Pull>)>> = Mutex::new(None);
+
+pub fn is_on(conn: &Connection) -> AppResult<bool> {
+    Ok(db::get_setting(conn, SETTING)?.as_deref() == Some("on"))
+}
+
+pub fn choose(conn: &Connection, on: bool) -> AppResult<()> {
+    if !on {
+        *LAST.lock().unwrap() = None;
+    }
+    db::set_setting(conn, SETTING, if on { "on" } else { "off" })
+}
+
+pub fn status(conn: &Connection, signed_in: bool) -> AppResult<Status> {
+    Ok(Status {
+        id: ID,
+        name: NAME,
+        found: signed_in,
+        choice: db::get_setting(conn, SETTING)?.unwrap_or_default(),
+        plugin: true,
+        heard: LAST.lock().unwrap().is_some(),
+    })
+}
+
+/// Whether `gh` is there and signed in. It looks on this Mac only, and what
+/// it would print is thrown away.
+pub fn signed_in() -> bool {
+    gitops::gh_path().is_some_and(|gh| {
+        std::process::Command::new(gh)
+            .args(["auth", "token", "--hostname", "github.com"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    })
+}
+
+/// Asks GitHub. When it can't be reached, the last answer stays for a while.
+pub async fn look() {
+    let Some(gh) = gitops::gh_path() else {
+        return;
+    };
+    let after = (chrono::Utc::now() - chrono::Duration::days(DAYS)).format("%Y-%m-%d");
+    let base = format!("is:pr is:open archived:false updated:>={after} sort:updated-desc");
+    let ask = tokio::process::Command::new(gh)
+        .args(["api", "graphql", "--hostname", "github.com"])
+        .args(["-f", &format!("query={QUERY}")])
+        .args(["-f", &format!("mine={base} author:@me")])
+        .args(["-f", &format!("asked={base} review-requested:@me")])
+        .env("GH_PROMPT_DISABLED", "1")
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    let Ok(Ok(out)) = tokio::time::timeout(Duration::from_secs(30), ask).await else {
+        return;
+    };
+    // One organization that refuses makes `gh` fail, and the rest still stands.
+    if let Some(all) = serde_json::from_slice(&out.stdout)
+        .ok()
+        .and_then(|v: Value| parse(&v["data"]))
+    {
+        *LAST.lock().unwrap() = Some((Instant::now(), all));
+    }
+}
+
+fn time(v: &Value) -> Option<i64> {
+    let at = chrono::DateTime::parse_from_rfc3339(v.as_str()?).ok()?;
+    Some(at.timestamp_millis())
+}
+
+fn parse(data: &Value) -> Option<Vec<Pull>> {
+    let nodes = |list: &str| data[list]["nodes"].as_array().cloned();
+    let (mine, asked) = (nodes("mine")?, nodes("asked")?);
+    let mut out: Vec<Pull> = mine.iter().filter_map(|n| pull(n, false)).collect();
+    for p in asked.iter().filter_map(|n| pull(n, true)) {
+        if !out.iter().any(|o| o.id == p.id) {
+            out.push(p);
+        }
+    }
+    Some(out)
+}
+
+/// What a pull request needs, if anything. `asked` is one from somebody else
+/// that waits for the person's review.
+fn pull(n: &Value, asked: bool) -> Option<Pull> {
+    let commit = &n["commits"]["nodes"][0]["commit"];
+    let rollup = &commit["statusCheckRollup"];
+    let checks = rollup["contexts"]["nodes"].as_array();
+    let checks = || checks.into_iter().flatten();
+    let pushed = time(&commit["committedDate"]).max(time(&n["createdAt"]));
+    let done = checks()
+        .filter_map(|c| time(&c["completedAt"]).or_else(|| time(&c["createdAt"])))
+        .max()
+        .max(pushed);
+    let draft = n["isDraft"] == true;
+    let (stage, detail, since) = if asked {
+        let at = time(&n["timelineItems"]["nodes"][0]["createdAt"]).or(pushed);
+        (Stage::Waiting, "It asks for your review".into(), at)
+    } else {
+        match rollup["state"].as_str() {
+            Some("FAILURE" | "ERROR") => {
+                let failed: Vec<&str> = checks()
+                    .filter(|c| {
+                        matches!(
+                            c["conclusion"].as_str().or(c["state"].as_str()),
+                            Some(
+                                "FAILURE"
+                                    | "ERROR"
+                                    | "TIMED_OUT"
+                                    | "STARTUP_FAILURE"
+                                    | "ACTION_REQUIRED"
+                                    | "CANCELLED"
+                            )
+                        )
+                    })
+                    .filter_map(|c| c["name"].as_str().or(c["context"].as_str()))
+                    .collect();
+                let detail = match failed.as_slice() {
+                    [] => "Its checks failed".into(),
+                    [one] => format!("A check failed: {one}"),
+                    [one, rest @ ..] => {
+                        format!("{} checks failed: {one} and others", rest.len() + 1)
+                    }
+                };
+                (Stage::Waiting, detail, done)
+            }
+            Some("PENDING" | "EXPECTED") => {
+                (Stage::Working, "Its checks are running".into(), pushed)
+            }
+            // A draft that is fine isn't ready for anyone yet.
+            _ if draft => return None,
+            checked => {
+                let detail = if n["mergeable"] == "CONFLICTING" {
+                    "It conflicts with newer work"
+                } else if n["reviewDecision"] == "CHANGES_REQUESTED" {
+                    "A reviewer asked for changes"
+                } else if n["reviewDecision"] == "APPROVED" {
+                    "It is approved and ready to merge"
+                } else if checked == Some("SUCCESS") {
+                    "Its checks passed. It is ready for a review"
+                } else {
+                    "It is ready for a review"
+                };
+                (Stage::Waiting, detail.into(), done)
+            }
+        }
+    };
+    let url = n["url"].as_str()?;
+    if !url.starts_with("https://github.com/") {
+        return None;
+    }
+    Some(Pull {
+        id: n["id"].as_str()?.into(),
+        url: url.into(),
+        title: n["title"].as_str()?.trim().into(),
+        repo: n["repository"]["nameWithOwner"].as_str()?.into(),
+        stage,
+        detail,
+        since,
+    })
+}
+
+fn work(p: &Pull, projects: &[Project]) -> Work {
+    let place = belongs_to_origin(&format!("github.com/{}", p.repo), projects);
+    let name = p.repo.rsplit('/').next().unwrap_or(&p.repo);
+    Work {
+        source: ID.into(),
+        app: Some(NAME.into()),
+        detail: p.detail.clone(),
+        project_id: place.map(|(id, _, _)| id.clone()),
+        project_name: Some(place.map_or(name, |(_, n, _)| n).to_string()),
+        started_at: (p.stage == Stage::Working).then_some(p.since).flatten(),
+        since: (p.stage == Stage::Waiting).then_some(p.since).flatten(),
+        action: Some("link".into()),
+        link: Some(p.url.clone()),
+        ..blank(
+            format!("{ID}:{}", p.id),
+            "pullRequest".into(),
+            p.title.clone(),
+            p.stage,
+        )
+    }
+}
+
+/// The pull requests from the last answer, while it is fresh enough.
+pub fn pulls(conn: &Connection) -> AppResult<Vec<Work>> {
+    let all = match LAST.lock().unwrap().as_ref() {
+        Some((at, all)) if at.elapsed() < STALE => all.clone(),
+        _ => return Ok(Vec::new()),
+    };
+    if !is_on(conn)? {
+        return Ok(Vec::new());
+    }
+    let projects = projects(conn)?;
+    Ok(all.iter().map(|p| work(p, &projects)).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn node(id: &str, more: Value) -> Value {
+        let mut n = json!({
+            "id": id, "url": format!("https://github.com/Me/Garden/pull/{id}"), "title": "Sort seeds",
+            "isDraft": false, "createdAt": "2026-01-01T10:00:00Z", "mergeable": "MERGEABLE",
+            "reviewDecision": null, "repository": { "nameWithOwner": "Me/Garden" },
+            "commits": { "nodes": [{ "commit": { "committedDate": "2026-01-01T09:00:00Z", "statusCheckRollup": null } }] },
+            "timelineItems": { "nodes": [] },
+        });
+        n.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        n
+    }
+
+    fn checks(state: &str, list: Value) -> Value {
+        json!({ "nodes": [{ "commit": { "committedDate": "2026-01-01T11:00:00Z",
+            "statusCheckRollup": { "state": state, "contexts": { "nodes": list } } } }] })
+    }
+
+    fn says(n: &Value, asked: bool) -> Option<(Stage, String)> {
+        pull(n, asked).map(|p| (p.stage, p.detail))
+    }
+
+    #[test]
+    fn only_what_needs_the_person_waits() {
+        let failed = json!([
+            { "__typename": "CheckRun", "name": "Lint", "conclusion": "SUCCESS", "completedAt": "2026-01-01T11:05:00Z" },
+            { "__typename": "CheckRun", "name": "Tests", "conclusion": "FAILURE", "completedAt": "2026-01-01T11:09:00Z" },
+        ]);
+        let red = node(
+            "1",
+            json!({ "commits": checks("FAILURE", failed), "isDraft": true }),
+        );
+        assert_eq!(
+            says(&red, false),
+            Some((Stage::Waiting, "A check failed: Tests".into()))
+        );
+        // It has waited since the last check was done, not since it was opened.
+        assert_eq!(
+            pull(&red, false).unwrap().since,
+            time(&json!("2026-01-01T11:09:00Z"))
+        );
+        let going = node("1", json!({ "commits": checks("PENDING", json!([])) }));
+        assert_eq!(says(&going, false).unwrap().0, Stage::Working);
+        assert_eq!(says(&node("1", json!({ "isDraft": true })), false), None);
+        assert_eq!(
+            says(&node("1", json!({})), false).unwrap().1,
+            "It is ready for a review"
+        );
+        assert_eq!(
+            says(&node("1", json!({ "mergeable": "CONFLICTING" })), false)
+                .unwrap()
+                .1,
+            "It conflicts with newer work"
+        );
+        assert_eq!(says(&going, true).unwrap().1, "It asks for your review");
+    }
+
+    #[test]
+    fn a_pull_request_goes_to_the_project_with_its_repository() {
+        let data = json!({
+            "mine": { "nodes": [node("1", json!({})), {}] },
+            "asked": { "nodes": [node("1", json!({})), node("2", json!({ "url": "javascript:alert(1)" }))] },
+        });
+        let all = parse(&data).unwrap();
+        assert_eq!(all.len(), 1);
+        assert!(parse(&json!({ "mine": null })).is_none());
+
+        let t = super::super::notes::tests::Temp::new();
+        let git = |args: &[&str]| {
+            let mut run = std::process::Command::new("git");
+            run.arg("-C").arg(&t.0).args(args);
+            assert!(run.output().unwrap().status.success());
+        };
+        git(&["init", "-q"]);
+        git(&["remote", "add", "origin", "git@github.com:me/garden.git"]);
+        let mine = [(
+            "p1".to_string(),
+            "My garden".to_string(),
+            t.0.to_string_lossy().into_owned(),
+        )];
+        let w = work(&all[0], &mine);
+        assert_eq!(
+            (w.project_id.as_deref(), w.project_name.as_deref()),
+            (Some("p1"), Some("My garden"))
+        );
+        assert!(w.who.is_none());
+        let w = work(&all[0], &[]);
+        assert_eq!(
+            (w.project_id, w.project_name.as_deref()),
+            (None, Some("Garden"))
+        );
+    }
+}

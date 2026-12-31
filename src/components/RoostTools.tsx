@@ -38,6 +38,14 @@ export function useRoostTools(active: boolean, fixture?: RoostTool[]) {
 
 type Tools = ReturnType<typeof useRoostTools>;
 
+function offer(t: RoostTool): string {
+  if (t.id === "github") {
+    return "Roost can show open pull requests that need you: a review, a failed check, or one that is ready. It asks GitHub with the sign-in you already have, and only reads.";
+  }
+  const review = t.id === "codex" ? ", which asks you once to review it" : "";
+  return `Roost can show its sessions and what they wait for. This adds a small plugin to ${t.name}${review}. What you say there is never kept, and nothing leaves this Mac.`;
+}
+
 /** Asks once for each tool, and says plainly what it does. */
 export function RoostToolsAsk({ tools, busy, choose }: Tools) {
   const ask = tools.filter((t) => t.found && !t.choice);
@@ -52,16 +60,15 @@ export function RoostToolsAsk({ tools, busy, choose }: Tools) {
           <RoostToken app={t.name} who={null} size={34} />
           <Box sx={{ flex: "1 1 22rem", minWidth: 0 }}>
             <Typography component="h2" sx={{ fontSize: typeScale.body, fontWeight: 600, lineHeight: 1.4 }}>
-              {t.name} is on this Mac
+              {t.id === "github" ? "You use GitHub on this Mac" : `${t.name} is on this Mac`}
             </Typography>
             <Typography sx={NOTE}>
-              Roost can show its sessions and what they wait for. This adds a small plugin to {t.name}
-              {t.id === "codex" ? ", which asks you once to review it" : ""}. What you say there is never kept, and nothing leaves this Mac.
+              {offer(t)}
             </Typography>
           </Box>
           <Box sx={{ display: "flex", gap: 0.5, ml: "auto" }}>
             <Button size="small" variant="contained" disabled={!!busy} onClick={() => void choose(t.id, true)}>
-              {busy === t.id ? "Adding…" : `Show ${t.name}`}
+              {busy === t.id ? (t.id === "github" ? "Asking…" : "Adding…") : `Show ${t.name}`}
             </Button>
             <Button size="small" aria-label={`Not now, ${t.name}`} disabled={!!busy} onClick={() => void choose(t.id, false)}>
               Not now
@@ -75,6 +82,7 @@ export function RoostToolsAsk({ tools, busy, choose }: Tools) {
 
 function state(t: RoostTool): string {
   if (t.choice === "off") return `${t.name} is not shown.`;
+  if (t.id === "github") return t.heard ? "GitHub is shown." : "GitHub is shown, but it hasn't answered yet.";
   if (!t.plugin) return `${t.name} is shown, but Roost can't say what a session waits for, because the plugin isn't in place.`;
   if (t.heard) return `${t.name} is shown.`;
   return t.id === "codex"
