@@ -55,6 +55,7 @@ const COMMANDS: &[&str] = &[
     "route",
     "listen",
     "companion",
+    "note",
     "import",
     "recipe",
     "backup",
@@ -643,6 +644,12 @@ enum Command {
     /// Reads and writes one JSON message per line until its input closes. See
     /// docs/companion.md.
     Companion,
+    /// Leave a note for Roost from another tool's hook, read from stdin. The
+    /// plugin Outrein adds to Claude Code runs this. Prints nothing. See docs/roost.md.
+    Note {
+        /// The tool: claude-code.
+        from: String,
+    },
     /// Import chats from a ChatGPT or Claude export. --dry-run writes nothing.
     Import(ImportCmd),
     /// Export or import a recipe as one `.outrein-recipe` file.
@@ -1326,6 +1333,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         Command::Route(_) => "route",
         Command::Listen(_) => "listen",
         Command::Companion => "companion",
+        Command::Note { .. } => "note",
         Command::Import(_) => "import",
         Command::Recipe(_) => "recipe",
         Command::Backup(_) => "backup",
@@ -1352,6 +1360,11 @@ fn run_cli(args: Vec<OsString>) -> i32 {
             )));
         }
     };
+    // A hook waits for this, so it doesn't open the data.
+    if let Command::Note { from } = &cli.command {
+        crate::roost::notes::take(&dir, from, std::io::stdin());
+        return 0;
+    }
     // The fitness harness runs a tune-lane candidate with its settings in a
     // file; only settings the tune lane may change are taken from it.
     let overlaid = crate::ratchet::install_overlay_from_env();
@@ -1455,6 +1468,8 @@ async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Out
         Command::Route(cmd) => Box::pin(run_route(state, cmd)).await,
         Command::Listen(cmd) => Box::pin(run_listen(state, cmd, out)).await,
         Command::Companion => Box::pin(run_companion(state)).await,
+        // Handled in run_cli before the data opens.
+        Command::Note { .. } => Err(AppError::Other("note needs no app data".into())),
         Command::Import(cmd) => run_import(state, cmd),
         Command::Recipe(cmd) => run_recipe(state, cmd),
         Command::Backup(cmd) => run_backup(state, cmd).await,

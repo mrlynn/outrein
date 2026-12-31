@@ -16,6 +16,7 @@ const SITE = { projectId: "p3", projectName: "Site refresh" };
 
 const work = (w: Partial<RoostWork> & Pick<RoostWork, "id" | "title" | "stage">): RoostWork => ({
   source: "outrein",
+  app: null,
   who: null,
   kind: "chat",
   detail: "",
@@ -29,8 +30,18 @@ const work = (w: Partial<RoostWork> & Pick<RoostWork, "id" | "title" | "stage">)
   askId: null,
   recipeRunId: null,
   terminal: false,
+  session: null,
   ...w,
 });
+
+const claude = (w: Parameters<typeof work>[0]) => work({ source: "claude-code", app: "Claude Code", kind: "outside", chatId: null, session: w.id, ...w });
+
+/** The same day with Claude Code shown. */
+export const ROOST_OUTSIDE: RoostWork[] = [
+  claude({ id: "c1", title: "Session in seed-catalog", detail: "Run npm run migrate -- --dry-run", stage: "waiting", ...GARDEN, startedAt: at(12, 40), since: at(14, 2), action: "goTo" }),
+  claude({ id: "c2", title: "Tidy the parser", stage: "working", projectName: "weather-station", startedAt: at(13, 30), action: "goTo" }),
+  claude({ id: "c3", title: "Session in weather-station", stage: "finished", projectName: "weather-station", startedAt: at(9, 5), endedAt: at(11, 20) }),
+];
 
 export const ROOST_WORK: RoostWork[] = [
   work({ id: "w1", title: "Spring letter", detail: "Write to spring-letter.md", stage: "waiting", who: who("wren"), ...LETTER, startedAt: at(13, 24), since: at(14, 15), action: "allow", askId: "call-2" }),

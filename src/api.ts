@@ -755,13 +755,18 @@ export interface ActivityFeed {
   running: Job[];
   needs: ActivityNeed[];
   done: ActivityRecord[];
+  /** How many things wait in other tools, which only Roost shows. */
+  elsewhere?: number;
   badge: number;
 }
 
 /** One piece of work on Roost, from any source (roost.rs). */
 export interface RoostWork {
   id: string;
-  source: "outrein";
+  /** `outrein`, or another tool on this Mac, such as `claude-code`. */
+  source: string;
+  /** That tool's name. Null for Outrein's own work. */
+  app: string | null;
   /** The assistant that did it; null is Pip. */
   who: Pick<Profile, "id" | "name" | "icon" | "look"> | null;
   kind: string;
@@ -770,15 +775,25 @@ export interface RoostWork {
   projectId: string | null;
   projectName: string | null;
   chatId: string | null;
-  stage: "working" | "waiting" | "finished" | "stopped" | "failed";
+  stage: "working" | "waiting" | "finished" | "stopped" | "failed" | "unheard";
   startedAt: number | null;
   /** When it began to wait. */
   since: number | null;
   endedAt: number | null;
-  action: "allow" | "approve" | "resume" | "open" | string | null;
+  action: "allow" | "approve" | "resume" | "open" | "goTo" | string | null;
   askId: string | null;
   recipeRunId: string | null;
   terminal: boolean;
+  /** Another tool's id for it. */
+  session: string | null;
+}
+
+export interface RoostClaudeStatus {
+  /** The `claude` command is on this Mac. */
+  found: boolean;
+  /** Empty until the person has chosen. */
+  choice: "on" | "off" | "";
+  plugin: boolean;
 }
 
 export interface ActivityNow {
@@ -4262,6 +4277,10 @@ export const api = {
   activityFeed: () => invoke<ActivityFeed>("activity_feed"),
   /** Today's work and what waits. `dayStart` is local midnight in Unix milliseconds. */
   roostFeed: (dayStart: number) => invoke<RoostWork[]>("roost_feed", { dayStart }),
+  roostClaude: () => invoke<RoostClaudeStatus>("roost_claude"),
+  roostSetClaude: (on: boolean) => invoke<void>("roost_set_claude", { on }),
+  /** Brings forward the app a session runs in. */
+  roostGoTo: (session: string) => invoke<void>("roost_go_to", { session }),
   activitySeen: () => invoke<void>("activity_seen"),
   activityClear: () => invoke<string[]>("activity_clear"),
   activityUndoClear: (ids: string[]) => invoke<void>("activity_undo_clear", { ids }),

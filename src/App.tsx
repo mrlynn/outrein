@@ -766,7 +766,7 @@ export default function App() {
         .activityFeed()
         .then((feed) => {
           if (sectionRef.current === "activity") {
-            return api.activitySeen().then(() => setActivityBadge(feed.needs.length));
+            return api.activitySeen().then(() => setActivityBadge(feed.needs.length + (feed.elsewhere ?? 0)));
           }
           setActivityBadge(feed.badge);
         })
@@ -778,7 +778,7 @@ export default function App() {
   }, []);
   useEffect(() => {
     if (section === "activity" && isTauri()) {
-      void api.activitySeen().then(() => api.activityFeed()).then((feed) => setActivityBadge(feed.needs.length)).catch(() => {});
+      void api.activitySeen().then(() => api.activityFeed()).then((feed) => setActivityBadge(feed.needs.length + (feed.elsewhere ?? 0))).catch(() => {});
     }
   }, [section]);
 
