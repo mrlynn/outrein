@@ -816,12 +816,17 @@ export interface RoostWork {
   session: string | null;
 }
 
-export interface RoostClaudeStatus {
-  /** The `claude` command is on this Mac. */
+/** Another assistant that Roost knows by name (roost/tools.rs). */
+export interface RoostTool {
+  id: "claude-code" | "codex" | string;
+  name: string;
+  /** Its command is on this Mac. */
   found: boolean;
   /** Empty until the person has chosen. */
   choice: "on" | "off" | "";
   plugin: boolean;
+  /** The plugin has said something since it was added. */
+  heard: boolean;
 }
 
 export interface ActivityNow {
@@ -4305,10 +4310,10 @@ export const api = {
   activityFeed: () => invoke<ActivityFeed>("activity_feed"),
   /** Today's work and what waits. `dayStart` is local midnight in Unix milliseconds. */
   roostFeed: (dayStart: number) => invoke<RoostWork[]>("roost_feed", { dayStart }),
-  roostClaude: () => invoke<RoostClaudeStatus>("roost_claude"),
-  roostSetClaude: (on: boolean) => invoke<void>("roost_set_claude", { on }),
+  roostTools: () => invoke<RoostTool[]>("roost_tools"),
+  roostSetTool: (id: string, on: boolean) => invoke<void>("roost_set_tool", { id, on }),
   /** Brings forward the app a session runs in. */
-  roostGoTo: (session: string) => invoke<void>("roost_go_to", { session }),
+  roostGoTo: (source: string, session: string) => invoke<void>("roost_go_to", { source, session }),
   activitySeen: () => invoke<void>("activity_seen"),
   activityClear: () => invoke<string[]>("activity_clear"),
   activityUndoClear: (ids: string[]) => invoke<void>("activity_undo_clear", { ids }),

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
-import { api, type ActivityNeed, type ActivityRecord, type Job, type RoostClaudeStatus, type RoostWork } from "../api";
+import { api, type ActivityNeed, type ActivityRecord, type Job, type RoostTool, type RoostWork } from "../api";
 import { PipScene } from "../art/PipScene";
 import { RoostBranch } from "../art/RoostBranch";
 import { cssVar, layout, radius, typeScale } from "../design/tokens";
@@ -9,8 +9,8 @@ import {
   type Bird, type ProjectDay, type Span, type Tone,
 } from "../ui/roost";
 import { ActivityView } from "./ActivityView";
-import { RoostClaudeAsk, RoostClaudeLine, useRoostClaude } from "./RoostClaude";
 import { RoostToken } from "./RoostToken";
+import { RoostToolsAsk, RoostToolsLines, useRoostTools } from "./RoostTools";
 import { EmptyState, ErrorState, ListRow, LoadingState, SectionHeader } from "./design";
 
 const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2 } as const;
@@ -38,9 +38,10 @@ const KEY: { tone: Tone; label: string; always?: boolean }[] = [
 
 function Perch({ list, picked, onPick }: { list: Bird[]; picked: string | null; onPick: (key: string) => void }) {
   return (
-    <Box sx={{ overflowX: "auto", mx: -0.5, px: 0.5 }}>
-      <Box role="group" aria-label="Who is on the roost" sx={{ position: "relative", display: "flex", gap: 0.5, minWidth: "fit-content", pr: { xs: 0, md: "230px" } }}>
-        <RoostBranch y={PERCH - 4} />
+    <Box sx={{ position: "relative" }}>
+      <RoostBranch y={PERCH - 4} />
+      {/* A long row scrolls along the branch, and stops where Pip sits. */}
+      <Box role="group" aria-label="Who is on the roost" sx={{ position: "relative", display: "flex", gap: 0.5, overflowX: "auto", scrollbarWidth: "thin", mr: { xs: 0, md: "210px" } }}>
         {list.map((b) => {
           const on = picked === b.key;
           return (
@@ -52,9 +53,9 @@ function Perch({ list, picked, onPick }: { list: Bird[]; picked: string | null; 
               onClick={() => onPick(b.key)}
               sx={{
                 position: "relative",
-                flex: "0 0 128px",
-                minWidth: 0,
-                p: "4px 4px 8px",
+                flex: "0 1 128px",
+                minWidth: 112,
+                p: "4px 0 8px",
                 border: 0,
                 borderRadius: `${radius.sm}px`,
                 bgcolor: "transparent",
@@ -248,6 +249,8 @@ function Today({ work, now, picked, onOpen, onOpenProject }: { work: RoostWork[]
   );
 }
 
+const NO_TOOLS: RoostTool[] = [];
+
 /** Another tool's work can be gone to while its session is open. */
 const canOpen = (w: RoostWork) => !w.app || w.action === "goTo";
 
@@ -259,7 +262,7 @@ const plain = (e: unknown) => String(e).replace(/^Error: /, "");
  */
 export function RoostView({
   fixture,
-  claude,
+  tools,
   at,
   active = true,
   onOpen,
@@ -267,7 +270,7 @@ export function RoostView({
   ...history
 }: {
   fixture?: RoostWork[];
-  claude?: RoostClaudeStatus;
+  tools?: RoostTool[];
   /** The time a fixture shows, so its pictures stay the same. */
   at?: number;
   /** When false the screen stays mounted but hidden, so polling pauses. */
@@ -289,7 +292,7 @@ export function RoostView({
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
 
-  const shows = useRoostClaude(active && !fixture, claude);
+  const shows = useRoostTools(active && !fixture, tools ?? (fixture && NO_TOOLS));
 
   const look = useCallback(async () => {
     if (fixture) return;
@@ -314,6 +317,8 @@ export function RoostView({
   const flock = useMemo(() => birds(work ?? []), [work]);
   // The one picked may have nothing left today.
   const pick = flock.find((b) => b.key === picked) ?? null;
+  /** Tools whose plugin has spoken today. */
+  const heard = new Set((work ?? []).filter((w) => w.stage !== "unheard").map((w) => w.source));
   const asks = needs(work ?? []);
   const shown = pick ? asks.filter((w) => birdKey(w) === pick.key) : asks;
 
@@ -335,7 +340,7 @@ export function RoostView({
 
   const open = (w: RoostWork) => {
     if (!w.app) onOpen(w);
-    else if (!fixture) api.roostGoTo(w.session!).then(() => setMiss(null), (e) => setMiss(plain(e)));
+    else if (!fixture) api.roostGoTo(w.source, w.session!).then(() => setMiss(null), (e) => setMiss(plain(e)));
   };
 
   if (all) return <ActivityView active={active} {...history} onBack={() => setAll(false)} />;
@@ -367,7 +372,7 @@ export function RoostView({
           </Box>
         </Box>
         {(error ?? miss) && <ErrorState>{error ?? miss}</ErrorState>}
-        <RoostClaudeAsk {...shows} />
+        <RoostToolsAsk {...shows} />
         {(asks.length > 0 || note) && (
           <Box component="section" aria-label="Needs you" data-rows>
             <SectionHeader
@@ -396,7 +401,7 @@ export function RoostView({
         ) : (
           <EmptyState title="A quiet day so far" body="Start a chat, a recipe or a download, then come back. Older work is under All activity." />
         )}
-        <RoostClaudeLine {...shows} />
+        <RoostToolsLines {...shows} heard={heard} />
       </Box>
     </Box>
   );

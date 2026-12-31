@@ -2,9 +2,9 @@
 
 **Roost** is the home for work: what needs you first, then each project's day. It has its own row in the sidebar, above **Library**, with a dot when something needs you or has finished since you last looked.
 
-It shows Outrein's own work, Claude Code's sessions when you turn them on, and any tool that leaves [notes](#notes-from-other-tools). Codex comes next.
+It shows Outrein's own work, Claude Code's and Codex's sessions when you turn them on, and any tool that leaves [notes](#notes-from-other-tools).
 
-Preview: `?preview=1#roost`, `?preview=1#roost-claude`, `?preview=1#roost-quiet`.
+Preview: `?preview=1#roost`, `?preview=1#roost-others`, `?preview=1#roost-quiet`.
 
 ## The screen
 
@@ -16,20 +16,32 @@ Preview: `?preview=1#roost`, `?preview=1#roost-claude`, `?preview=1#roost-quiet`
 
 Clearing finished work under All activity takes it off Roost too.
 
-## Claude Code
+## Claude Code and Codex
 
-When the `claude` command is on this Mac, Roost asks once whether to show it. **Show Claude Code** does two things:
+When the `claude` or `codex` command is on this Mac, Roost asks once for each whether to show it. The `codex` inside the ChatGPT app counts too. **Show** adds a small plugin, `outrein-roost`, to that tool. Its hooks run when you send a message, when the tool needs your permission, and when it finishes. They run `outrein note`, which writes a [note](#notes-from-other-tools). That is how Roost can show the command or question itself.
 
-- Outrein asks `claude agents --json` which sessions are open and whether each works, waits or is idle. It asks every 3 seconds while Roost is on screen or something waits, and every 15 seconds otherwise.
-- It installs a small plugin, `outrein-roost`, in Claude Code. Its hooks run when you send a message, when Claude Code needs permission or an answer, and when it finishes. They run `outrein note claude-code`, which writes a note. That is how Roost can show the command or question itself.
-
-Sessions that were already open need to be started again before the plugin works in them. Until then Roost says only that they wait.
-
-**Go to it** brings forward the app the session runs in. Permission is given in Claude Code, never from Roost. **Turn off**, at the end of the screen, removes the plugin and its notes, and hides the sessions.
+**Go to it** brings forward the app the session runs in. Permission is given in the tool itself, never from Roost. **Turn off**, at the end of the screen, removes the plugin and its notes, and hides the sessions.
 
 What you say in a session isn't kept. A command or question that waits for you is kept in the note until the wait is over, readable only by your account. It is never in the database or a backup. Nothing leaves the Mac.
 
-Roost can't see Claude Code's question about trusting a new folder.
+### Claude Code
+
+Outrein also asks `claude agents --json` which sessions are open and whether each works, waits or is idle. It asks every 3 seconds while Roost is on screen or something waits, and every 15 seconds otherwise.
+
+Sessions that were already open need to be started again before the plugin works in them. Until then Roost says only that they wait. Roost can't see Claude Code's question about trusting a new folder.
+
+### Codex
+
+Codex doesn't run a plugin's hooks until you have reviewed them. The next time you use it, it says that hooks need review. Look at them and trust them, once. They all run the same small script, `note-codex.sh` in Outrein's data folder.
+
+Outrein also asks `codex app-server` for the threads that changed last, for their names and for threads the hooks didn't speak for. That list doesn't say whether a thread is going, so Roost shows those as not heard from, with the time they were last heard. A thread that Codex named after your first words is shown by its folder instead.
+
+A few things to know:
+
+- After you allow a command, Codex says so only when the command has finished. Until then Roost still shows it as waiting.
+- Roost shows requests for permission. It doesn't see other questions Codex asks in a thread.
+- Codex in a terminal can share one background process between windows, so **Go to it** may bring forward the terminal that started first.
+- After **Turn off**, Codex keeps its record that you trusted the hooks in `~/.codex/config.toml`. It does nothing without the plugin.
 
 ## Notes from other tools
 
@@ -53,12 +65,13 @@ Any tool on this Mac can show its work in Roost by keeping one small JSON file f
 | Field | Meaning |
 | --- | --- |
 | `version` | `1`. |
-| `from`, `id` | The tool and its own id for the work: letters, digits, `-` and `_`, up to 80. `claude-code` is taken. |
+| `from`, `id` | The tool and its own id for the work: letters, digits, `-` and `_`, up to 80. `claude-code` and `codex` are taken. |
 | `app` | The tool's name for people, up to 40 characters. Optional. |
 | `folder` | Where it works, which decides the project. Optional. |
 | `title` | A line about the work. Optional. |
 | `state` | `working`, `waiting`, `finished` or `failed`. |
 | `needs` | What it asks, while `waiting`. Up to 500 characters are shown. |
+| `pid` | The process that does the work. With it, **Go to it** works, and work ends when the process is gone. Optional. |
 | `started`, `time` | When this work and this state began, in Unix milliseconds. Use a new `started` for each new stretch of work. |
 
 The file ends in `.json` and is at most 16 KB. Roost reads the 200 newest. Work that is silent for 30 minutes is shown as not heard from, so write the note again with a new `time` now and then. A question stays for a day. Delete the file when the work is over, or leave it `finished`.
@@ -69,4 +82,4 @@ The file ends in `.json` and is at most 16 KB. Roost reads the 200 newest. Work 
 
 Outrein's part comes from the live jobs and `activity_log`. The time a job began to wait is kept in `activity_log.waiting_since` (migration 60). A wait that was already answered isn't drawn, because only the wait going on now is kept.
 
-Other tools' part is in `outside_work` (migration 61), one row for each stretch of work (`src-tauri/src/roost/outside.rs`). `claude.rs` puts Claude Code's list and notes together. The note starts a wait and the list ends it, because Claude Code runs no hook when you say no. When the list can't be read for a minute, its open work turns to not heard from.
+Other tools' part is in `outside_work` (migration 61), one row for each stretch of work (`src-tauri/src/roost/outside.rs`). `tools.rs` finds the tools and adds the plugins. `claude.rs` puts Claude Code's list and notes together. The note starts a wait and the list ends it, because Claude Code runs no hook when you say no. When the list can't be read for a minute, its open work turns to not heard from. `codex.rs` does the same for Codex, where the notes say everything and the list only fills in.

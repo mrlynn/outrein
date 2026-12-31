@@ -109,7 +109,7 @@ import { MeetingsView } from "./components/MeetingsView";
 import { Sidebar, type Section } from "./components/Sidebar";
 import { RunningNow } from "./components/RunningNow";
 import { RoostView } from "./components/RoostView";
-import { ROOST_NOW, ROOST_OUTSIDE, ROOST_WORK } from "./ui/roostFixture";
+import { ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS, ROOST_TOOLS_NEW, ROOST_WORK } from "./ui/roostFixture";
 import { ActivityView } from "./components/ActivityView";
 import { QuitConfirm } from "./components/QuitConfirm";
 import { ACTIVITY_FEED, QUIT_JOBS } from "./ui/activityFeedFixture";
@@ -2278,7 +2278,7 @@ type Screen =
   | "activity"
   | "roost"
   | "roost-quiet"
-  | "roost-claude"
+  | "roost-others"
   | "activity-failed"
   | "activity-quit"
   | "attach"
@@ -2643,7 +2643,7 @@ function screenFromHash(): Screen {
     case "meetings-empty":
     case "roost":
     case "roost-quiet":
-    case "roost-claude":
+    case "roost-others":
     case "activity":
     case "activity-failed":
     case "activity-quit":
@@ -3078,7 +3078,7 @@ function sectionFor(screen: Screen): Section {
       return "meetings";
     case "roost":
     case "roost-quiet":
-    case "roost-claude":
+    case "roost-others":
     case "activity":
     case "activity-failed":
     case "activity-quit":
@@ -3915,7 +3915,7 @@ function PreviewScreens() {
           onOpenConnect={() => setScreen("connect")}
           connectActive={screen === "connect" || screen === "connect-on" || screen === "connect-code"}
           meetingOpen={screen === "listen-after" || screen === "listen-notes"}
-          activityBadge={screen === "roost" ? 3 : screen === "roost-claude" ? 4 : screen === "activity" || screen === "activity-failed" ? ACTIVITY_FEED.badge : 0}
+          activityBadge={screen === "roost" ? 3 : screen === "roost-others" ? 5 : screen === "activity" || screen === "activity-failed" ? ACTIVITY_FEED.badge : 0}
           journalBadge={screen === "journal-empty" ? 0 : 3}
           onChatDreams={() => {}}
           selectedId={CHAT_SCREENS.has(screen) ? "pc1" : null}
@@ -4285,11 +4285,11 @@ function PreviewScreens() {
             onTick={() => {}}
           />
         )}
-        {(screen === "roost" || screen === "roost-quiet" || screen === "roost-claude") && (
+        {(screen === "roost" || screen === "roost-quiet" || screen === "roost-others") && (
           <RoostView
             key={screen}
-            fixture={screen === "roost" ? ROOST_WORK : screen === "roost-claude" ? [...ROOST_WORK, ...ROOST_OUTSIDE] : []}
-            claude={{ found: screen !== "roost", choice: screen === "roost-claude" ? "on" : "", plugin: true }}
+            fixture={screen === "roost" ? ROOST_WORK : screen === "roost-others" ? [...ROOST_WORK, ...ROOST_OUTSIDE] : []}
+            tools={screen === "roost" ? [] : screen === "roost-others" ? ROOST_TOOLS : ROOST_TOOLS_NEW}
             at={ROOST_NOW}
             onOpen={() => setScreen("chat")}
             onOpenProject={() => setScreen("chat")}

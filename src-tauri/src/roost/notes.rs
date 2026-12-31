@@ -2,7 +2,7 @@
 //!
 //! A note is one small JSON file in `<data>/roost/notes/`, replaced each time
 //! something changes. docs/roost.md describes it for other tools. `outrein
-//! note claude-code` writes one from what a Claude Code hook says.
+//! note` writes one from what a Claude Code or Codex hook says.
 //!
 //! What a tool needs can hold a command, and a command can hold a secret. So
 //! `needs` is only ever kept here, never in the database, and [`settle`]
@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub const CLAUDE: &str = "claude-code";
+pub const CODEX: &str = "codex";
 
 /// A note is a few lines. Anything bigger isn't one.
 const MAX_BYTES: u64 = 16 * 1024;
@@ -55,6 +56,10 @@ pub struct Note {
     pub started: i64,
     /// When `state` began.
     pub time: i64,
+    /// The process that does the work, to find its window and to notice when
+    /// it is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
 }
 
 pub fn dir(data_dir: &Path) -> PathBuf {
@@ -168,8 +173,22 @@ pub fn settle(data_dir: &Path, note: &Note) {
     .write(data_dir);
 }
 
-/// What Claude Code asks for, in a line.
-fn claude_needs(tool: &str, input: &Value) -> String {
+/// What a tool asks for, in a line.
+fn asked_for(tool: &str, input: &Value) -> String {
+    if tool == "apply_patch" {
+        // Its command is the whole patch. The files say enough.
+        let files: Vec<&str> = input["command"]
+            .as_str()
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| l.strip_prefix("*** ")?.split_once(" File: "))
+            .map(|(_, file)| file.trim())
+            .collect();
+        return match files.is_empty() {
+            true => "Change files".into(),
+            false => format!("Change {}", files.join(", ")),
+        };
+    }
     let text = |key: &str| input[key].as_str().filter(|s| !s.trim().is_empty());
     if tool == "AskUserQuestion" {
         let asked: Vec<&str> = input["questions"]
@@ -197,13 +216,21 @@ fn claude_needs(tool: &str, input: &Value) -> String {
     }
 }
 
-/// The note that a Claude Code hook's input makes, if any. `before` is the
+/// The note that a hook's input makes, if any. `before` is the
 /// session's last note. What was said is in the input too, and is never kept.
-fn from_claude(input: &Value, before: Option<&Note>, now: i64) -> Option<Note> {
+fn from_hook(
+    from: &str,
+    input: &Value,
+    before: Option<&Note>,
+    pid: Option<u32>,
+    now: i64,
+) -> Option<Note> {
     let state = match input["hook_event_name"].as_str()? {
         "UserPromptSubmit" => State::Working,
+        // Codex ran what it asked for.
+        "PostToolUse" if before.is_some_and(|b| b.state == State::Waiting) => State::Working,
         "PermissionRequest" => State::Waiting,
-        "Stop" | "SessionEnd" => State::Finished,
+        "Stop" | "Interrupt" | "SessionEnd" => State::Finished,
         "StopFailure" => State::Failed,
         _ => return None,
     };
@@ -214,32 +241,33 @@ fn from_claude(input: &Value, before: Option<&Note>, now: i64) -> Option<Note> {
     }
     Note {
         version: 1,
-        from: CLAUDE.into(),
-        app: "Claude Code".into(),
+        from: from.into(),
+        app: super::tools::Tool::from_id(from)?.name().into(),
         id: input["session_id"].as_str()?.into(),
         folder: input["cwd"].as_str().unwrap_or_default().into(),
         title: String::new(),
         state,
         needs: match state {
-            State::Waiting => claude_needs(
+            State::Waiting => asked_for(
                 input["tool_name"].as_str().unwrap_or("a tool"),
                 &input["tool_input"],
             ),
             _ => String::new(),
         },
         started: match before {
-            Some(b) if state != State::Working => b.started,
+            Some(b) if input["hook_event_name"] != "UserPromptSubmit" => b.started,
             _ => now,
         },
         time: now,
+        pid,
     }
     .tidy()
 }
 
-/// `outrein note claude-code`. It says nothing and never fails, because a hook
+/// `outrein note <tool>`. It says nothing and never fails, because a hook
 /// that does could hold up the tool that called it.
-pub fn take(data_dir: &Path, from: &str, input: impl std::io::Read) {
-    if from != CLAUDE {
+pub fn take(data_dir: &Path, from: &str, pid: Option<u32>, input: impl std::io::Read) {
+    if from != CLAUDE && from != CODEX {
         return;
     }
     let mut text = Vec::new();
@@ -255,10 +283,12 @@ pub fn take(data_dir: &Path, from: &str, input: impl std::io::Read) {
     let before = input["session_id"]
         .as_str()
         .filter(|id| plain_id(id))
-        .and_then(|id| read(&dir(data_dir).join(format!("{CLAUDE}.{id}.json"))));
-    if let Some(note) = from_claude(
+        .and_then(|id| read(&dir(data_dir).join(format!("{from}.{id}.json"))));
+    if let Some(note) = from_hook(
+        from,
         &input,
         before.as_ref(),
+        pid,
         chrono::Utc::now().timestamp_millis(),
     ) {
         let _ = note.write(data_dir);
@@ -294,7 +324,7 @@ pub(crate) mod tests {
     }
 
     fn take_it(t: &Temp, input: &Value) -> Option<Note> {
-        take(&t.0, CLAUDE, input.to_string().as_bytes());
+        take(&t.0, CLAUDE, None, input.to_string().as_bytes());
         all(&t.0).into_iter().next()
     }
 
@@ -327,13 +357,10 @@ pub(crate) mod tests {
     #[test]
     fn a_question_is_shown_as_it_was_asked() {
         let q = json!({"questions": [{"question": "Which colour?"}, {"question": "How big?"}]});
-        assert_eq!(
-            claude_needs("AskUserQuestion", &q),
-            "Which colour? How big?"
-        );
+        assert_eq!(asked_for("AskUserQuestion", &q), "Which colour? How big?");
         let edit = json!({"file_path": "a.md", "content": "long"});
-        assert_eq!(claude_needs("Write", &edit), "Use Write on a.md");
-        assert_eq!(claude_needs("mcp__x__y", &json!({})), "Use mcp__x__y");
+        assert_eq!(asked_for("Write", &edit), "Use Write on a.md");
+        assert_eq!(asked_for("mcp__x__y", &json!({})), "Use mcp__x__y");
     }
 
     #[test]
@@ -356,10 +383,11 @@ pub(crate) mod tests {
     #[test]
     fn what_is_not_a_note_is_left_out() {
         let t = Temp::new();
-        take(&t.0, CLAUDE, "not json".as_bytes());
+        take(&t.0, CLAUDE, None, "not json".as_bytes());
         take(
             &t.0,
             "someone",
+            None,
             hook("Stop", json!({})).to_string().as_bytes(),
         );
         take_it(&t, &{
@@ -372,5 +400,31 @@ pub(crate) mod tests {
         std::fs::write(dir(&t.0).join("big.json"), "x".repeat(20_000)).unwrap();
         std::fs::write(dir(&t.0).join("v2.json"), r#"{"version":2}"#).unwrap();
         assert!(all(&t.0).is_empty());
+    }
+
+    #[test]
+    fn codex_says_itself_when_a_wait_is_over() {
+        let t = Temp::new();
+        let tell = |event: &str| {
+            let ask = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}});
+            take(
+                &t.0,
+                CODEX,
+                Some(7),
+                hook(event, ask).to_string().as_bytes(),
+            );
+            all(&t.0).remove(0)
+        };
+        let began = tell("UserPromptSubmit");
+        assert_eq!((began.app.as_str(), began.pid), ("Codex", Some(7)));
+        assert_eq!(tell("PostToolUse"), began);
+        assert_eq!(tell("PermissionRequest").state, State::Waiting);
+        let yes = tell("PostToolUse");
+        assert_eq!((yes.state, yes.needs.as_str()), (State::Working, ""));
+        assert_eq!(yes.started, began.started);
+        assert_eq!(tell("PermissionRequest").needs, "Run ls");
+        assert_eq!(tell("Interrupt").state, State::Finished);
+        let patch = json!({"command": "*** Begin Patch\n*** Update File: a.md\n+SECRET\n*** Add File: b.md\n*** End Patch"});
+        assert_eq!(asked_for("apply_patch", &patch), "Change a.md, b.md");
     }
 }

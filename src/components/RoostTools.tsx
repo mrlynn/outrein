@@ -1,0 +1,112 @@
+import { useCallback, useEffect, useState } from "react";
+import { Box, Button, Typography } from "@mui/material";
+import { api, type RoostTool } from "../api";
+import { cssVar, radius, typeScale } from "../design/tokens";
+import { ErrorState } from "./design";
+import { RoostToken } from "./RoostToken";
+
+const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2 } as const;
+
+/** Which other assistants Roost shows, and the way to change that. */
+export function useRoostTools(active: boolean, fixture?: RoostTool[]) {
+  const [tools, setTools] = useState<RoostTool[]>(fixture ?? []);
+  /** The one being added or removed. */
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const look = useCallback(async () => {
+    if (!fixture) setTools(await api.roostTools().catch(() => []));
+  }, [fixture]);
+  useEffect(() => {
+    if (active) void look();
+  }, [active, look]);
+
+  const choose = async (id: string, on: boolean) => {
+    setBusy(id);
+    setError(null);
+    try {
+      if (fixture) setTools((all) => all.map((t) => (t.id === id ? { ...t, choice: on ? "on" : "off", plugin: on } : t)));
+      else await api.roostSetTool(id, on);
+    } catch (e) {
+      setError(String(e).replace(/^Error: /, ""));
+    }
+    await look();
+    setBusy(null);
+  };
+  return { tools, busy, error, choose };
+}
+
+type Tools = ReturnType<typeof useRoostTools>;
+
+/** Asks once for each tool, and says plainly what it does. */
+export function RoostToolsAsk({ tools, busy, choose }: Tools) {
+  const ask = tools.filter((t) => t.found && !t.choice);
+  if (!ask.length) return null;
+  return (
+    <Box component="section" aria-label="Other assistants on this Mac" sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
+      {ask.map((t) => (
+        <Box
+          key={t.id}
+          sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 2, p: 2, borderRadius: `${radius.lg}px`, border: `1px solid ${cssVar.separator}` }}
+        >
+          <RoostToken app={t.name} who={null} size={34} />
+          <Box sx={{ flex: "1 1 22rem", minWidth: 0 }}>
+            <Typography component="h2" sx={{ fontSize: typeScale.body, fontWeight: 600, lineHeight: 1.4 }}>
+              {t.name} is on this Mac
+            </Typography>
+            <Typography sx={NOTE}>
+              Roost can show its sessions and what they wait for. This adds a small plugin to {t.name}
+              {t.id === "codex" ? ", which asks you once to review it" : ""}. What you say there is never kept, and nothing leaves this Mac.
+            </Typography>
+          </Box>
+          <Box sx={{ display: "flex", gap: 0.5, ml: "auto" }}>
+            <Button size="small" variant="contained" disabled={!!busy} onClick={() => void choose(t.id, true)}>
+              {busy === t.id ? "Adding…" : `Show ${t.name}`}
+            </Button>
+            <Button size="small" aria-label={`Not now, ${t.name}`} disabled={!!busy} onClick={() => void choose(t.id, false)}>
+              Not now
+            </Button>
+          </Box>
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
+function state(t: RoostTool): string {
+  if (t.choice === "off") return `${t.name} is not shown.`;
+  if (!t.plugin) return `${t.name} is shown, but Roost can't say what a session waits for, because the plugin isn't in place.`;
+  if (t.heard) return `${t.name} is shown.`;
+  return t.id === "codex"
+    ? "Codex is shown. The next time you use it, it asks you to review Outrein's hooks. Until you trust them, Roost can only say when it last heard from a session."
+    : `${t.name} is shown. Sessions that were already open say what they wait for once you start them again.`;
+}
+
+/** Afterwards each is one quiet line at the end of the screen. */
+export function RoostToolsLines({ tools, busy, error, choose, heard }: Tools & { heard: Set<string> }) {
+  const chosen = tools.filter((t) => t.choice === "on" || (t.choice && t.found));
+  if (!chosen.length) return null;
+  return (
+    <Box component="section" aria-label="Shown on Roost" sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
+      {error && <ErrorState>{error}</ErrorState>}
+      {chosen.map((t) => {
+        const on = t.choice === "on";
+        return (
+          <Box key={t.id} sx={{ display: "flex", alignItems: "center", gap: 0.5, "& button": { flex: "none" } }}>
+            <Typography role="status" sx={{ ...NOTE, mr: 0.5 }}>
+              {state({ ...t, heard: t.heard || heard.has(t.id) })}
+            </Typography>
+            {on && !t.plugin && (
+              <Button size="small" disabled={!!busy} onClick={() => void choose(t.id, true)}>
+                Add the plugin
+              </Button>
+            )}
+            <Button size="small" aria-label={on ? `Turn off ${t.name}` : undefined} disabled={!!busy} onClick={() => void choose(t.id, !on)}>
+              {on ? "Turn off" : `Show ${t.name}`}
+            </Button>
+          </Box>
+        );
+      })}
+    </Box>
+  );
+}

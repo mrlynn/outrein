@@ -65,7 +65,7 @@ describe("roost", () => {
     expect(garden.lanes.map((l) => l.name)).toContain("Claude Code");
     const folder = days.find((d) => d.name === "weather-station")!;
     expect([folder.id, folder.line]).toEqual([null, "Claude Code is working on Tidy the parser."]);
-    expect(birds(ROOST_OUTSIDE).map((b) => [b.name, b.status])).toEqual([["Outrein", "Quiet today"], ["Claude Code", "1 waiting, 1 working"]]);
+    expect(birds(ROOST_OUTSIDE).map((b) => [b.name, b.status])).toEqual([["Outrein", "Quiet today"], ["Claude Code", "1 waiting, 1 working"], ["Codex", "1 waiting"]]);
   });
 
   it("says when it last heard, and never calls that finished", () => {
