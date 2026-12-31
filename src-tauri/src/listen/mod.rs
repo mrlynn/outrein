@@ -4,8 +4,11 @@
 //! (`headless.rs`) and for the app (`session.rs`). The sound is only kept
 //! when the terminal is asked to, and nothing leaves the Mac.
 
+mod barge;
 pub mod dictate;
 mod ears;
+#[cfg(target_os = "macos")]
+mod echo;
 pub mod library;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -81,6 +84,29 @@ mod macos {
 
     pub fn ask_for_mic(answer: impl Fn(bool) + Send + 'static) {
         answer(false);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod echo {
+    use super::Heard;
+    use std::sync::Arc;
+
+    pub struct Capture;
+
+    impl Capture {
+        pub fn stop(&self) {}
+        pub fn stopped(&self) -> bool {
+            true
+        }
+    }
+
+    pub fn available() -> bool {
+        false
+    }
+
+    pub fn listen_to_you(_: Arc<dyn Fn(Heard) + Send + Sync>) -> Result<Capture, String> {
+        Err("Voice processing needs a Mac.".into())
     }
 }
 

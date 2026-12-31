@@ -1,0 +1,1 @@
+- **Cut in on Talk with Pip by speaking.** While Pip talks, start speaking and he stops and listens. Clicking him or pressing Space still works. Your voice still can't approve anything. Turn it off under **Settings › General › Cut in by speaking**. If this Mac can't cancel the echo of his voice, Talk with Pip still takes turns.

@@ -16,6 +16,10 @@ function answer(command: string): unknown {
       return null;
     case "dictate_start":
       return { id: 1, phase: "recording", since: 1, limitSeconds: 120 };
+    case "dictate_barge_ready":
+      return false;
+    case "dictate_pip_talking":
+      return null;
     case "speak_voices":
       return [];
     case "create_conversation":

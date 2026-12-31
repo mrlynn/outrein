@@ -4017,8 +4017,12 @@ export const api = {
   speakNaturalStop: () => invoke<void>("speak_natural_stop"),
   speakNaturalRetry: () => invoke<void>("speak_natural_retry"),
   speakNaturalRemove: () => invoke<void>("speak_natural_remove"),
-  /** `handsFree` ends it at a pause, for a conversation. */
-  dictateStart: (handsFree?: boolean) => invoke<Dictation>("dictate_start", { handsFree }),
+  /** `handsFree` ends it at a pause, for a conversation. `barge` keeps listening while Pip speaks. */
+  dictateStart: (handsFree?: boolean, barge?: boolean) => invoke<Dictation>("dictate_start", { handsFree, barge }),
+  /** Whether this Mac can cancel the echo of Pip's voice. */
+  dictateBargeReady: () => invoke<boolean>("dictate_barge_ready"),
+  /** Pip is still in his speaking turn, including the gap between sentences. */
+  dictatePipTalking: (on: boolean) => invoke<void>("dictate_pip_talking", { on }),
   /** Closes the microphone and has the words written. */
   dictateDone: () => invoke<void>("dictate_done"),
   /** Closes the microphone and throws away what was said. */
