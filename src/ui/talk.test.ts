@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, type DictationEnd, type Message } from "../api";
 import { dictation } from "./dictation";
-import { sentences, speaker } from "./speak";
+import { forgetVoices, sentences, speaker } from "./speak";
 import { doingNow, NEEDS_CLICK, useTalk, type TalkRun } from "./talk";
 
 const msg = (id: string, role: "user" | "assistant", content: string) => ({ id, role, content }) as Message;
@@ -12,7 +12,11 @@ let micId = 0;
 let said: string[] = [];
 let start: ReturnType<typeof vi.spyOn>;
 let prepare: ReturnType<typeof vi.spyOn<typeof api, "speakPrepare">>;
-const tick = () => act(async () => void (await new Promise((r) => setTimeout(r, 5))));
+const tick = () =>
+  act(async () => {
+    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 10));
+  });
 const ends = async (end: Record<string, unknown>) => {
   act(() => {
     dictation.ended({ id: micId, ...end } as DictationEnd);
@@ -28,6 +32,7 @@ const quiet = async () => {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  forgetVoices();
   dictation.cancel();
   dictation.set(null);
   speaker.set(null);
@@ -42,6 +47,11 @@ beforeEach(() => {
     speaker.set(id);
   });
   start = vi.spyOn(api, "dictateStart").mockImplementation(async () => ({ id: ++micId, phase: "recording", since: 1, limitSeconds: 120 }));
+  vi.spyOn(api, "dictateBargeReady").mockResolvedValue(false);
+  vi.spyOn(api, "dictatePipTalking").mockResolvedValue();
+  vi.spyOn(api, "dictateCutInSensitivity").mockResolvedValue();
+  vi.spyOn(api, "talkKeepSpoken").mockImplementation(async (_chat, id, content) => msg(id, "assistant", content));
+  localStorage.removeItem("outrein.talkBarge");
 });
 
 function talk(first: Partial<typeof IDLE> = {}) {
@@ -49,7 +59,7 @@ function talk(first: Partial<typeof IDLE> = {}) {
   const send = vi.fn(() => new Promise<void>((r) => (answered = r)));
   const stop = vi.fn();
   let props = { ...IDLE, ...first };
-  const view = renderHook((p: typeof IDLE) => useTalk({ ...p, send, stop }), { initialProps: props });
+  const view = renderHook((p: typeof IDLE) => useTalk({ ...p, send, stop, chat: "c1" }), { initialProps: props });
   return {
     send,
     stop,
@@ -70,7 +80,7 @@ describe("a conversation", () => {
   it("listens, answers aloud while the rest is written, and listens again", async () => {
     const t = talk({ messages: [msg("u0", "user", "Old"), msg("a0", "assistant", "An old answer nobody asked to hear.")] });
     await tick();
-    expect(start).toHaveBeenLastCalledWith(true);
+    expect(start).toHaveBeenLastCalledWith(true, false);
     expect(t.now().phase).toBe("listening");
 
     await ends({ how: "text", text: "Why does it fail?", note: null });
@@ -117,6 +127,58 @@ describe("a conversation", () => {
     expect(prepare.mock.calls.map((c) => c[0])).toEqual([NEEDS_CLICK, "Then there was the client."]);
   });
 
+  it("keeps listening while Pip speaks, and a cut-in keeps the turn", async () => {
+    vi.spyOn(api, "dictateBargeReady").mockResolvedValue(true);
+    const t = talk();
+    await tick();
+    await ends({ how: "text", text: "Tell me all", note: null });
+    const messages = [msg("u1", "user", "Tell me all")];
+    await t.run({ messages, busy: true, streamingText: "First there was the server. Then there was the client. And th" });
+    expect(t.now().phase).toBe("speaking");
+    expect(t.now().hearing).toBe(true);
+    expect(start).toHaveBeenLastCalledWith(true, true);
+    act(() => dictation.cutIn());
+    await tick();
+    expect(api.speakStop).toHaveBeenCalled();
+    expect(t.stop).toHaveBeenCalled();
+    expect(t.now().hearing).toBe(false);
+  });
+
+  it("still speaks if the cut-in microphone can't open", async () => {
+    vi.spyOn(api, "dictateBargeReady").mockResolvedValue(true);
+    const t = talk();
+    await tick();
+    await ends({ how: "text", text: "Tell me all", note: null });
+    start.mockImplementationOnce(async (_handsFree?: boolean, barge?: boolean) => {
+      if (barge) throw new Error("Echo cancellation didn't start.");
+      return { id: ++micId, phase: "recording", since: 1, limitSeconds: 120 };
+    });
+    await t.run({ messages: [msg("u1", "user", "Tell me all")], busy: true, streamingText: "First there was the server. And th" });
+    expect(said).toEqual(["First there was the server."]);
+    expect(t.now().problem).toBeNull();
+    expect(t.now().phase).toBe("speaking");
+  });
+
+  it("a spoken cut-in never answers a permission", async () => {
+    vi.spyOn(api, "dictateBargeReady").mockResolvedValue(true);
+    const t = talk();
+    await tick();
+    await ends({ how: "text", text: "Run the tests", note: null });
+    const messages = [msg("u1", "user", "Run the tests")];
+    await t.run({ messages, busy: true, streamingText: "The tests are running now. And th" });
+    expect(t.now().hearing).toBe(true);
+    expect(start).toHaveBeenLastCalledWith(true, true);
+    vi.mocked(api.dictateCancel).mockClear();
+    await t.run({ asks: true });
+    expect(api.dictateCancel).toHaveBeenCalled();
+    expect(t.now().phase).toBe("asking");
+    const starts = start.mock.calls.length;
+    act(() => dictation.cutIn());
+    await tick();
+    expect(t.now().phase).toBe("asking");
+    expect(start).toHaveBeenCalledTimes(starts);
+  });
+
   it("stops talking and writing when the person cuts in", async () => {
     const t = talk();
     await tick();
@@ -154,6 +216,85 @@ describe("a conversation", () => {
     await t.answered();
     expect(t.now()).toMatchObject({ phase: "muted", problem: { text: "Ollama isn't running" } });
     expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it("ducks on possible speech, and carries on if it was a false alarm", async () => {
+    vi.spyOn(api, "dictateBargeReady").mockResolvedValue(true);
+    const t = talk();
+    await tick();
+    await ends({ how: "text", text: "Tell me all", note: null });
+    await t.run({ messages: [msg("u1", "user", "Tell me all")], busy: true, streamingText: "First there was the server. And th" });
+    expect(t.now().hearing).toBe(true);
+    act(() => dictation.duck(true));
+    await tick();
+    expect(t.now().ducked).toBe(true);
+    expect(api.speakStop).not.toHaveBeenCalled();
+    act(() => dictation.duck(false));
+    await tick();
+    expect(t.now().ducked).toBe(false);
+    expect(t.now().phase).toBe("speaking");
+    expect(t.stop).not.toHaveBeenCalled();
+  });
+
+  it("after a cut-in, keeps the spoken reply, takes the new words, and listens again", async () => {
+    vi.spyOn(api, "dictateBargeReady").mockResolvedValue(true);
+    const t = talk();
+    await tick();
+    await ends({ how: "text", text: "Tell me all", note: null });
+    const asked = [msg("u1", "user", "Tell me all")];
+    await t.run({ messages: asked, busy: true, streamingText: "First there was the server. Then there was the client. And th" });
+    expect(said).toEqual(["First there was the server."]);
+    act(() => dictation.cutIn());
+    await tick();
+    const interrupted = [...asked, msg("a1", "assistant", "First there was the server. Then there was the client. And the rest.")];
+    await t.run({ messages: interrupted, busy: false, streamingText: null });
+    await t.answered();
+    await ends({ how: "text", text: "Wait, the other file", note: null });
+    expect(api.talkKeepSpoken).toHaveBeenCalledWith("c1", "a1", "First there was the server.\n\n(Interrupted.)");
+    expect(t.send).toHaveBeenCalledWith("Wait, the other file");
+    const next = [...interrupted, msg("u2", "user", "Wait, the other file")];
+    await t.run({ messages: next, busy: true, streamingText: "The other file is the client. And th" });
+    expect(said).toContain("The other file is the client.");
+    await t.run({ messages: [...next, msg("a2", "assistant", "The other file is the client.")], busy: false, streamingText: null });
+    await t.answered();
+    await quiet();
+    expect(t.now().phase).toBe("listening");
+    expect(t.now().muted).toBe(false);
+    expect(start.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it("a cut-in with no usable words says sorry and keeps listening", async () => {
+    vi.spyOn(api, "dictateBargeReady").mockResolvedValue(true);
+    const t = talk();
+    await tick();
+    await ends({ how: "text", text: "Tell me all", note: null });
+    await t.run({ messages: [msg("u1", "user", "Tell me all")], busy: true, streamingText: "First there was the server. And th" });
+    act(() => dictation.cutIn());
+    await tick();
+    await t.run({ busy: false, streamingText: null });
+    await t.answered();
+    await ends({ how: "nothing", waited: false });
+    expect(said).toContain("Sorry, go ahead.");
+    expect(t.now().muted).toBe(false);
+    expect(t.now().problem).toBeNull();
+    await quiet();
+    expect(t.now().phase).toBe("listening");
+  });
+
+  it("a failed write-down after a cut-in does not end Talk", async () => {
+    vi.spyOn(api, "dictateBargeReady").mockResolvedValue(true);
+    const t = talk();
+    await tick();
+    await ends({ how: "text", text: "Tell me all", note: null });
+    await t.run({ messages: [msg("u1", "user", "Tell me all")], busy: true, streamingText: "First there was the server. And th" });
+    act(() => dictation.cutIn());
+    await tick();
+    await t.run({ busy: false });
+    await t.answered();
+    await ends({ how: "failed", why: "The speech model could not write that down." });
+    expect(said).toContain("Sorry, go ahead.");
+    expect(t.now().muted).toBe(false);
+    expect(t.now().problem).toBeNull();
   });
 
   it("leaves nothing open when it ends", async () => {

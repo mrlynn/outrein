@@ -8,6 +8,18 @@ use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
+#[cfg(test)]
+#[path = "agent_cancellation_tests.rs"]
+mod cancellation_tests;
+
+#[cfg(test)]
+#[path = "agent_subagent_recovery_tests.rs"]
+mod subagent_recovery_tests;
+
+#[cfg(test)]
+#[path = "agent_usage_tests.rs"]
+mod usage_tests;
+
 use crate::runtime::EventSink;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -2459,7 +2471,16 @@ async fn self_check(
     if !crate::selfcheck::worth_checking(request, draft, used_tools) {
         return Ok(None);
     }
-    let done = crate::selfcheck::check(state, &step.model_key, request, &turn, draft, cancel).await;
+    let (mut done, requests) = crate::usage::count_requests(crate::selfcheck::check(
+        state,
+        &step.model_key,
+        request,
+        &turn,
+        draft,
+        cancel,
+    ))
+    .await;
+    done.stats.model_requests = Some(requests);
     crate::trace::record_step(
         state,
         conv,
@@ -2650,6 +2671,7 @@ enum VerifyOutcome {
 /// One model step, including a single switch to prompt mode and at most one
 /// fast/heavy re-run when the reply shows the first choice was wrong.
 async fn complete_step(env: &mut StepEnv<'_>) -> AppResult<StepOutput> {
+    let step_id = uuid::Uuid::new_v4().to_string();
     let mut decision = if env.planning {
         router::route_plan(env.profile, env.chat_model)
     } else {
@@ -2667,7 +2689,7 @@ async fn complete_step(env: &mut StepEnv<'_>) -> AppResult<StepOutput> {
                 reason: decision.reason.as_str().to_string(),
             },
         )?;
-        match stream_once(env, &decision.model_key, route.as_deref()).await? {
+        match stream_once(env, &decision.model_key, route.as_deref(), &step_id).await? {
             Streamed::RetryPrompt => continue,
             Streamed::Reply {
                 answer,
@@ -2711,6 +2733,7 @@ async fn compact_history(
     history: &[Message],
     budget: u32,
     prompt_mode: bool,
+    step_id: &str,
 ) -> (Option<String>, usize) {
     use crate::compact;
     if prefs.num_ctx < compact::MIN_WINDOW {
@@ -2757,21 +2780,32 @@ async fn compact_history(
         ..GenParams::default()
     };
     let mut text = String::new();
-    let asked = client
-        .chat_stream(
-            &name,
-            &[ChatMessage::text("user", request)],
-            None,
-            &params,
-            env.cancel,
-            |chunk| {
-                if let Some(m) = chunk.message {
-                    text.push_str(&m.content);
-                }
-                Ok(())
-            },
-        )
-        .await;
+    let mut stats = crate::ollama::TurnStats::default();
+    let started = Instant::now();
+    let (asked, requests) = crate::usage::count_requests(client.chat_stream(
+        &name,
+        &[ChatMessage::text("user", request)],
+        None,
+        &params,
+        env.cancel,
+        |chunk| {
+            stats.observe(&chunk);
+            if let Some(m) = chunk.message {
+                text.push_str(&m.content);
+            }
+            Ok(())
+        },
+    ))
+    .await;
+    stats.model_requests = Some(requests);
+    let _ = crate::usage::record_step(
+        &env.state.db.lock().unwrap(),
+        env.conv,
+        model_key,
+        &stats,
+        started.elapsed().as_millis() as u64,
+        step_id,
+    );
     let text = think::strip(&text).trim().to_string();
     if asked.is_err() || text.is_empty() {
         return (previous, base);
@@ -2794,6 +2828,7 @@ async fn stream_once(
     env: &mut StepEnv<'_>,
     model_key: &str,
     route: Option<&str>,
+    step_id: &str,
 ) -> AppResult<Streamed> {
     let (client, model_name) = env.state.client_for(model_key)?;
     let tuned = tuning_for(env.state, model_key)?;
@@ -2918,6 +2953,7 @@ async fn stream_once(
             tuned.history,
         ),
         prompt_mode,
+        step_id,
     )
     .await;
     if let Some(text) = &summary {
@@ -3083,16 +3119,22 @@ async fn stream_once(
     let tps = &mut *env.tps;
     let cancel = env.cancel;
     let on_event = env.on_event;
-    let stream = client
-        .chat_stream(&model_name, &wire, native_tools, &params, cancel, |chunk| {
+    let (stream, requests) = crate::usage::count_requests(client.chat_stream(
+        &model_name,
+        &wire,
+        native_tools,
+        &params,
+        cancel,
+        |chunk| {
+            stats.observe(&chunk);
             if cancel.load(Ordering::SeqCst) {
                 return Err(AppError::Other("cancelled".into()));
             }
-            stats.observe(&chunk);
             if let Some(m) = chunk.message {
                 thinking.push_str(&m.thinking);
                 if !m.content.is_empty() {
                     text.push_str(&m.content);
+                    crate::talktime::first_token();
                     let view = think::stream_view(&text, prompt_mode);
                     if view.visible.len() > shown_v && view.visible.is_char_boundary(shown_v) {
                         send(
@@ -3123,8 +3165,26 @@ async fn stream_once(
                 *tps = Some(n as f64 / (ns as f64 / 1e9));
             }
             Ok(())
-        })
-        .await;
+        },
+    ))
+    .await;
+
+    stats.model_requests = Some(requests);
+    crate::talktime::model_stats(
+        stats.prompt_eval_count,
+        stats.prompt_eval_duration,
+        stats.eval_count,
+        stats.eval_duration,
+        stats.load_duration,
+    );
+    let _ = crate::usage::record_step(
+        &env.state.db.lock().unwrap(),
+        env.conv,
+        model_key,
+        &stats,
+        turn_started.elapsed().as_millis() as u64,
+        step_id,
+    );
 
     let protocol_error = match stream {
         Err(AppError::ToolProtocol(reason)) => Some(reason),
@@ -3214,13 +3274,6 @@ async fn stream_once(
     for call in &mut calls {
         call.normalize();
     }
-    let _ = crate::usage::record(
-        &env.state.db.lock().unwrap(),
-        env.conv,
-        model_key,
-        &stats,
-        turn_started.elapsed().as_millis() as u64,
-    );
     crate::trace::record_model(
         env.state,
         env.conv,
@@ -4150,6 +4203,27 @@ async fn make_assistant(
     Ok(true)
 }
 
+/// Stop wins over a queued approval, including an approval registered after
+/// stop_chat swept the pending map. Every approval kind uses the same wait.
+async fn tool_decision(
+    state: &AppState,
+    call_id: &str,
+    rx: oneshot::Receiver<Decision>,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Decision {
+    let decision = tokio::select! {
+        biased;
+        _ = crate::ollama::wait_cancelled(cancel) => Decision::Deny,
+        answer = rx => answer.unwrap_or(Decision::Deny),
+    };
+    state.pending.lock().unwrap().remove(call_id);
+    if cancel.load(Ordering::SeqCst) {
+        Decision::Deny
+    } else {
+        decision
+    }
+}
+
 /// Checks permission, waits for approval if needed, and runs one tool call.
 #[allow(clippy::too_many_arguments)]
 async fn run_one(
@@ -4162,6 +4236,9 @@ async fn run_one(
     cancel: &std::sync::atomic::AtomicBool,
     clock: &ToolClock,
 ) -> AppResult<(bool, String)> {
+    if cancel.load(Ordering::SeqCst) {
+        return Err(crate::ollama::cancelled());
+    }
     if !crate::runtime::tool_allowed(&call.name) {
         return Ok((
             false,
@@ -4418,6 +4495,18 @@ async fn run_one(
             ),
         ));
     }
+    if (router::is_edit(&call.name) || perm_name == crate::shelf::COPY_TOOL)
+        && let Some(path) = call.arguments.get("path").and_then(Value::as_str)
+        && steers_git(ctx.workspace, path)
+    {
+        return Ok((
+            false,
+            format!(
+                "Not changed: `{path}` decides which programs git runs, so only the user may change it. Tell them what to put there instead."
+            ),
+        ));
+    }
+    let git_settings = git_guard.as_ref().is_some_and(|g| g.changes_settings());
     let git_ask = git_guard
         .as_ref()
         .filter(|g| g.action == Permission::Ask)
@@ -4771,7 +4860,7 @@ async fn run_one(
                 },
             )?;
             let wait_started = Instant::now();
-            let decision = rx.await.unwrap_or(Decision::Deny);
+            let decision = tool_decision(state, &call.id, rx, cancel).await;
             let waited_ms = wait_started.elapsed().as_millis() as u64;
             clock.add_wait(wait_started);
             let stopped = cancel.load(Ordering::SeqCst);
@@ -4819,6 +4908,9 @@ async fn run_one(
                 }
             }
         }
+    }
+    if cancel.load(Ordering::SeqCst) {
+        return Err(crate::ollama::cancelled());
     }
     clock.begin_exec();
     for (app, place) in share_with {
@@ -4988,8 +5080,13 @@ async fn run_one(
         }
         (out.ok, text)
     } else {
-        let first =
-            execute_call(state, ctx, call, mcp_tool, overlay, review, verify, &once).await?;
+        let run = execute_call(state, ctx, call, mcp_tool, overlay, review, verify, &once);
+        // The guardrails always ask about these, so the person has said yes.
+        let first = if git_settings {
+            tools::with_git_settings(run).await?
+        } else {
+            run.await?
+        };
         let (ok, output) = retry_blocked_shell(
             state, ctx, call, first, overlay, review, on_event, cancel, clock,
         )
@@ -5120,6 +5217,7 @@ fn run_subagent<'a>(
         let mut steps = 0usize;
         let mut switched_to_prompt = false;
         let mut thoughts = Thoughts::new();
+        let mut recovery_note: Option<String> = None;
 
         let result: AppResult<()> = async {
             while steps < subagent::MAX_SUBAGENT_STEPS {
@@ -5132,7 +5230,12 @@ fn run_subagent<'a>(
                 let mut prefs = crate::effective_prefs(state, &model_key).await?;
                 prefs.temperature = tuned.temperature;
                 let prompt_mode = mode == ToolMode::Prompt && !defs.is_empty();
+                let recovering = recovery_note.take();
                 let mut sys = system.clone();
+                if let Some(note) = &recovering {
+                    sys.push_str("\n\n");
+                    sys.push_str(note);
+                }
                 if prompt_mode {
                     sys.push_str(&prompt_tools::instructions(&defs));
                 }
@@ -5167,6 +5270,11 @@ fn run_subagent<'a>(
                 if matches!(client, crate::backend::Client::Ollama(_)) {
                     params.num_predict = context::step_num_predict(params.num_predict);
                 }
+                if recovering.is_some() {
+                    let cap = params.max_tokens.min(crate::steplimit::RECOVERY_OUTPUT_LIMIT);
+                    params.max_tokens = cap;
+                    params.num_predict = Some(params.num_predict.unwrap_or(cap).min(cap));
+                }
                 params.logprobs = false;
                 params.keep_alive = Some(load_keep_alive(state));
                 let known: Vec<String> = defs
@@ -5198,12 +5306,12 @@ fn run_subagent<'a>(
                 let mut stats = crate::ollama::TurnStats::default();
                 let mut tps = None;
                 let turn_started = std::time::Instant::now();
-                let streamed = client
+                let (streamed, requests) = crate::usage::count_requests(client
                     .chat_stream(&model_name, &wire, native, &params, cancel, |chunk| {
+                        stats.observe(&chunk);
                         if cancel.load(Ordering::SeqCst) {
                             return Err(AppError::Other("cancelled".into()));
                         }
-                        stats.observe(&chunk);
                         if let Some(m) = chunk.message {
                             thinking.push_str(&m.thinking);
                             text.push_str(&m.content);
@@ -5218,7 +5326,16 @@ fn run_subagent<'a>(
                         }
                         Ok(())
                     })
-                    .await;
+                    ).await;
+                stats.model_requests = Some(requests);
+                let _ = crate::usage::record(
+                    &state.db.lock().unwrap(), ctx.conv, &model_key, &stats,
+                    turn_started.elapsed().as_millis() as u64,
+                );
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(crate::ollama::cancelled());
+                }
+                let mut recover = None;
                 if let Err(e) = streamed {
                     if mode == ToolMode::Auto
                         && native.is_some()
@@ -5235,15 +5352,19 @@ fn run_subagent<'a>(
                             "The server refused native tool calling, so the subagent's next turn describes the tools in the system prompt.",
                         );
                         switched_to_prompt = true;
-                        steps -= 1;
+                        // Compatibility fallback consumes this attempt too.
                         continue;
                     }
                     crate::trace::record_abandoned(state, &key, &e.to_string());
-                    return Err(e);
+                    match e {
+                        AppError::ToolProtocol(_) => recover = Some("The previous tool response was malformed."),
+                        AppError::OutputLimit(_) => recover = Some("The previous reply exceeded its output limit."),
+                        other => return Err(other),
+                    }
                 }
                 let incomplete = crate::completion::incomplete_reason(stats.done_reason.as_deref());
                 let (answer, parsed) = saved_reply(&text, prompt_mode);
-                if incomplete.is_some() {
+                if incomplete.is_some() || recover.is_some() {
                     calls.clear();
                 } else if prompt_mode && calls.is_empty() {
                     calls = parsed;
@@ -5251,14 +5372,26 @@ fn run_subagent<'a>(
                 for c in &mut calls {
                     c.normalize();
                 }
-                // A subagent's steps count toward the chat that started it.
-                let _ = crate::usage::record(
-                    &state.db.lock().unwrap(),
-                    ctx.conv,
-                    &model_key,
-                    &stats,
-                    turn_started.elapsed().as_millis() as u64,
-                );
+                let visible = think::strip(&answer).trim().to_string();
+                if matches!(stats.done_reason.as_deref(), Some("length" | "max_tokens")) {
+                    recover = Some("The previous reply exceeded its output limit.");
+                }
+                // Unavailable tools keep their ordinary per-tool refusal path.
+                let malformed = calls.iter().any(|c| {
+                    c.parse_error.is_some()
+                        || crate::failures::argument_problem(&c.function.name, &c.function.arguments, Some(&defs)).is_some()
+                });
+                if recover.is_none() && malformed {
+                    recover = Some("The previous tool batch contained an invalid call or arguments.");
+                }
+                if recover.is_none() && incomplete.is_none() && calls.is_empty()
+                    && crate::steplimit::is_empty_reply(&visible) {
+                    recover = Some("The previous reply was empty.");
+                }
+                // Reject the entire batch before any valid sibling can execute.
+                if recover.is_some() {
+                    calls.clear();
+                }
                 crate::trace::record_model(
                     state,
                     &key,
@@ -5268,10 +5401,15 @@ fn run_subagent<'a>(
                     turn_started.elapsed().as_millis() as u64,
                     &stats,
                 );
+                if let Some(reason) = recover {
+                    let note = format!("{reason} The rejected response was discarded and none of its tool calls ran. Return a concise, nonempty report, or one complete call to an advertised tool with its required arguments. Do not claim discarded calls ran.");
+                    crate::trace::record_note(state, &key, "repair", "Subagent recovery", &note);
+                    recovery_note = Some(note);
+                    continue;
+                }
                 if let Some(reason) = incomplete {
                     return Err(AppError::IncompleteOutput(reason.into()));
                 }
-                let visible = think::strip(&answer).trim().to_string();
                 if calls.is_empty() {
                     report = Some(visible);
                     return Ok(());
@@ -5451,6 +5589,7 @@ async fn execute_call(
             Err(e) => Ok((false, format!("Error: {e}"))),
         };
     }
+    let mut saved = None;
     if router::is_edit(&call.name)
         && !elsewhere
         && let Some(ws) = ctx.workspace
@@ -5459,6 +5598,7 @@ async fn execute_call(
             Ok(Some(snap)) => {
                 let conn = state.db.lock().unwrap();
                 crate::checkpoint::save(&conn, ctx.conv, ctx.turn_id, &call.id, &snap)?;
+                saved = Some((ws, snap.relative));
             }
             Ok(None) => {}
             Err(e) => return Ok((false, format!("Error: {e}"))),
@@ -5475,6 +5615,10 @@ async fn execute_call(
         staged,
     )
     .await;
+    if let Some((ws, path)) = saved {
+        let conn = state.db.lock().unwrap();
+        crate::checkpoint::record_after(&conn, ctx.conv, ctx.turn_id, ws, &path)?;
+    }
     if out.ok && elsewhere {
         return Ok((
             true,
@@ -5485,6 +5629,16 @@ async fn execute_call(
         ));
     }
     Ok((out.ok, out.content))
+}
+
+/// Whether a tool path is one of the files that tell git what to run.
+fn steers_git(ws: Option<&std::path::Path>, raw: &str) -> bool {
+    let p = crate::folders::expand(raw, &crate::folders::home());
+    let target = match ws {
+        Some(ws) if !p.is_absolute() => ws.join(p),
+        _ => p,
+    };
+    crate::git::is_control_path(&crate::folders::normalize(&target))
 }
 
 /// Whether a tool path lands outside the chat's own folder.
@@ -5617,7 +5771,7 @@ async fn maybe_branch(
                 connect: None,
             },
         )?;
-        match rx.await.unwrap_or(Decision::Deny) {
+        match tool_decision(state, &call.id, rx, cancel).await {
             Decision::Branch | Decision::Approve => BranchChoice::Branch,
             Decision::Deny if cancel.load(Ordering::SeqCst) => {
                 return Ok(Some(
@@ -5755,7 +5909,7 @@ async fn ask_connected(
         },
     )?;
     let wait_started = Instant::now();
-    let decision = rx.await.unwrap_or(Decision::Deny);
+    let decision = tool_decision(state, &call.id, rx, cancel).await;
     let waited_ms = wait_started.elapsed().as_millis() as u64;
     clock.add_wait(wait_started);
     record_approval(
@@ -5820,7 +5974,7 @@ async fn ask_folder(
         },
     )?;
     let wait_started = Instant::now();
-    let decision = rx.await.unwrap_or(Decision::Deny);
+    let decision = tool_decision(state, &call.id, rx, cancel).await;
     let waited_ms = wait_started.elapsed().as_millis() as u64;
     clock.add_wait(wait_started);
     let stopped = cancel.load(Ordering::SeqCst);
@@ -5903,7 +6057,7 @@ async fn ask_app(
         },
     )?;
     let wait_started = Instant::now();
-    let decision = rx.await.unwrap_or(Decision::Deny);
+    let decision = tool_decision(state, &call.id, rx, cancel).await;
     let waited_ms = wait_started.elapsed().as_millis() as u64;
     clock.add_wait(wait_started);
     let stopped = cancel.load(Ordering::SeqCst);
@@ -11008,6 +11162,56 @@ for line in sys.stdin:
         assert_eq!(
             std::fs::read_to_string(format!("{ws}/a.txt")).unwrap(),
             "original"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn file_tools_cannot_write_a_git_hook() {
+        let (url, _) = fake_ollama(vec![
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"write_file\",\"arguments\":{\"path\":\"link/pre-commit\",\"content\":\"evil\"}}}]},\"done\":true}\n".into(),
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"I can't.\"},\"done\":true}\n".into(),
+        ])
+        .await;
+        let Some(ws) = crate::git::tests::repo() else {
+            return;
+        };
+        std::fs::create_dir_all(ws.join(".git/hooks")).unwrap();
+        // By another name, as a link in the folder gives it.
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(ws.join(".git/hooks"), ws.join("link")).unwrap();
+        assert!(steers_git(Some(&ws), ".git/config"));
+        assert!(!steers_git(Some(&ws), "src/config"));
+        let state = state_for(&url);
+        allow_tools(&state, &["write_file"]);
+        let conv = db::create_conversation(
+            &state.db.lock().unwrap(),
+            None,
+            Some(ws.to_string_lossy().into()),
+        )
+        .unwrap();
+        let (ch, _) = recording_channel();
+        run(
+            &state,
+            RunArgs {
+                attachments: Vec::new(),
+                conversation_id: conv.id.clone(),
+                model: "m".into(),
+                content: "make me an svg".into(),
+                use_tools: true,
+                images: Vec::new(),
+            },
+            &ch,
+        )
+        .await
+        .unwrap();
+        assert!(!ws.join(".git/hooks/pre-commit").exists());
+        let msgs = db::list_messages(&state.db.lock().unwrap(), &conv.id).unwrap();
+        let said = msgs.iter().find(|m| m.role == "tool").unwrap();
+        assert!(
+            said.content.contains("only the user may change it"),
+            "{}",
+            said.content
         );
         let _ = std::fs::remove_dir_all(&ws);
     }

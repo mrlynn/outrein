@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, type Message, type Voice } from "../api";
 import { splitThink } from "../components/MessageBubble";
+import { inSentences, plainWords, spokenLead as leadOf } from "./sayable";
 
 const ALOUD_KEY = "outrein.answerAloud";
 const VOICE_KEY = "outrein.voice";
@@ -50,67 +51,31 @@ export function voiceToUse(all: Voice[], chosen: string | null, language?: strin
   return best && best.quality !== "standard" ? best.id : null;
 }
 
-/** A reply the way a person would read it out: no symbols, code or addresses. */
-export function toSay(markdown: string): string {
-  let t = splitThink(markdown).visible;
-  t = t.replace(/^ {0,3}(```+|~~~+)[^\n]*\n[\s\S]*?(?:^ {0,3}\1[^\n]*$|$(?![\s\S]))/gm, "\nThe code is on screen.\n");
-  t = t.replace(/\$\$[\s\S]*?\$\$/g, "\nThe formula is on screen.\n");
-  // A table: a header, a row of dashes, and the rows under it.
-  t = t.replace(/^[^\n]*\|[^\n]*\n[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-*:?[ \t]*)+(?:\n[^\n]*\|[^\n]*)*/gm, "\nThe table is on screen.\n");
-  const code: string[] = [];
-  // Set aside, so stars and underscores in names of things survive.
-  t = t.replace(/`([^`\n]+)`/g, (_, c: string) => `\u0000${code.push(c) - 1}\u0000`);
-  t = t
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/<?https?:\/\/[^\s>)]+>?/g, "a link")
-    .replace(/<\/?[a-z][^>\n]*>/gi, "")
-    .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, "$2")
-    .replace(/(^|[^\w*])[*_](?=\S)([^*_\n]*\S)[*_](?![\w*])/g, "$1$2")
-    .replace(/~~([^~\n]+)~~/g, "$1")
-    // Bold that isn't closed yet.
-    .replace(/\*\*/g, "");
-  const lines = t.split("\n").map((line) => {
-    const plain = line.replace(/^\s*(?:>\s*)*/, "");
-    if (/^\s*(?:[-*_]\s*){3,}$/.test(plain)) return "";
-    const said = plain.replace(/^#{1,6}\s+/, "").replace(/^[-*+]\s+(?:\[[ xX]\]\s+)?/, "").trim();
-    // Headings and list items have no full stop, and would run into the next line.
-    return /[\p{L}\p{N}\u0000)"'”’]$/u.test(said) ? `${said}.` : said;
-  });
-  return lines
-    .filter(Boolean)
-    .join("\n")
-    .replace(/\u0000(\d+)\u0000/g, (_, i: string) => code[Number(i)]);
-}
+/** A reply the way a person would read it out, without what the model thought first. */
+export const toSay = (markdown: string) => plainWords(splitThink(markdown).visible);
 
-/** A piece shorter than this is said together with the next one. */
-const SHORT = 24;
+/** A reply as sentences to say one by one. */
+export const sentences = (markdown: string, writing = false) => inSentences(splitThink(markdown).visible, writing);
 
-/**
- * A reply as sentences to say one by one. While it is still being written the
- * last one is left out, so what was handed out never changes afterwards.
- */
-export function sentences(markdown: string, writing = false): string[] {
-  // Lines with a bar can still turn out to be a table.
-  const sure = writing ? markdown.replace(/(?:^|\n)(?:[^\n]*\|[^\n]*\n?)+$/, "\n") : markdown;
-  const out: string[] = [];
-  for (const line of toSay(sure).split("\n")) {
-    let held = "";
-    // The first few words go out at once: silence is worse than a short start.
-    const enough = () => (out.length ? held.trim().length >= SHORT : /\p{L}{2}/u.test(held));
-    for (const part of line.match(/.+?[.!?…]+["'”’)]*(?=\s|$)|.+$/g) ?? []) {
-      held += part;
-      if (!enough()) continue;
-      out.push(held.trim());
-      held = "";
-    }
-    if (held.trim()) out.push(held.trim());
-  }
-  const said = out.filter((s) => /[\p{L}\p{N}]/u.test(s));
-  return writing ? said.slice(0, -1) : said;
-}
+/** The first clause or finished sentence, so Talk can start speaking sooner. */
+export const spokenLead = (markdown: string, writing = false) => leadOf(splitThink(markdown).visible, writing);
 
 let speakingId: string | null = null;
+let voiceList: Promise<Voice[]> | null = null;
+
+/** Voices, asked once. Each sentence used to wait on this again before Pip could start. */
+function voicesHere() {
+  voiceList ??= api.speakVoices().catch((e) => {
+    voiceList = null;
+    throw e;
+  });
+  return voiceList;
+}
+
+/** Tests start from a clean list. */
+export function forgetVoices() {
+  voiceList = null;
+}
 let dictated = false;
 /** Asked for, and its first event may still be on its way. */
 let starting = 0;
@@ -129,9 +94,12 @@ const setSpeaking = (id: string | null) => {
 };
 
 async function begin(id: string, text: string, voices: Voice[]) {
+  const mine = turn;
   starting++;
   try {
     await api.speakStart(id, text, voiceToUse(voices, chosenVoice()), RATES[voicePace()]);
+    // A start that finished after stop, or after the wait ran out, must not keep talking.
+    if (mine !== turn) void api.speakStop();
   } finally {
     starting--;
   }
@@ -141,28 +109,42 @@ export const speaker = {
   set: setSpeaking,
   async read(id: string, markdown: string) {
     const mine = ++turn;
-    const voices = await api.speakVoices();
+    const voices = await voicesHere();
     if (mine !== turn) return;
     await begin(id, toSay(markdown), voices);
   },
   /** Says one sentence as it is, and resolves when the voice is quiet again. */
   async say(id: string, sentence: string) {
     const mine = ++turn;
-    const voices = await api.speakVoices();
+    const voices = await voicesHere();
     if (mine !== turn) return;
     const over = new Promise<void>((r) => waiting.set(id, r));
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await begin(id, sentence, voices);
+      await Promise.race([
+        begin(id, sentence, voices),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Pip couldn't start speaking.")), 8000);
+        }),
+      ]);
     } catch (e) {
       waiting.delete(id);
+      speaker.stop();
       throw e;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
     await over;
   },
   /** Gets a sentence ready to be said right after the current one. */
   async prepare(sentence: string) {
-    const voices = await api.speakVoices();
+    const voices = await voicesHere();
     await api.speakPrepare(sentence, voiceToUse(voices, chosenVoice()), RATES[voicePace()]);
+  },
+  /** Loads the voice and the fixed Talk lines, in the voice chosen now. */
+  async warm() {
+    const voices = await voicesHere();
+    await api.speakWarm(voiceToUse(voices, chosenVoice()), RATES[voicePace()]);
   },
   stop() {
     turn++;

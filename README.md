@@ -92,16 +92,18 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 
 **Chat.** The same harness as a workbench: tools, approvals, profiles, MCP servers, and side-by-side replies. No cloud model is required. Switching chats, opening New chat, and moving between Library pages stay on the window without waiting for those reads.
 
-**Activity.** **Activity** under **Library** in the sidebar is the home for running work: what is running, what needs you, and what finished, including after a restart. Long work keeps going when you switch chats or screens. **Running now** (the line at the bottom of the sidebar, or ⇧⌘A) is a compact live list; **See all in Activity** opens this screen. Search with ⌘F, filter by kind, and answer Allow, Deny, or Approve in the list. A failed run says why in plain words and offers Retry. Closing the window leaves the work in the menu bar. Quitting asks first if something is still going. See [docs/activity.md](docs/activity.md). Preview: `?preview=1#activity`.
+**Roost.** **Roost** in the sidebar is the home for work: what needs you, with the longest wait on top, and what each project and assistant did today. **All activity** there lists everything, including after a restart. Long work keeps going when you switch chats or screens. **Running now** (the line at the bottom of the sidebar, or ⇧⌘A) is a compact live list; **See all in Roost** opens this screen. Search with ⌘F, filter by kind, and answer Allow, Deny, or Approve in the list. A failed run says why in plain words and offers Retry. Closing the window leaves the work in the menu bar. Quitting asks first if something is still going. See [docs/roost.md](docs/roost.md) and [docs/activity.md](docs/activity.md). Preview: `?preview=1#roost`, `?preview=1#activity`.
 
 **Dictation (early version).** Turn it on in **Settings › General**, press the microphone in the message box or ⇧⌘D, and say what you want. Pip writes it there for you to read, change and send. The sound stays on this Mac and isn't kept. See [docs/dictation.md](docs/dictation.md). Preview: `?preview=1#dictation`.
 
 **Read aloud.** Pip reads any reply to you with a natural voice that runs on your Mac, and can answer aloud when you ask by voice. See [docs/read-aloud.md](docs/read-aloud.md). Preview: `?preview=1#read-aloud`.
 
-**Talk with Pip.** A hands-free conversation on a screen of its own. See [docs/talk.md](docs/talk.md). Preview: `?preview=1#talk-listening`.
+**Talk with Pip.** A hands-free conversation on a screen of its own. Small talk is answered on a fast voice model; real work goes to the chat model, and you can keep talking while it runs. While Pip talks, start speaking to cut in. Room sounds lower his voice first; he stops only for real speech, and the conversation carries on. See [docs/talk.md](docs/talk.md). Preview: `?preview=1#talk-listening`.
 
 **Meetings.** **Meetings** under **Library** lists every call Pip has listened to. When a call ends, Pip writes its notes: what was decided, who does what and what is still open, each with a link to the moment it was said. Your own follow-ups are at the top, to tick off. Search the notes and everything that was said and open the call at that moment, or narrow the list by person, project or time. See [docs/meetings.md](docs/meetings.md). Preview: `?preview=1#meetings`.
 
+![Roost, light](docs/screenshots/roost/roost-light.webp)
+![Roost, dark](docs/screenshots/roost/roost-dark.webp)
 ![Activity, light](docs/screenshots/activity/activity-light.png)
 ![Activity, dark](docs/screenshots/activity/activity-dark.png)
 ![Running now, with See all in Activity, light](docs/screenshots/running-now-activity-light.png)
@@ -232,7 +234,7 @@ Tool calling works best with models that support it natively, such as Qwen 3, Ll
 
 ## Using it
 
-The window follows your Mac: light or dark appearance, your accent colour, and a translucent sidebar. By default the sidebar lists New chat, Search, Library, then Projects, Pinned, Recents and Archived. Library is folded until you open it; inside it are Recipes, Models, Activity, Memory and Connect apps. Dreams, the Dream Journal, is a tab on Memory. Activity is the home for running work. The connection status and Settings sit at the bottom; the status line always opens Running now, which shows the connection, a Model settings button, and a link to Activity. Turn on **Settings › General › Show Lab and learning** to add a Model Lab group inside Library, with Compare, Test, Runs and Lessons. Runs is eval and experiment history, not live work. Every command is in the menu bar, and these are the ones worth learning:
+The window follows your Mac: light or dark appearance, your accent colour, and a translucent sidebar. By default the sidebar lists New chat, Search, Roost, Library, then Projects, Pinned, Recents and Archived. Library is folded until you open it; inside it are Recipes, Models, Memory and Connect apps. Dreams, the Dream Journal, is a tab on Memory. Roost is the home for work. The connection status and Settings sit at the bottom; the status line always opens Running now, which shows the connection, a Model settings button, and a link to Roost. Turn on **Settings › General › Show Lab and learning** to add a Model Lab group inside Library, with Compare, Test, Runs and Lessons. Runs is eval and experiment history, not live work. Every command is in the menu bar, and these are the ones worth learning:
 
 | Shortcut | Does |
 | --- | --- |
@@ -309,7 +311,7 @@ The etched Pip at the top of this page is cut from `brand/outrein/engraved-refer
 
 ### Headless
 
-The same binary runs prompts, probes, Lab experiments and card re-runs without a window and prints JSON, for scripts, cron and CI. Install the command from **Outrein › Install Command Line Tool…**, or see [docs/headless.md](docs/headless.md):
+The same binary runs prompts, probes, Lab experiments and card re-runs without a window and prints JSON, for scripts, cron and CI. Another app on this Mac can also ask a local model through `outrein companion`, and list or reopen the chats it saved. See [docs/companion.md](docs/companion.md). Install the command from **Outrein › Install Command Line Tool…**, or see [docs/headless.md](docs/headless.md):
 
 ```sh
 outrein probes -m ollama::qwen3:8b --all --min-pass-rate 0.7

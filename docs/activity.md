@@ -2,13 +2,13 @@
 
 Local models are slow. **Activity** is the home for running work: a recipe, an agent run, Model Lab, a download, a dream, an import, or anything else Running now already tracks. Start it, switch chats or screens, and come back to a clear result.
 
-Running now (⇧⌘A, or the line at the bottom of the sidebar) is a compact live list. **See all in Activity** opens this screen. Activity is the walk-away home: what is going, what needs you, and what finished. **Runs** in Model Lab is eval and experiment history, not live work.
+Running now (⇧⌘A, or the line at the bottom of the sidebar) is a compact live list. **See all in Roost** opens [Roost](roost.md), and **All activity** there opens this list. Activity is the walk-away home: what is going, what needs you, and what finished. **Runs** in Model Lab is eval and experiment history, not live work.
 
 Preview: `?preview=1#activity`, `?preview=1#activity-failed`, `?preview=1#activity-quit`.
 
 ## The screen
 
-**Activity** sits under **Library** in the sidebar. A quiet dot marks unseen finished items and anything waiting for you. When Library is folded, that dot shows on the Library row.
+Open it with **All activity** on [Roost](roost.md). The dot on Roost in the sidebar marks unseen finished items and anything waiting for you.
 
 Three sections:
 

@@ -65,7 +65,17 @@ Set `OUTREIN_PHONE_RELAY` as well to have it use a relay, such as `http://127.0.
 OUTREIN_PHONE_LINK=/tmp/phone-link.txt cargo test --manifest-path src-tauri/Cargo.toml a_mac_for_a_real_phone -- --ignored --nocapture
 ```
 
+Set `OUTREIN_PHONE_VOICE` to a folder with a copy of `voice` from Outrein’s data folder to hear the natural voice.
+
 What a phone can ask for is all in `phone-link/src/proto.rs`. A phone can pick who answers in a chat, but never a cloud model. There is no message for "always allow", a setting or a folder, so a changed app can't ask for one either.
+
+## Dictate, and listen
+
+The microphone in the chat box writes down what you say, and nothing is sent until you tap **Done** and send it, or tap the feather. The iPhone does this by itself (`requiresOnDeviceRecognition`), also when the Mac is away. It needs **Dictation** turned on in the iPhone’s settings, under General and Keyboard. Your voice can’t approve anything: that still takes a feather.
+
+**Read aloud** is under each reply, and the speaker beside the microphone’s feather has the next answer read out as it is written. The Mac makes the sound with [Pip’s natural voice](../docs/read-aloud.md#a-natural-voice) when it has it. Otherwise, or in other languages, the iPhone’s own voice speaks. Choose one under the Mac’s name, **Pip’s voice**.
+
+Neither works on Android yet, and a simulator may not write down speech.
 
 ## Where things are
 
@@ -76,6 +86,8 @@ What a phone can ask for is all in `phone-link/src/proto.rs`. A phone can pick w
 | `src/link/link.ts` | All the phone may ask of the Mac |
 | `src/link/real.ts` | The Mac, as the app reaches it |
 | `src/screens/WhoSheet.tsx` | Who answers: Pip or an assistant, and the model |
+| `src/voice/` | Dictation (`ears.ts`) and reading aloud (`mouth.ts`). `core.ts` is what they ask of the phone |
+| `src-tauri/src/voice/ios.rs` | The iPhone’s microphone, its own speech recognition, and its sound |
 | `src/link/shelf.ts` | The latest chats, kept to read while the Mac is away |
 | `src/link/demo.ts` | The stand-in for the Mac, for browsers and "Look around first" |
 | `src-tauri/ios/Share/` | The share sheet other apps show. A program of its own, in Swift: it leaves what was shared in a folder, and `src-tauri/src/shared.rs` picks it up |

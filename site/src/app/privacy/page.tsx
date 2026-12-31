@@ -42,6 +42,8 @@ export default function PrivacyPage() {
             <li><b>Photos</b> are made smaller on the phone first, without the place they were taken. The phone deletes its copy once your Mac has it.</li>
             <li><b>Sent to us:</b> nothing.</li>
             <li><b>The camera</b> reads the code on your Mac, and takes a photo when you choose to. Nothing else is seen or kept.</li>
+            <li><b>The microphone</b> is open only while you dictate. The iPhone writes down what you say by itself, and the sound isn’t kept or sent. The words go to your Mac when you send them.</li>
+            <li><b>Reading aloud:</b> your Mac can make the voice, and sends the sound to your phone over the same encrypted link.</li>
             <li><b>Face ID</b> is checked by the phone. Outrein only learns whether it was you.</li>
           </ul>
           <p>Choose <b>Forget this Mac</b> in the app, or remove the phone on your Mac, and the phone deletes your Mac’s details and the chats it kept.</p>

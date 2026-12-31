@@ -189,6 +189,7 @@ export function ActivityView({
   onOpenNeed,
   onOpenDone,
   onRetry,
+  onBack,
 }: {
   fixture?: ActivityFeed;
   /** When false the screen stays mounted but hidden, so polling pauses. */
@@ -197,6 +198,8 @@ export function ActivityView({
   onOpenNeed: (item: ActivityNeed) => void;
   onOpenDone: (item: ActivityRecord) => void;
   onRetry?: (item: ActivityRecord) => void;
+  /** Shown when Roost opened this list. */
+  onBack?: () => void;
 }) {
   const [feed, setFeed] = useState<ActivityFeed>(fixture ?? EMPTY_FEED);
   const [ready, setReady] = useState(!!fixture);
@@ -294,17 +297,24 @@ export function ActivityView({
       title="Activity"
       subtitle="The home for running work: what is going, what needs you, and what finished. Long work keeps going when you switch chats or screens."
       actions={
-        feed.done.length > 0 || undo ? (
-          undo ? (
+        <>
+          {onBack && (
+            <Button size="small" onClick={onBack}>
+              Back to Roost
+            </Button>
+          )}
+          {undo ? (
             <Button size="small" onClick={() => void undoClear()}>
               Undo
             </Button>
           ) : (
-            <Button size="small" onClick={() => void clear()}>
-              Clear finished
-            </Button>
-          )
-        ) : undefined
+            feed.done.length > 0 && (
+              <Button size="small" onClick={() => void clear()}>
+                Clear finished
+              </Button>
+            )
+          )}
+        </>
       }
     >
       <SearchField

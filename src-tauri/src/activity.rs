@@ -628,7 +628,7 @@ fn chats(state: &AppState) -> Vec<View> {
         .collect()
 }
 
-fn unix_ms(iso: &str) -> Option<i64> {
+pub(crate) fn unix_ms(iso: &str) -> Option<i64> {
     chrono::DateTime::parse_from_rfc3339(iso)
         .ok()
         .map(|t| t.timestamp_millis())

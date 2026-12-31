@@ -189,6 +189,10 @@ fn load_time(first_word: Option<std::time::Duration>, prompt_ns: Option<u64>) ->
 
 #[derive(Deserialize, Debug)]
 struct StreamChoice {
+    // This harness consumes one completion. Older compatible servers omit
+    // the choice index; keep treating those responses as choice zero.
+    #[serde(default)]
+    index: Option<usize>,
     #[serde(default)]
     delta: Delta,
     #[serde(default)]
@@ -716,6 +720,10 @@ impl OpenAiCompat {
                 )
                 .json(&body)
                 .send();
+            let request = async {
+                crate::usage::request_started();
+                request.await
+            };
             tokio::pin!(request);
             let res = tokio::select! {
                 biased;
@@ -782,11 +790,23 @@ impl OpenAiCompat {
                 _ = ollama::wait_cancelled(cancel) => return Err(ollama::cancelled()),
                 next = stream.next() => next,
             };
-            let Some(bytes) = next else { break };
+            let Some(bytes) = next else {
+                // A finish reason does not make a partial trailing SSE line
+                // safe to ignore: it may contain an error or more tool data.
+                if !buf.iter().all(u8::is_ascii_whitespace) {
+                    return Err(AppError::Other(
+                        "server stream ended with an unterminated line".into(),
+                    ));
+                }
+                break;
+            };
             buf.extend_from_slice(&bytes?);
             while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
                 let line: Vec<u8> = buf.drain(..=pos).collect();
-                let line = String::from_utf8_lossy(&line);
+                // Never repair wire bytes inside text or tool arguments: a
+                // replacement character could turn corruption into a valid call.
+                let line = std::str::from_utf8(&line)
+                    .map_err(|e| AppError::Other(format!("invalid UTF-8 in server stream: {e}")))?;
                 let Some(data) = line.trim().strip_prefix("data:") else {
                     continue;
                 };
@@ -799,6 +819,19 @@ impl OpenAiCompat {
                     .map_err(|e| AppError::Other(format!("bad stream chunk: {e}")))?;
                 first_word.get_or_insert_with(|| started.elapsed());
                 timings = chunk.timings.or(timings);
+                // Usage is cumulative, so publish the latest snapshot before
+                // handling an error or EOF rather than waiting for completion.
+                if let Some(u) = chunk.usage {
+                    completion_tokens = u.completion_tokens.or(completion_tokens);
+                    prompt_tokens = u.prompt_tokens.or(prompt_tokens);
+                    cost = u.cost.or(cost);
+                    on_chunk(ChatChunk {
+                        eval_count: completion_tokens,
+                        prompt_eval_count: prompt_tokens,
+                        cost,
+                        ..Default::default()
+                    })?;
+                }
                 if let Some(err) = chunk.error {
                     let msg = err
                         .get("message")
@@ -807,12 +840,10 @@ impl OpenAiCompat {
                     let msg = msg.unwrap_or_else(|| err.to_string());
                     return Err(unreadable_reply(&msg).unwrap_or(AppError::Other(msg)));
                 }
-                if let Some(u) = chunk.usage {
-                    completion_tokens = u.completion_tokens.or(completion_tokens);
-                    prompt_tokens = u.prompt_tokens.or(prompt_tokens);
-                    cost = u.cost.or(cost);
-                }
                 for choice in chunk.choices {
+                    if choice.index.unwrap_or(0) != 0 {
+                        continue;
+                    }
                     if let Some(thinking) = choice
                         .delta
                         .reasoning_content
@@ -855,7 +886,11 @@ impl OpenAiCompat {
                     }
                     if let Some(reason) = choice.finish_reason.filter(|s| !s.is_empty()) {
                         completed = true;
-                        done_reason = Some(reason);
+                        // A later parser-generated finish marker cannot undo
+                        // an explicit output limit, even without usage data.
+                        if done_reason.as_deref() != Some("length") {
+                            done_reason = Some(reason);
+                        }
                     }
                 }
             }
@@ -1816,5 +1851,332 @@ mod tests {
                 assert_eq!(done.as_deref(), Some("length"));
             }
         }
+    }
+    #[tokio::test]
+    async fn later_finish_marker_cannot_erase_stream_output_limit() {
+        for later in ["stop", "tool_calls"] {
+            for used in [None, Some(3)] {
+                let body = format!(
+                    "data: {}\n\ndata: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+                    json!({"choices":[{"delta":{},"finish_reason":"length"}]}),
+                    json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"write","function":{"name":"write_file","arguments":"{}"}}]},"finish_reason":later}]}),
+                    json!({"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":used}})
+                );
+                let url = serve_once(Box::leak(body.into_boxed_str())).await;
+                let mut calls = Vec::new();
+                let mut stats = crate::ollama::TurnStats::default();
+                OpenAiCompat::new(url, None)
+                    .chat_stream(
+                        "m",
+                        &[],
+                        None,
+                        &GenParams {
+                            num_predict: Some(32),
+                            ..Default::default()
+                        },
+                        &AtomicBool::new(false),
+                        |chunk| {
+                            stats.observe(&chunk);
+                            if let Some(m) = chunk.message {
+                                calls.extend(m.tool_calls.unwrap_or_default());
+                            }
+                            Ok(())
+                        },
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(stats.done_reason.as_deref(), Some("length"));
+                assert!(
+                    calls.is_empty(),
+                    "truncated calls must never leave the client"
+                );
+                assert_eq!(stats.prompt_eval_count, Some(10));
+                assert_eq!(stats.eval_count, used);
+            }
+        }
+    }
+    // Use raw bytes: a String fixture would hide the malformed wire encoding.
+    async fn serve_raw_stream(body: Vec<u8>) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut req = [0u8; 16384];
+            assert!(sock.read(&mut req).await.unwrap() > 0);
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            sock.write_all(header.as_bytes()).await.unwrap();
+            sock.write_all(&body).await.unwrap();
+        });
+        format!("http://{addr}/v1")
+    }
+
+    #[tokio::test]
+    async fn malformed_utf8_aborts_stream_and_withholds_all_pending_calls() {
+        for invalid in [vec![0xff], vec![0xc3], vec![0xe2, 0x28, 0xa1]] {
+            for in_tool in [true, false] {
+                let prefix = format!(
+                    "data: {}\n\ndata: {}\n\n",
+                    json!({"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":3}}),
+                    json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"first","function":{"name":"write_file","arguments":"{\"path\":\"first.txt\",\"content\":\"valid\"}"}}]}}]})
+                );
+                let mut body = prefix.into_bytes();
+                let corrupt = if in_tool {
+                    json!({"choices":[{"delta":{"tool_calls":[{"index":1,"id":"second","function":{"name":"write_file","arguments":"{\"path\":\"second.txt\",\"content\":\"WIRE_MARKER\"}"}}]},"finish_reason":"tool_calls"}]})
+                } else {
+                    json!({"choices":[{"delta":{"content":"WIRE_MARKER"},"finish_reason":"tool_calls"}]})
+                };
+                let line = format!("data: {corrupt}\n\ndata: [DONE]\n\n");
+                let (before, after) = line.split_once("WIRE_MARKER").unwrap();
+                body.extend_from_slice(before.as_bytes());
+                body.extend_from_slice(&invalid);
+                body.extend_from_slice(after.as_bytes());
+                let url = serve_raw_stream(body).await;
+                let mut calls = Vec::new();
+                let mut text = String::new();
+                let mut completed = false;
+                let mut stats = crate::ollama::TurnStats::default();
+                let result = OpenAiCompat::new(url, None)
+                    .chat_stream(
+                        "m",
+                        &[],
+                        None,
+                        &GenParams::default(),
+                        &AtomicBool::new(false),
+                        |chunk| {
+                            stats.observe(&chunk);
+                            completed |= chunk.done;
+                            if let Some(m) = chunk.message {
+                                calls.extend(m.tool_calls.unwrap_or_default());
+                                text.push_str(&m.content);
+                            }
+                            Ok(())
+                        },
+                    )
+                    .await;
+                assert!(
+                    result.is_err(),
+                    "malformed encoding must not become executable JSON"
+                );
+                assert!(result.unwrap_err().to_string().contains("UTF-8"));
+                assert!(
+                    calls.is_empty(),
+                    "even earlier valid calls must stay withheld"
+                );
+                assert!(text.is_empty(), "do not publish silently repaired text");
+                assert!(!completed);
+                assert_eq!(stats.prompt_eval_count, Some(12));
+                assert_eq!(stats.eval_count, Some(3));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn valid_unicode_and_literal_replacement_character_are_preserved() {
+        let expected = "café 日本語 🐧 �";
+        let arguments = json!({"path":"unicode.txt","content":expected}).to_string();
+        let body = format!(
+            "data: {}\n\ndata: [DONE]\n\n",
+            json!({"choices":[{"delta":{
+            "content":expected,"tool_calls":[{"index":0,"id":"unicode","function":{"name":"write_file","arguments":arguments}}]
+        },"finish_reason":"tool_calls"}]})
+        );
+        let url = serve_raw_stream(body.into_bytes()).await;
+        let mut calls = Vec::new();
+        let mut text = String::new();
+        OpenAiCompat::new(url, None)
+            .chat_stream(
+                "m",
+                &[],
+                None,
+                &GenParams::default(),
+                &AtomicBool::new(false),
+                |chunk| {
+                    if let Some(m) = chunk.message {
+                        text.push_str(&m.content);
+                        calls.extend(m.tool_calls.unwrap_or_default());
+                    }
+                    Ok(())
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(text, expected);
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].function.arguments["content"], expected);
+    }
+    #[tokio::test]
+    async fn eof_with_unterminated_tail_withholds_calls_despite_finish_reason() {
+        for tail in [
+            b"data: {\"error\":{\"message\":\"failed\"}}".as_slice(),
+            b"data: {\"choices\":[",
+            b"data: [DONE]",
+            b"data: \xff",
+        ] {
+            let prefix = format!(
+                "data: {}\n\n",
+                json!({
+                    "choices":[{"delta":{"tool_calls":[{"index":0,"id":"pending","function":{"name":"write_file","arguments":"{}"}}]},"finish_reason":"tool_calls"}],
+                    "usage":{"prompt_tokens":17,"completion_tokens":4}
+                })
+            );
+            let mut body = prefix.into_bytes();
+            body.extend_from_slice(tail);
+            let url = serve_raw_stream(body).await;
+            let mut calls = Vec::new();
+            let mut completed = false;
+            let mut stats = crate::ollama::TurnStats::default();
+            let result = OpenAiCompat::new(url, None)
+                .chat_stream(
+                    "m",
+                    &[],
+                    None,
+                    &GenParams::default(),
+                    &AtomicBool::new(false),
+                    |chunk| {
+                        stats.observe(&chunk);
+                        completed |= chunk.done;
+                        if let Some(m) = chunk.message {
+                            calls.extend(m.tool_calls.unwrap_or_default());
+                        }
+                        Ok(())
+                    },
+                )
+                .await;
+            assert!(
+                result.is_err(),
+                "a finish reason cannot hide an unterminated tail"
+            );
+            assert!(result.unwrap_err().to_string().contains("unterminated"));
+            assert!(calls.is_empty());
+            assert!(!completed);
+            assert_eq!(stats.prompt_eval_count, Some(17));
+            assert_eq!(stats.eval_count, Some(4));
+        }
+    }
+
+    #[tokio::test]
+    async fn complete_finish_with_clean_eof_still_dispatches_calls() {
+        for (tail, expected_tokens) in [
+            ("", None),
+            (" \t\r", None),
+            (
+                "data: {\"choices\":[],\"usage\":{\"completion_tokens\":5}}\n\n",
+                Some(5),
+            ),
+            ("data: [DONE]\n\n", None),
+        ] {
+            let body = format!(
+                "data: {}\n\n{tail}",
+                json!({"choices":[{"delta":{
+                "tool_calls":[{"index":0,"id":"complete","function":{"name":"write_file","arguments":"{}"}}]
+            },"finish_reason":"tool_calls"}]})
+            );
+            let url = serve_raw_stream(body.into_bytes()).await;
+            let mut calls = Vec::new();
+            let mut completed = false;
+            let mut stats = crate::ollama::TurnStats::default();
+            OpenAiCompat::new(url, None)
+                .chat_stream(
+                    "m",
+                    &[],
+                    None,
+                    &GenParams::default(),
+                    &AtomicBool::new(false),
+                    |chunk| {
+                        stats.observe(&chunk);
+                        completed |= chunk.done;
+                        if let Some(m) = chunk.message {
+                            calls.extend(m.tool_calls.unwrap_or_default());
+                        }
+                        Ok(())
+                    },
+                )
+                .await
+                .unwrap();
+            assert!(completed);
+            assert_eq!(calls.len(), 1);
+            assert_eq!(stats.eval_count, expected_tokens);
+        }
+    }
+    #[tokio::test]
+    async fn alternate_choices_do_not_contaminate_selected_response() {
+        let body = format!(
+            "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+            json!({"choices":[
+                {"index":1,"delta":{"content":"wrong","reasoning_content":"wrong reasoning","tool_calls":[{"index":0,"id":"other","function":{"name":"write_file","arguments":"{}"}}]},"finish_reason":"length"},
+                {"index":0,"delta":{"content":"Selected","reasoning_content":"selected reasoning","tool_calls":[{"index":0,"id":"selected","function":{"name":"read_","arguments":"{\"path\":"}}]}}
+            ]}),
+            json!({"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"file","arguments":"\"a.txt\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":17,"completion_tokens":5}})
+        );
+        let url = serve_raw_stream(body.into_bytes()).await;
+        let mut text = String::new();
+        let mut thinking = String::new();
+        let mut calls = Vec::new();
+        let mut stats = crate::ollama::TurnStats::default();
+        OpenAiCompat::new(url, None)
+            .chat_stream(
+                "m",
+                &[],
+                None,
+                &GenParams::default(),
+                &AtomicBool::new(false),
+                |chunk| {
+                    stats.observe(&chunk);
+                    if let Some(m) = chunk.message {
+                        text.push_str(&m.content);
+                        thinking.push_str(&m.thinking);
+                        calls.extend(m.tool_calls.unwrap_or_default());
+                    }
+                    Ok(())
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(text, "Selected");
+        assert_eq!(thinking, "selected reasoning");
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].id.as_deref(), Some("selected"));
+        assert_eq!(calls[0].function.name, "read_file");
+        assert_eq!(calls[0].function.arguments, json!({"path":"a.txt"}));
+        assert_eq!(stats.done_reason.as_deref(), Some("tool_calls"));
+        assert_eq!(stats.prompt_eval_count, Some(17));
+        assert_eq!(stats.eval_count, Some(5));
+    }
+
+    #[tokio::test]
+    async fn alternate_choice_finish_cannot_complete_interrupted_primary() {
+        let body = format!(
+            "data: {}\n\ndata: {}\n\n",
+            json!({"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"pending","function":{"name":"write_file","arguments":"{}"}}]}}]}),
+            json!({"choices":[{"index":1,"delta":{},"finish_reason":"stop"}]})
+        );
+        let url = serve_raw_stream(body.into_bytes()).await;
+        let mut completed = false;
+        let mut calls = Vec::new();
+        let result = OpenAiCompat::new(url, None)
+            .chat_stream(
+                "m",
+                &[],
+                None,
+                &GenParams::default(),
+                &AtomicBool::new(false),
+                |chunk| {
+                    completed |= chunk.done;
+                    if let Some(m) = chunk.message {
+                        calls.extend(m.tool_calls.unwrap_or_default());
+                    }
+                    Ok(())
+                },
+            )
+            .await;
+        assert!(
+            result.is_err(),
+            "another choice cannot finish the primary response"
+        );
+        assert!(calls.is_empty());
+        assert!(!completed);
     }
 }

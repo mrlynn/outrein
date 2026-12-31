@@ -33,6 +33,9 @@ pub struct RevertReport {
     pub restored: Vec<String>,
     pub removed: Vec<String>,
     pub skipped: Vec<String>,
+    /// Files that changed after this turn. When there are any, nothing was
+    /// restored: the person has to say that losing those changes is fine.
+    pub changed: Vec<String>,
     pub summary: String,
 }
 
@@ -85,14 +88,22 @@ pub fn save(
     tool_call_id: &str,
     snap: &Snapshot,
 ) -> AppResult<()> {
-    let already: Option<i64> = conn
+    let already: Option<Option<String>> = conn
         .query_row(
-            "SELECT 1 FROM checkpoints WHERE conversation_id = ?1 AND message_id = ?2 AND path = ?3 LIMIT 1",
+            "SELECT after_hash FROM checkpoints WHERE conversation_id = ?1 AND message_id = ?2 AND path = ?3 LIMIT 1",
             params![conversation_id, message_id, snap.relative],
             |r| r.get(0),
         )
         .optional()?;
-    if already.is_some() {
+    if let Some(after) = already {
+        // Someone else changed the file between two edits of this turn.
+        if after.is_some_and(|h| h != look_of(snap.bytes.as_deref())) {
+            conn.execute(
+                "UPDATE checkpoints SET after_hash = ?4
+                 WHERE conversation_id = ?1 AND message_id = ?2 AND path = ?3",
+                params![conversation_id, message_id, snap.relative, MIXED],
+            )?;
+        }
         return Ok(());
     }
     conn.execute(
@@ -107,6 +118,54 @@ pub fn save(
             snap.existed,
             snap.bytes,
             chrono::Utc::now().to_rfc3339(),
+        ],
+    )?;
+    Ok(())
+}
+
+/// `after_hash` for a file that others changed while the turn was running.
+const MIXED: &str = "mixed";
+
+/// A short stand-in for a file's contents, or for there being no file.
+fn look_of(bytes: Option<&[u8]>) -> String {
+    use sha2::{Digest, Sha256};
+    bytes.map_or_else(|| "gone".into(), |b| format!("{:x}", Sha256::digest(b)))
+}
+
+/// [`look_of`] the file on disk. Anything that isn't a plain file, or can't be
+/// read, looks like nothing a turn leaves behind.
+fn look_at(workspace: &Path, relative: &str) -> String {
+    let Ok(target) = safe_target(workspace, relative) else {
+        return "unreadable".into();
+    };
+    match std::fs::symlink_metadata(&target) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => look_of(None),
+        Ok(meta) if meta.is_file() => {
+            std::fs::read(&target).map_or_else(|_| "unreadable".into(), |b| look_of(Some(&b)))
+        }
+        _ => "unreadable".into(),
+    }
+}
+
+/// Notes what `relative` looks like after an edit, so a later revert can tell
+/// whether it has changed since.
+pub fn record_after(
+    conn: &Connection,
+    conversation_id: &str,
+    message_id: &str,
+    workspace: &Path,
+    relative: &str,
+) -> AppResult<()> {
+    conn.execute(
+        "UPDATE checkpoints SET after_hash = ?4
+         WHERE conversation_id = ?1 AND message_id = ?2 AND path = ?3
+           AND (after_hash IS NULL OR after_hash != ?5)",
+        params![
+            conversation_id,
+            message_id,
+            relative,
+            look_at(workspace, relative),
+            MIXED
         ],
     )?;
     Ok(())
@@ -143,16 +202,57 @@ pub fn list_turns(conn: &Connection, conversation_id: &str) -> AppResult<Vec<Tur
 }
 
 struct Row {
+    rowid: i64,
+    after: Option<String>,
     path: String,
     existed: bool,
     content: Option<Vec<u8>>,
 }
 
-/// Restores every file this turn changed back to its first snapshot.
+/// Whether restoring `row` would lose changes made after its turn.
+fn changed_since(
+    conn: &Connection,
+    conversation_id: &str,
+    message_id: &str,
+    workspace: &Path,
+    row: &Row,
+) -> AppResult<bool> {
+    let now = look_at(workspace, &row.path);
+    let restored = look_of(row.existed.then(|| row.content.as_deref().unwrap_or(&[])));
+    if now == restored {
+        return Ok(false);
+    }
+    if let Some(after) = &row.after {
+        return Ok(*after != now);
+    }
+    // Saved before the app kept `after_hash`: a later turn's edit still shows.
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM checkpoints
+         WHERE conversation_id = ?1 AND message_id != ?2 AND path = ?3
+           AND rowid > ?4 AND reverted = 0)",
+        params![conversation_id, message_id, row.path, row.rowid],
+        |r| r.get(0),
+    )?)
+}
+
+/// [`revert_turn_with`] as the app first asks for it.
+#[cfg(test)]
 pub fn revert_turn(
     conn: &Connection,
     conversation_id: &str,
     message_id: &str,
+) -> AppResult<RevertReport> {
+    revert_turn_with(conn, conversation_id, message_id, false)
+}
+
+/// Restores every file this turn changed back to its first snapshot. When any
+/// of them has changed since, it changes nothing and lists those, unless
+/// `overwrite` says that losing the later changes is fine.
+pub fn revert_turn_with(
+    conn: &Connection,
+    conversation_id: &str,
+    message_id: &str,
+    overwrite: bool,
 ) -> AppResult<RevertReport> {
     let role: Option<String> = conn
         .query_row(
@@ -181,7 +281,7 @@ pub fn revert_turn(
     };
     let workspace = PathBuf::from(workspace);
     let mut stmt = conn.prepare(
-        "SELECT path, existed, content FROM checkpoints
+        "SELECT path, existed, content, rowid, after_hash FROM checkpoints
          WHERE conversation_id = ?1 AND message_id = ?2 ORDER BY rowid ASC",
     )?;
     let rows = stmt.query_map(params![conversation_id, message_id], |r| {
@@ -189,23 +289,37 @@ pub fn revert_turn(
             path: r.get(0)?,
             existed: r.get(1)?,
             content: r.get(2)?,
+            rowid: r.get(3)?,
+            after: r.get(4)?,
         })
     })?;
     let mut report = RevertReport {
         restored: Vec::new(),
         removed: Vec::new(),
         skipped: Vec::new(),
+        changed: Vec::new(),
         summary: String::new(),
     };
-    let mut seen = Vec::new();
-    let mut any = false;
+    let mut files: Vec<Row> = Vec::new();
     for row in rows {
         let row = row?;
-        any = true;
-        if seen.contains(&row.path) {
+        if files.iter().any(|f| f.path == row.path) {
             continue;
         }
-        seen.push(row.path.clone());
+        if !overwrite && changed_since(conn, conversation_id, message_id, &workspace, &row)? {
+            report.changed.push(row.path.clone());
+        }
+        files.push(row);
+    }
+    if !report.changed.is_empty() {
+        report.summary = format!(
+            "Nothing was restored. Changed since this turn: {}.",
+            report.changed.join(", ")
+        );
+        return Ok(report);
+    }
+    let any = !files.is_empty();
+    for row in files {
         match apply(&workspace, &row) {
             Ok(Change::Restored) => {
                 mark(conn, conversation_id, message_id, &row.path)?;
@@ -447,6 +561,121 @@ mod tests {
         assert_eq!(std::fs::read(ws.join("keep.txt")).unwrap(), b"original");
         assert!(again.removed.contains(&"sub/new.txt".to_string()));
 
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    /// One edit of a turn, the way the agent makes it.
+    fn edit(conn: &Connection, ws: &Path, conv: &str, msg: &str, path: &str, text: &str) {
+        let snap = capture(ws, "write_file", &json!({"path": path}))
+            .unwrap()
+            .unwrap();
+        save(conn, conv, msg, "c", &snap).unwrap();
+        std::fs::write(ws.join(path), text).unwrap();
+        record_after(conn, conv, msg, ws, path).unwrap();
+    }
+
+    #[test]
+    fn asks_before_losing_changes_made_after_the_turn() {
+        let ws = workspace();
+        let read = |p: &str| std::fs::read_to_string(ws.join(p)).unwrap();
+        std::fs::write(ws.join("a.txt"), "original").unwrap();
+        std::fs::write(ws.join("b.txt"), "original").unwrap();
+        let conn = db::open_in_memory().unwrap();
+        let (conv, msg) = turn(&conn, &ws);
+        for path in ["a.txt", "b.txt", "new.txt"] {
+            edit(&conn, &ws, &conv, &msg, path, "agent");
+        }
+        std::fs::write(ws.join("a.txt"), "mine").unwrap();
+        std::fs::write(ws.join("new.txt"), "mine too").unwrap();
+
+        // Nothing moves, not even the file that is as the turn left it.
+        let report = revert_turn(&conn, &conv, &msg).unwrap();
+        assert_eq!(report.changed, ["a.txt", "new.txt"]);
+        assert!(report.restored.is_empty() && report.removed.is_empty());
+        assert_eq!(
+            (read("a.txt"), read("b.txt"), read("new.txt")),
+            ("mine".into(), "agent".into(), "mine too".into())
+        );
+        assert!(!list_turns(&conn, &conv).unwrap()[0].reverted);
+
+        let report = revert_turn_with(&conn, &conv, &msg, true).unwrap();
+        assert!(report.changed.is_empty());
+        assert_eq!(read("a.txt"), "original");
+        assert!(!ws.join("new.txt").exists());
+        // Already as it was: nothing to lose, so nothing to ask.
+        assert!(revert_turn(&conn, &conv, &msg).unwrap().changed.is_empty());
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_later_turn_counts_as_a_change_even_for_old_snapshots() {
+        for old in [false, true] {
+            let ws = workspace();
+            std::fs::write(ws.join("a.txt"), "original").unwrap();
+            let conn = db::open_in_memory().unwrap();
+            let (conv, first) = turn(&conn, &ws);
+            edit(&conn, &ws, &conv, &first, "a.txt", "one");
+            let second = db::insert_message(&conn, &conv, "user", "more", None).unwrap();
+            edit(&conn, &ws, &conv, &second.id, "a.txt", "two");
+            if old {
+                conn.execute("UPDATE checkpoints SET after_hash = NULL", [])
+                    .unwrap();
+            }
+            let report = revert_turn(&conn, &conv, &first).unwrap();
+            assert_eq!(report.changed, ["a.txt"]);
+            // Newest first needs no question.
+            for msg in [&second.id, &first] {
+                let report = revert_turn(&conn, &conv, msg).unwrap();
+                assert!(report.changed.is_empty(), "{report:?}");
+            }
+            assert_eq!(
+                std::fs::read_to_string(ws.join("a.txt")).unwrap(),
+                "original"
+            );
+            let _ = std::fs::remove_dir_all(&ws);
+        }
+    }
+
+    #[test]
+    fn snapshots_from_before_the_upgrade_still_revert() {
+        let ws = workspace();
+        std::fs::write(ws.join("a.txt"), "agent").unwrap();
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        db::migrate_to(&conn, 56).unwrap();
+        let (conv, msg) = turn(&conn, &ws);
+        let snap = Snapshot {
+            relative: "a.txt".into(),
+            existed: true,
+            bytes: Some(b"original".to_vec()),
+        };
+        conn.execute(
+            "INSERT INTO checkpoints (id, conversation_id, message_id, tool_call_id, path, existed, content, reverted, created_at)
+             VALUES ('k', ?1, ?2, 'c', ?3, 1, ?4, 0, 'then')",
+            params![conv, msg, snap.relative, snap.bytes],
+        )
+        .unwrap();
+        db::migrate(&conn).unwrap();
+        let report = revert_turn(&conn, &conv, &msg).unwrap();
+        assert_eq!(report.restored, ["a.txt"]);
+        assert_eq!(
+            std::fs::read_to_string(ws.join("a.txt")).unwrap(),
+            "original"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn an_edit_of_yours_during_the_turn_is_not_lost_silently() {
+        let ws = workspace();
+        std::fs::write(ws.join("a.txt"), "original").unwrap();
+        let conn = db::open_in_memory().unwrap();
+        let (conv, msg) = turn(&conn, &ws);
+        edit(&conn, &ws, &conv, &msg, "a.txt", "one");
+        std::fs::write(ws.join("a.txt"), "one and mine").unwrap();
+        edit(&conn, &ws, &conv, &msg, "a.txt", "two and mine");
+        let report = revert_turn(&conn, &conv, &msg).unwrap();
+        assert_eq!(report.changed, ["a.txt"]);
         let _ = std::fs::remove_dir_all(&ws);
     }
 

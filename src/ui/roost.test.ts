@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import type { RoostWork } from "../api";
+import { birds, headline, hours, needs, projectDays, spanLabel, spans, summary } from "./roost";
+import { ROOST_NOW as NOW, ROOST_WORK } from "./roostFixture";
+
+const HOUR = 3_600_000;
+const base = ROOST_WORK.find((w) => w.id === "f1")!;
+const make = (w: Partial<RoostWork>): RoostWork => ({ ...base, projectId: null, projectName: null, who: null, startedAt: null, endedAt: null, ...w });
+
+describe("roost", () => {
+  it("puts the longest wait first, and one nobody timed last", () => {
+    expect(needs(ROOST_WORK).map((w) => w.id)).toEqual(["w2", "w1", "dreams"]);
+    expect(headline(ROOST_WORK)).toBe("Three things need you");
+    expect(summary(ROOST_WORK, NOW)).toBe(
+      "Start with New database layout, in Seed catalog. It has waited 42 min. 2 jobs are going by themselves. One failed.",
+    );
+  });
+
+  it("says so plainly when nothing waits or nothing ran", () => {
+    expect(headline([])).toBe("Nothing needs you");
+    expect(summary([], NOW)).toMatch(/you'll see it here/);
+    expect(summary([base], NOW)).toBe("One job ended today.");
+  });
+
+  it("always has Outrein on the branch, then those who need you", () => {
+    expect(birds([]).map((b) => [b.name, b.status, b.lit])).toEqual([["Outrein", "Quiet today", false]]);
+    const flock = birds(ROOST_WORK);
+    expect(flock.map((b) => b.name)).toEqual(["Outrein", "Wren", "Rook", "Scout"]);
+    expect(flock[0].status).toBe("2 waiting, 2 working");
+    expect(flock[2].lit).toBe(false);
+  });
+
+  it("orders projects by the longest wait, then what is going, and keeps loose work last", () => {
+    expect(projectDays(ROOST_WORK, NOW).map((d) => d.name)).toEqual(["Seed catalog", "Newsletter", "Site refresh", "Other work"]);
+  });
+
+  it("splits a wait from the work before it", () => {
+    const [worked, waits] = spans(ROOST_WORK.find((w) => w.id === "w2")!, NOW - 6 * HOUR, NOW);
+    expect([worked.tone, waits.tone]).toEqual(["finished", "waiting"]);
+    expect(worked.to).toBe(waits.from);
+    expect(waits.to).toBe(NOW);
+    expect(spanLabel(worked)).toContain("New database layout, worked");
+    expect(spanLabel(waits)).toContain("waiting for you, since");
+  });
+
+  it("doesn't let an old wait stretch the day", () => {
+    const old = make({ stage: "waiting", startedAt: NOW - 72 * HOUR, since: NOW - 48 * HOUR });
+    const { from, to } = hours([old], NOW);
+    expect(to - from).toBeLessThanOrEqual(3 * HOUR);
+    const drawn = spans(old, from, to);
+    expect(drawn.map((s) => [s.tone, s.from])).toEqual([["waiting", from]]);
+  });
+
+  it("gives work at the same time a row of its own", () => {
+    const a = make({ id: "a", startedAt: NOW - 3 * HOUR, endedAt: NOW - HOUR });
+    const b = make({ id: "b", startedAt: NOW - 2 * HOUR, endedAt: NOW - HOUR / 2 });
+    const c = make({ id: "c", startedAt: NOW - HOUR, endedAt: NOW });
+    const [lane] = projectDays([a, b, c], NOW)[0].lanes;
+    expect(lane.rows.map((r) => r.map((s) => s.work.id))).toEqual([["a", "c"], ["b"]]);
+  });
+});

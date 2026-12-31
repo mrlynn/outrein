@@ -8,5 +8,9 @@
   <string>To make sure it is you before Pip does something on your Mac.</string>
   <key>NSCameraUsageDescription</key>
   <string>To scan the code on your Mac, and to take a photo when you want to show Pip something.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>To hear what you say to Pip, only while you dictate.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>To write down what you say to Pip. It happens on this phone, and the sound is not kept.</string>
 </dict>
 </plist>

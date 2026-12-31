@@ -121,6 +121,7 @@ mod releases;
 pub mod rename;
 mod repo_map;
 mod repro;
+mod roost;
 mod roster;
 mod router;
 mod rules;
@@ -143,6 +144,8 @@ mod steplimit;
 mod subagent;
 mod synthesis;
 mod tables;
+mod talktime;
+mod talkvoice;
 mod tauri_events;
 mod telemetry;
 #[cfg(all(test, unix))]
@@ -1130,6 +1133,102 @@ async fn wake_model(state: State<'_, AppState>, model: String) -> AppResult<()> 
     wake(&state, &model).await
 }
 
+/// The small Talk model: here, on its way, and whether it can sit beside the main one.
+#[tauri::command]
+fn talk_voice_status(
+    state: State<'_, AppState>,
+    main_bytes: Option<u64>,
+    choice: Option<String>,
+) -> talkvoice::Status {
+    talkvoice::remember(choice.as_deref());
+    talkvoice::status(&state.data_dir, main_bytes.unwrap_or(0))
+}
+
+/// Downloads the voice model on first use of Talk, and waits until it is here.
+#[tauri::command]
+async fn talk_voice_get(state: State<'_, AppState>, choice: Option<String>) -> AppResult<()> {
+    talkvoice::remember(choice.as_deref());
+    talkvoice::get(&state.data_dir, &state.http)
+        .await
+        .map_err(AppError::Other)
+}
+
+/// Loads the voice model and keeps it warm while Talk is open.
+#[tauri::command]
+async fn talk_voice_open(state: State<'_, AppState>, choice: Option<String>) -> AppResult<()> {
+    talkvoice::remember(choice.as_deref());
+    talkvoice::warm(&state.data_dir).await?;
+    // Kokoro loads while the person says the first words, so the reply can start sooner.
+    let dir = state.data_dir.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = speak::natural::warm(&dir).await;
+    });
+    Ok(())
+}
+
+/// Lets the voice model go when Talk ends. Idle sleep would do the same later.
+#[tauri::command]
+async fn talk_voice_close(state: State<'_, AppState>) -> AppResult<()> {
+    talkvoice::cool(&state.data_dir).await;
+    Ok(())
+}
+
+/// A JSON route from the small model, when the cheap rules cannot tell.
+#[tauri::command]
+async fn talk_voice_route(state: State<'_, AppState>, text: String) -> AppResult<String> {
+    talkvoice::route(&state.data_dir, &text).await
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TalkVoiceDelta {
+    text: String,
+}
+
+/// A short spoken reply from the voice model. Chat turns are saved in the chat.
+#[tauri::command]
+async fn talk_voice_reply(
+    state: State<'_, AppState>,
+    conversation_id: Option<String>,
+    text: String,
+    kind: Option<String>,
+    on_event: Channel<TalkVoiceDelta>,
+) -> AppResult<String> {
+    let kind = kind.unwrap_or_else(|| "chat".into());
+    let history = if let Some(id) = conversation_id.as_deref() {
+        let conn = state.db.lock().unwrap();
+        db::list_messages(&conn, id)?
+            .into_iter()
+            .map(|m| (m.role, m.content))
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    if kind == "chat"
+        && let Some(id) = conversation_id.as_deref()
+    {
+        let conn = state.db.lock().unwrap();
+        db::insert_message(&conn, id, "user", &text, None)?;
+    }
+    let reply = talkvoice::reply(&state.data_dir, &history, &text, &kind, |delta| {
+        let _ = on_event.send(TalkVoiceDelta { text: delta.into() });
+    })
+    .await?;
+    if kind == "chat"
+        && let Some(id) = conversation_id.as_deref()
+    {
+        let conn = state.db.lock().unwrap();
+        db::insert_message(
+            &conn,
+            id,
+            "assistant",
+            &reply,
+            Some(talkvoice::current_name()),
+        )?;
+    }
+    Ok(reply)
+}
+
 pub(crate) async fn wake(state: &AppState, model: &str) -> AppResult<()> {
     let (cfg, _) = state.server_of(model)?;
     let (client, name) = state.client_about(model)?;
@@ -1855,13 +1954,20 @@ async fn list_turn_edits(
 }
 
 /// Restores every file the turn changed to the bytes snapshotted before the edit.
+/// Without `overwrite`, it stops and names the files that have changed since.
 #[tauri::command]
 fn revert_turn(
     state: State<'_, AppState>,
     conversation_id: String,
     message_id: String,
+    overwrite: bool,
 ) -> AppResult<checkpoint::RevertReport> {
-    checkpoint::revert_turn(&state.db.lock().unwrap(), &conversation_id, &message_id)
+    checkpoint::revert_turn_with(
+        &state.db.lock().unwrap(),
+        &conversation_id,
+        &message_id,
+        overwrite,
+    )
 }
 
 /// Database and prosody work runs here so a contended lock cannot freeze the window.
@@ -3522,6 +3628,19 @@ async fn activity_feed(app: tauri::AppHandle) -> AppResult<ActivityFeed> {
     .await
 }
 
+/// Today's work and what waits for the person, for the Roost screen.
+/// `day_start` is midnight where the person is, in Unix milliseconds.
+#[tauri::command]
+async fn roost_feed(app: tauri::AppHandle, day_start: i64) -> AppResult<Vec<roost::Work>> {
+    on_worker(app, move |state| {
+        let now = activity::now(state);
+        let conn = state.db.lock().unwrap();
+        activity_log::sync(&conn, &now.jobs)?;
+        roost::outrein(&conn, &now.jobs, day_start)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn activity_seen(app: tauri::AppHandle) -> AppResult<()> {
     on_worker(app, |state| {
@@ -4913,8 +5032,30 @@ async fn dictate_start(
     app: tauri::AppHandle,
     // True ends it at a pause, for a conversation.
     hands_free: Option<bool>,
+    // True keeps listening while Pip speaks, when echo cancellation is there.
+    barge: Option<bool>,
 ) -> AppResult<listen::dictate::Dictation> {
-    listen::dictate::start(&app, hands_free.unwrap_or(false)).await
+    listen::dictate::start(&app, hands_free.unwrap_or(false), barge.unwrap_or(false)).await
+}
+
+/// Whether Talk with Pip can keep listening while he speaks.
+#[tauri::command]
+async fn dictate_barge_ready() -> bool {
+    tauri::async_runtime::spawn_blocking(listen::dictate::barge_ready)
+        .await
+        .unwrap_or(false)
+}
+
+/// Talk says Pip is still speaking, including the gap between sentences.
+#[tauri::command]
+fn dictate_pip_talking(on: bool) {
+    listen::dictate::pip_talking(on);
+}
+
+/// How readily Talk treats room sound as a cut-in: low, normal or high.
+#[tauri::command]
+fn dictate_cut_in_sensitivity(level: String) {
+    listen::dictate::cut_in_sensitivity(&level);
 }
 
 /// Closes the microphone and has the words written.
@@ -4927,6 +5068,39 @@ fn dictate_done() {
 #[tauri::command]
 fn dictate_cancel() {
     listen::dictate::cancel();
+}
+
+/// Keeps the spoken part of a reply that was cut in, marked interrupted.
+#[tauri::command]
+fn talk_keep_spoken(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    message_id: String,
+    content: String,
+) -> AppResult<Message> {
+    let conn = state.db.lock().unwrap();
+    db::revise_message(&conn, &conversation_id, &message_id, &content)
+}
+
+/// The last Talk turn, from the pause to the first sound.
+#[tauri::command]
+fn talk_timing(
+    state: State<'_, AppState>,
+    conversation_id: Option<String>,
+) -> Option<talktime::TalkTiming> {
+    if let Some(id) = conversation_id.as_deref()
+        && let Ok(Some(view)) = crate::trace::latest_for_conversation(&state.db.lock().unwrap(), id)
+        && talktime::trace_belongs(&view.created_at)
+    {
+        talktime::from_trace(&view.steps);
+    }
+    talktime::snapshot()
+}
+
+/// The routing decision for this Talk turn.
+#[tauri::command]
+fn talk_timing_route(route: String) {
+    talktime::routed(&route);
 }
 
 /// Why this computer can't take dictation, if it can't.
@@ -4957,6 +5131,12 @@ async fn speak_start(
 #[tauri::command]
 async fn speak_prepare(app: tauri::AppHandle, text: String, voice: Option<String>, rate: f32) {
     speak::prepare(&app, &text, voice.as_deref(), rate);
+}
+
+/// Loads Pip's voice and pre-renders the fixed Talk lines.
+#[tauri::command]
+async fn speak_warm(app: tauri::AppHandle, voice: Option<String>, rate: f32) {
+    speak::warm(&app, voice, rate).await;
 }
 
 /// The natural voice: here, on its way or missing.
@@ -6090,6 +6270,9 @@ async fn send_message(
     on_event: Channel<ChatEvent>,
 ) -> AppResult<()> {
     let chat = conversation_id.clone();
+    if spoken.unwrap_or(false) {
+        talktime::main_queued(&model, false);
+    }
     let args = agent::RunArgs {
         conversation_id,
         model,
@@ -8339,15 +8522,28 @@ pub fn run() {
             speak_stop,
             speak_voices,
             speak_prepare,
+            speak_warm,
             speak_natural,
             speak_natural_get,
             speak_natural_stop,
             speak_natural_retry,
             speak_natural_remove,
             wake_model,
+            talk_voice_status,
+            talk_voice_get,
+            talk_voice_open,
+            talk_voice_close,
+            talk_voice_route,
+            talk_voice_reply,
             dictate_start,
+            dictate_barge_ready,
+            dictate_pip_talking,
+            dictate_cut_in_sensitivity,
             dictate_done,
             dictate_cancel,
+            talk_keep_spoken,
+            talk_timing,
+            talk_timing_route,
             dictate_problem,
             dictate_get_model,
             get_meeting,
@@ -8696,6 +8892,7 @@ pub fn run() {
             activity_now,
             activity_stop,
             activity_feed,
+            roost_feed,
             activity_seen,
             activity_clear,
             activity_undo_clear,
@@ -9064,6 +9261,7 @@ mod tests {
         let src = include_str!("lib.rs");
         for name in [
             "activity_feed",
+            "roost_feed",
             "activity_seen",
             "list_recipes",
             "list_meetings",

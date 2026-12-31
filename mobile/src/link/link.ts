@@ -97,12 +97,22 @@ export interface Model {
   on: string;
 }
 
+/** One of the Mac's natural voices. */
+export interface Voice {
+  id: string;
+  name: string;
+  /** Such as `en-US`. */
+  language: string;
+}
+
 /** Everyone who can answer without costing money. */
 export interface Choices {
   assistants: Assistant[];
   models: Model[];
   /** The name of the model a new chat gets when nobody picks one. */
   usual: string;
+  /** What the Mac can read aloud with. Absent when it is too old. */
+  voices?: Voice[];
 }
 
 /** Who answers. No assistant is Pip, and no model is the usual one. */

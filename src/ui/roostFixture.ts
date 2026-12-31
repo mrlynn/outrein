@@ -1,0 +1,45 @@
+import type { RoostWork } from "../api";
+import { ASSISTANTS } from "../assistants-fixture";
+
+/** An afternoon, so that the preview and the tests have the same day every time. */
+export const ROOST_NOW = new Date(2026, 11, 31, 14, 20).getTime();
+const at = (h: number, m = 0) => new Date(2026, 11, 31, h, m).getTime();
+
+const who = (id: string) => {
+  const { name, icon, look } = ASSISTANTS.find((a) => a.id === id)!;
+  return { id, name, icon, look };
+};
+
+const GARDEN = { projectId: "p1", projectName: "Seed catalog" };
+const LETTER = { projectId: "p2", projectName: "Newsletter" };
+const SITE = { projectId: "p3", projectName: "Site refresh" };
+
+const work = (w: Partial<RoostWork> & Pick<RoostWork, "id" | "title" | "stage">): RoostWork => ({
+  source: "outrein",
+  who: null,
+  kind: "chat",
+  detail: "",
+  projectId: null,
+  projectName: null,
+  chatId: `chat-${w.id}`,
+  startedAt: null,
+  since: null,
+  endedAt: null,
+  action: null,
+  askId: null,
+  recipeRunId: null,
+  terminal: false,
+  ...w,
+});
+
+export const ROOST_WORK: RoostWork[] = [
+  work({ id: "w1", title: "Spring letter", detail: "Write to spring-letter.md", stage: "waiting", who: who("wren"), ...LETTER, startedAt: at(13, 24), since: at(14, 15), action: "allow", askId: "call-2" }),
+  work({ id: "w2", title: "New database layout", detail: "Run npm run migrate", stage: "waiting", ...GARDEN, startedAt: at(11), since: at(13, 38), action: "allow", askId: "call-1" }),
+  work({ id: "dreams", kind: "sleep", title: "Dream Journal", detail: "3 memory changes to review", stage: "waiting", chatId: null, action: "open" }),
+  work({ id: "r1", title: "Page speed", detail: "Reading the build log", stage: "working", kind: "goal", ...SITE, startedAt: at(13, 10) }),
+  work({ id: "r2", title: "gpt-oss 20B", kind: "download", stage: "working", chatId: null, startedAt: at(13, 50) }),
+  work({ id: "f1", title: "Faster search", detail: "Search answers in 40 ms.", stage: "finished", ...GARDEN, startedAt: at(8, 10), endedAt: at(9, 40) }),
+  work({ id: "f2", title: "Search tests", detail: "Three edge cases to fix.", stage: "finished", who: who("rook"), ...GARDEN, startedAt: at(9, 50), endedAt: at(10, 40) }),
+  work({ id: "f3", title: "What eats aphids?", stage: "finished", who: who("scout"), startedAt: at(10, 5), endedAt: at(10, 25) }),
+  work({ id: "f4", title: "Photo gallery", detail: "It ran out of context.", stage: "failed", ...SITE, startedAt: at(11, 40), endedAt: at(12, 35) }),
+];

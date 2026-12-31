@@ -324,6 +324,13 @@ pub fn pieces(lines: &[String]) -> Vec<String> {
                     held.push(' ');
                 }
                 held.push_str(part);
+                // The first clause goes out alone, so the first sound is sooner.
+                if out.is_empty()
+                    && let Some((clause, rest)) = first_clause(&held)
+                {
+                    out.push(clause);
+                    held = rest;
+                }
                 // Silence is worse than a short start.
                 if out.is_empty() || held.chars().count() >= SHORT {
                     out.push(std::mem::take(&mut held));
@@ -356,6 +363,23 @@ fn sentences(line: &str) -> Vec<&str> {
     out.push(line[from..].trim());
     out.retain(|s| !s.is_empty());
     out
+}
+
+/// The first clause of a sentence, when it is long enough to say on its own.
+fn first_clause(sentence: &str) -> Option<(String, String)> {
+    let text = sentence.trim();
+    let at = text
+        .char_indices()
+        .find_map(|(i, c)| matches!(c, ',' | ';' | ':').then_some(i + c.len_utf8()))?;
+    let clause = text[..at].trim();
+    if clause.chars().count() < 12 {
+        return None;
+    }
+    let rest = text[at..].trim().to_string();
+    if rest.is_empty() {
+        return None;
+    }
+    Some((clause.to_string(), rest))
 }
 
 /// A sentence that is too long, in parts.
@@ -406,6 +430,11 @@ fn cell(made: &mut Made, wanted: &Wanted) -> Arc<OnceCell<Sound>> {
 
 fn loaded() -> bool {
     LAST.lock().unwrap().is_some_and(|t| t.elapsed() < STAYS)
+}
+
+/// Whether the voice was loaded recently enough to speak without a cold start.
+pub fn warm_now() -> bool {
+    loaded()
 }
 
 /// Loads the voice ahead of the first sentence.
@@ -489,12 +518,19 @@ async fn make(base: &str, key: &str, wanted: &Wanted) -> Result<Vec<u8>, String>
             "voice": wanted.voice,
             "speed": wanted.speed,
             "response_format": "wav",
+            "stream": true,
         }))
         .send()
         .await
         .map_err(|e| format!("it didn't answer: {e}"))?;
     let status = res.status();
-    let body = res.bytes().await.map_err(|e| e.to_string())?;
+    // Read as it arrives. Kokoro still finishes a piece before the first bytes
+    // on this engine; a later engine that streams can start sooner.
+    let mut body = Vec::new();
+    let mut res = res;
+    while let Some(chunk) = res.chunk().await.map_err(|e| e.to_string())? {
+        body.extend_from_slice(&chunk);
+    }
     if !status.is_success() || !body.starts_with(b"RIFF") {
         let short: String = String::from_utf8_lossy(&body).chars().take(300).collect();
         return Err(format!("it answered {status}: {short}"));
@@ -509,6 +545,15 @@ mod tests {
 
     fn lines(text: &str) -> Vec<String> {
         text.lines().map(str::to_string).collect()
+    }
+
+    #[test]
+    fn starts_with_the_first_clause_so_the_sound_can_begin() {
+        let got = pieces(&lines(
+            "I'm doing well, thanks for asking about the upload.",
+        ));
+        assert_eq!(got[0], "I'm doing well,");
+        assert!(got.iter().skip(1).any(|p| p.contains("thanks")));
     }
 
     #[test]

@@ -97,6 +97,8 @@ pub fn speak(lines: &[String], voice: Option<&str>, rate: f32) -> bool {
                 let _: () = msg_send![&*line, setVoice: &**v];
             }
             let _: () = msg_send![&*line, setRate: rate];
+            let volume: f32 = if super::ducked() { 0.18 } else { 1.0 };
+            let _: () = msg_send![&*line, setVolume: volume];
             let _: () = msg_send![&*line, setPostUtteranceDelay: REST];
             let _: () = msg_send![&*speaker, speakUtterance: &*line];
         }
@@ -121,15 +123,70 @@ fn player(wav: &[u8]) -> Option<Retained<AnyObject>> {
     }
 }
 
+/// The Mac's own voice, written to a WAV so a fixed line can start at once.
+pub fn render(text: &str, voice: Option<&str>, rate: f32) -> Result<Vec<u8>, String> {
+    let dir = std::env::temp_dir();
+    let stem = format!("outrein-canned-{}", std::process::id());
+    let aiff = dir.join(format!("{stem}.aiff"));
+    let wav = dir.join(format!("{stem}.wav"));
+    let mut say = std::process::Command::new("say");
+    if let Some(id) = voice
+        && let Some(name) = voices().into_iter().find(|v| v.id == id).map(|v| v.name)
+    {
+        say.arg("-v").arg(name);
+    }
+    // macOS calls 0.5 normal; `say` counts words a minute, about 175 then.
+    let words = (rate.clamp(0.3, 0.7) * 350.0).round() as i32;
+    say.args(["-r", &words.to_string(), "-o"])
+        .arg(&aiff)
+        .arg(text);
+    let said = say.status().map_err(|e| e.to_string())?;
+    if !said.success() {
+        return Err("The Mac's voice couldn't make that line.".into());
+    }
+    let converted = std::process::Command::new("afconvert")
+        .args(["-f", "WAVE", "-d", "LEI16"])
+        .arg(&aiff)
+        .arg(&wav)
+        .status()
+        .map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&aiff);
+    if !converted.success() {
+        return Err("The Mac couldn't turn that line into sound.".into());
+    }
+    let bytes = std::fs::read(&wav).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&wav);
+    if bytes.starts_with(b"RIFF") {
+        Ok(bytes)
+    } else {
+        Err("The Mac's voice made no sound file.".into())
+    }
+}
+
 pub fn play(wav: &[u8]) -> bool {
     stop();
     let Some(player) = player(wav) else {
         return false;
     };
+    let volume: f32 = if super::ducked() { 0.18 } else { 1.0 };
     // SAFETY: starts playing and says whether it did.
-    let began: bool = unsafe { msg_send![&*player, play] };
+    let began: bool = unsafe {
+        let _: () = msg_send![&*player, setVolume: volume];
+        msg_send![&*player, play]
+    };
     PLAYER.set(Some(player));
     began
+}
+
+/// Lower the playing voice, or put it back. 0.18 is quiet enough to hear the room.
+pub fn duck(on: bool) {
+    let volume: f32 = if on { 0.18 } else { 1.0 };
+    PLAYER.with_borrow(|p| {
+        if let Some(p) = p {
+            // SAFETY: a plain volume, 0 to 1.
+            let _: () = unsafe { msg_send![&**p, setVolume: volume] };
+        }
+    });
 }
 
 /// Either voice is making a sound.

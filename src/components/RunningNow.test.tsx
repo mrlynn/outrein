@@ -68,18 +68,18 @@ describe("Running now", () => {
     expect(screen.getByText("Nothing is running.")).toBeTruthy();
   });
 
-  it("links to Activity from See all in Activity", async () => {
+  it("links to Roost from See all in Roost", async () => {
     const did = open(RUNNING_JOBS);
-    const link = screen.getByRole("button", { name: "See all in Activity" });
+    const link = screen.getByRole("button", { name: "See all in Roost" });
     expect(link).toBeTruthy();
     await userEvent.click(link);
     expect(did.onClose).toHaveBeenCalled();
     expect(did.onOpenActivity).toHaveBeenCalledTimes(1);
   });
 
-  it("still offers See all in Activity when the list is empty", async () => {
+  it("still offers See all in Roost when the list is empty", async () => {
     const did = open([], []);
-    await userEvent.click(screen.getByRole("button", { name: "See all in Activity" }));
+    await userEvent.click(screen.getByRole("button", { name: "See all in Roost" }));
     expect(did.onClose).toHaveBeenCalled();
     expect(did.onOpenActivity).toHaveBeenCalledTimes(1);
   });

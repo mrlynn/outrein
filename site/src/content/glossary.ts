@@ -277,7 +277,7 @@ export const GLOSSARY: Term[] = [
     kind: "outrein",
     aka: ["Sidebar Library"],
     definition:
-      "The folded sidebar group under Search. Open it for Recipes, Models, Activity, Memory and Connect apps. When Lab is on, Model Lab sits inside it too. It stays folded until you open it, and opens by itself on one of those screens. Dreams, the Dream Journal, is a tab on Memory. ⌘K and the usual shortcuts still reach every item.",
+      "The folded sidebar group under Search. Open it for Recipes, Models, Memory and Connect apps. When Lab is on, Model Lab sits inside it too. It stays folded until you open it, and opens by itself on one of those screens. Dreams, the Dream Journal, is a tab on Memory. ⌘K and the usual shortcuts still reach every item.",
   },
   {
     id: "model-lab",
@@ -313,7 +313,7 @@ export const GLOSSARY: Term[] = [
     term: "Activity",
     kind: "outrein",
     definition:
-      "The home for running work: what is running, what needs you, and what finished, grouped by day. Running now links here with See all in Activity. See [Activity](/docs/activity).",
+      "The home for running work: what is running, what needs you, and what finished, grouped by day. Open it with All activity on Roost. See [Activity](/docs/activity).",
   },
   {
     id: "auto-model",
@@ -437,7 +437,7 @@ export const GLOSSARY: Term[] = [
     term: "Running now",
     kind: "outrein",
     definition:
-      "A compact live list of everything Outrein is working on: chats, goals, Ratchet, Sleep, job kits, probes, downloads and calls. Click the line at the bottom of the sidebar, or press ⇧⌘A. See all in Activity opens [Activity](/docs/activity), the home for running work. See [Running now](/docs/menu-bar#running-now).",
+      "A compact live list of everything Outrein is working on: chats, goals, Ratchet, Sleep, job kits, probes, downloads and calls. Click the line at the bottom of the sidebar, or press ⇧⌘A. See all in Roost opens Roost, where All activity is the [full list](/docs/activity). See [Running now](/docs/menu-bar#running-now).",
   },
   {
     id: "self-check",

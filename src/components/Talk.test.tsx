@@ -29,6 +29,21 @@ describe("the conversation screen", () => {
     expect(on.onCutIn).toHaveBeenCalledTimes(1);
   });
 
+  it("says it is listening while Pip speaks, when cut-in is on", () => {
+    render(<Talk {...base} phase="speaking" hearing said={["Hello there."]} onMute={() => {}} onCutIn={() => {}} onType={() => {}} onEnd={() => {}} />);
+    expect(screen.getByText("Talk to cut in, or click Pip or press Space")).toBeTruthy();
+  });
+
+  it("shows the wait to the first sound when timing is on", () => {
+    render(<Talk {...base} phase="speaking" said={["Hello there."]} timing={{ totalMs: 1380, ttsFirstMs: 1380, transcribeMs: 420 }} onMute={() => {}} onCutIn={() => {}} onType={() => {}} onEnd={() => {}} />);
+    expect(screen.getByText("1.4 s to first sound")).toBeTruthy();
+  });
+
+  it("says Listening while Pip is ducked for possible speech", () => {
+    render(<Talk {...base} phase="speaking" hearing ducked said={["Hello there."]} onMute={() => {}} onCutIn={() => {}} onType={() => {}} onEnd={() => {}} />);
+    expect(screen.getByText("Listening…")).toBeTruthy();
+  });
+
   it("never allows anything with Space, though Allow has the focus", async () => {
     const on = show("asking");
     expect(document.activeElement?.textContent).toBe("Allow once");

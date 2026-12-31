@@ -284,14 +284,23 @@ def main() -> None:
         try:
             first = render_all(tmp / "a")
             second = render_all(tmp / "b")
+            if first != second:
+                raise SystemExit("feathers.py is not deterministic")
+            if OUT.exists() and (OUT / "manifest.json").exists():
+                expected = json.loads((OUT / "manifest.json").read_text())["files"]
+                if first.keys() != expected.keys():
+                    raise SystemExit("feathers.py plate names differ from the manifest")
+                for name, checksum in expected.items():
+                    if digest(OUT / name) != checksum:
+                        raise SystemExit(f"checked-in plate does not match manifest: {name}")
+                    with Image.open(tmp / "a" / name) as generated, Image.open(OUT / name) as stored:
+                        if generated.size != stored.size or not np.array_equal(
+                            np.asarray(generated.convert("RGBA")),
+                            np.asarray(stored.convert("RGBA")),
+                        ):
+                            raise SystemExit(f"feathers.py pixels differ from checked-in plate: {name}")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-        if first != second:
-            raise SystemExit("feathers.py is not deterministic")
-        if OUT.exists() and (OUT / "manifest.json").exists():
-            expected = json.loads((OUT / "manifest.json").read_text())["files"]
-            if first != expected:
-                raise SystemExit("feathers.py output does not match the checked-in plates")
         print("feathers.py: deterministic")
         return
     hashes = render_all(args.out)

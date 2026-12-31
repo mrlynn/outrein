@@ -1,0 +1,6 @@
+- **Typing can't approve a tool call.** When an approval arrives while you are writing, your cursor stays where it is. Return and Space answer the card only once you move to it.
+- **Revert this turn asks before losing later work.** If a file has changed since the turn, Outrein names it and waits for your answer.
+- **Secrets in a new folder stay out of commits.** Every file in the folder is checked, not just the folder's name. File names with accents or brackets now commit too.
+- **Command rules can't be tricked by comments or odd quoting.** A line that could hide a second command now asks, even when a rule allows the first one.
+- **Sandboxed commands can't change git's settings or hooks.** Those decide which programs git runs outside the sandbox. Commands such as `git config` still work once you approve them. The agent's file tools can't change these files either.
+- **Goals started in a folder inside a repository can be discarded.** Merging one also cleans up its worktree and branch.

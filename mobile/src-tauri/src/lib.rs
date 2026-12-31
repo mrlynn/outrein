@@ -5,6 +5,7 @@ mod bag;
 mod keep;
 mod keeper;
 mod shared;
+mod voice;
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -236,6 +237,14 @@ pub fn run() {
         bag_send,
         shared_read,
         shared_drop,
+        voice::voice_can,
+        voice::voice_listen,
+        voice::voice_done,
+        voice::voice_cancel,
+        voice::voice_fetch,
+        voice::voice_play,
+        voice::voice_speak,
+        voice::voice_quiet,
         link_person,
         link_please
     ])

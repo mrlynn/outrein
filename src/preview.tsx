@@ -108,6 +108,8 @@ import { MeetingNotes } from "./components/MeetingNotes";
 import { MeetingsView } from "./components/MeetingsView";
 import { Sidebar, type Section } from "./components/Sidebar";
 import { RunningNow } from "./components/RunningNow";
+import { RoostView } from "./components/RoostView";
+import { ROOST_NOW, ROOST_WORK } from "./ui/roostFixture";
 import { ActivityView } from "./components/ActivityView";
 import { QuitConfirm } from "./components/QuitConfirm";
 import { ACTIVITY_FEED, QUIT_JOBS } from "./ui/activityFeedFixture";
@@ -2274,6 +2276,8 @@ type Screen =
   | "meetings-search"
   | "meetings-empty"
   | "activity"
+  | "roost"
+  | "roost-quiet"
   | "activity-failed"
   | "activity-quit"
   | "attach"
@@ -2282,8 +2286,13 @@ type Screen =
   | "talk-listening"
   | "talk-thinking"
   | "talk-speaking"
+  | "talk-hearing"
+  | "talk-ducked"
   | "talk-asking"
   | "talk-muted"
+  | "talk-working"
+  | "talk-timing"
+  | "talk-voice-settings"
   | "read-aloud"
   | "read-aloud-settings"
   | "modes"
@@ -2631,6 +2640,8 @@ function screenFromHash(): Screen {
     case "meetings":
     case "meetings-search":
     case "meetings-empty":
+    case "roost":
+    case "roost-quiet":
     case "activity":
     case "activity-failed":
     case "activity-quit":
@@ -2640,8 +2651,13 @@ function screenFromHash(): Screen {
     case "talk-listening":
     case "talk-thinking":
     case "talk-speaking":
+    case "talk-hearing":
+    case "talk-ducked":
     case "talk-asking":
     case "talk-muted":
+    case "talk-working":
+    case "talk-timing":
+    case "talk-voice-settings":
     case "read-aloud":
     case "read-aloud-settings":
     case "modes":
@@ -2934,8 +2950,13 @@ function sectionFor(screen: Screen): Section {
     case "talk-listening":
     case "talk-thinking":
     case "talk-speaking":
+    case "talk-hearing":
+    case "talk-ducked":
     case "talk-asking":
     case "talk-muted":
+    case "talk-working":
+    case "talk-timing":
+    case "talk-voice-settings":
     case "read-aloud":
     case "read-aloud-settings":
     case "modes":
@@ -3053,6 +3074,8 @@ function sectionFor(screen: Screen): Section {
     case "meetings-search":
     case "meetings-empty":
       return "meetings";
+    case "roost":
+    case "roost-quiet":
     case "activity":
     case "activity-failed":
     case "activity-quit":
@@ -3256,7 +3279,7 @@ function AttachScreen() {
 const NATURAL_VOICE: NaturalVoice = { ready: false, running: false, done: 0, total: 270_230_752, bytesPerSec: 0, error: null, unavailable: null, trouble: null };
 
 /** A conversation with Pip, one phase a screen: `#talk-listening`, `#talk-speaking` and so on. */
-function TalkScreen({ phase }: { phase: TalkPhase }) {
+function TalkScreen({ phase, hearing, ducked, timing }: { phase: TalkPhase; hearing?: boolean; ducked?: boolean; timing?: boolean }) {
   // `?offer` shows it on a Mac without the natural voice.
   if (new URLSearchParams(window.location.search).has("offer")) Object.assign(api, { speakNatural: async () => NATURAL_VOICE });
   const ask: Message = {
@@ -3269,10 +3292,37 @@ function TalkScreen({ phase }: { phase: TalkPhase }) {
     <Talk
       open
       phase={phase}
+      hearing={hearing}
+      ducked={ducked}
+      timing={
+        timing
+          ? {
+              pauseMs: 0,
+              transcribeMs: 420,
+              routeMs: 18,
+              route: "chat",
+              voiceFirstMs: 610,
+              mainWaitMs: null,
+              promptMs: 80,
+              promptTokens: 96,
+              firstTokenMs: 640,
+              tokensPerSec: 42.2,
+              ttsFirstMs: 1380,
+              totalMs: 1380,
+              voiceModel: "Qwen2.5-0.5B-Instruct",
+              voiceWarm: true,
+              ttsModel: "Kokoro-82M",
+              ttsWarm: true,
+              memoryPressure: "normal",
+              swapUsedMb: 0,
+            }
+          : null
+      }
+      timingOpen={timing}
       muted={phase === "muted"}
       level={0.75}
-      doing="Reading src/upload.test.ts"
-      heard={phase === "asking" ? "Then run the tests and tell me if anything broke." : "Why does the upload test fail every other time?"}
+      doing={hearing && phase === "thinking" ? "Looking through your calendar" : "Reading src/upload.test.ts"}
+      heard={phase === "asking" ? "Then run the tests and tell me if anything broke." : hearing && phase === "thinking" ? "What's on my calendar tomorrow?" : "Why does the upload test fail every other time?"}
       said={["The test starts the upload before the server is ready.", "On a fast run it wins that race, and on a slow one it loses.", "I'd wait for the server first. Shall I change it?"]}
       at={1}
       asks={<TalkAsks messages={[ask]} awaiting={new Set(["run"])} hints={{ run: { suggestedPattern: "npm test *" } }} onDecide={() => {}} onShow={() => {}} />}
@@ -3862,7 +3912,7 @@ function PreviewScreens() {
           onOpenConnect={() => setScreen("connect")}
           connectActive={screen === "connect" || screen === "connect-on" || screen === "connect-code"}
           meetingOpen={screen === "listen-after" || screen === "listen-notes"}
-          activityBadge={screen === "activity" || screen === "activity-failed" ? ACTIVITY_FEED.badge : 0}
+          activityBadge={screen === "roost" ? 3 : screen === "activity" || screen === "activity-failed" ? ACTIVITY_FEED.badge : 0}
           journalBadge={screen === "journal-empty" ? 0 : 3}
           onChatDreams={() => {}}
           selectedId={CHAT_SCREENS.has(screen) ? "pc1" : null}
@@ -3885,7 +3935,7 @@ function PreviewScreens() {
           onLearn={() => setScreen("lessons")}
           learnActive={screen === "lessons" || screen === "lesson"}
           learnProgress={screen === "lessons" ? "1 of 6" : screen === "lesson" ? "0 of 6" : "1 of 6"}
-          onSection={(next) => setScreen(next === "explore" ? "explore" : next === "activity" ? "activity" : next)}
+          onSection={(next) => setScreen(next === "explore" ? "explore" : next === "activity" ? "roost" : next)}
         />
       </Box>
       <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
@@ -4230,6 +4280,18 @@ function PreviewScreens() {
             onDelete={() => {}}
             onWrite={() => {}}
             onTick={() => {}}
+          />
+        )}
+        {(screen === "roost" || screen === "roost-quiet") && (
+          <RoostView
+            key={screen}
+            fixture={screen === "roost" ? ROOST_WORK : []}
+            at={ROOST_NOW}
+            onOpen={() => setScreen("chat")}
+            onOpenProject={() => setScreen("chat")}
+            onOpenJob={() => setScreen("chat")}
+            onOpenNeed={() => setScreen("chat")}
+            onOpenDone={() => setScreen("chat")}
           />
         )}
         {(screen === "activity" || screen === "activity-failed") && (
@@ -4662,7 +4724,15 @@ function PreviewScreens() {
         )}
         {screen === "plugin-install" && <PluginDialog open onClose={() => {}} fixture={PLUGIN_INSTALL_PREVIEW} fixtureTried={PLUGIN_TRIED} />}
         {screen === "attach" && <AttachScreen />}
-        {screen.startsWith("talk-") && <TalkScreen phase={screen.slice(5) as TalkPhase} />}
+        {screen.startsWith("talk-") && screen !== "talk-voice-settings" && (
+          <TalkScreen
+            phase={(screen === "talk-hearing" || screen === "talk-ducked" || screen === "talk-timing" || screen === "talk-working" ? (screen === "talk-working" ? "thinking" : "speaking") : screen.slice(5)) as TalkPhase}
+            hearing={screen === "talk-hearing" || screen === "talk-ducked" || screen === "talk-working"}
+            ducked={screen === "talk-ducked"}
+            timing={screen === "talk-timing"}
+          />
+        )}
+        {screen === "talk-voice-settings" && <ReadAloudScreen settings />}
         {(screen === "read-aloud" || screen === "read-aloud-settings") && <ReadAloudScreen settings={screen === "read-aloud-settings"} />}
         {(screen === "dictation" || screen === "dictation-model") && <DictationScreen model={screen === "dictation"} />}
         {screen === "modes" && <ModesScreen />}
@@ -4878,7 +4948,7 @@ function PreviewScreens() {
           />
         )}
         {(screen === "home" || runningScreen) && <HomeScreen />}
-        <RunningNow open={runningScreen} onClose={() => setScreen("home")} onOpen={() => setScreen("chat")} onOpenModels={() => setScreen("settings")} onOpenActivity={() => setScreen("activity")} status={PREVIEW_STATUS} />
+        <RunningNow open={runningScreen} onClose={() => setScreen("home")} onOpen={() => setScreen("chat")} onOpenModels={() => setScreen("settings")} onOpenActivity={() => setScreen("roost")} status={PREVIEW_STATUS} />
         {screen === "plates" && <PlatesScreen />}
         {(screen === "welcome" ||
           screen === "welcome-empty" ||

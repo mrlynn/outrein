@@ -1,0 +1,1 @@
+- **Helpers can reopen saved chats.** An app connected with `outrein companion` can list the chats it saved and load one after a restart. Only those chats are listed, and only if they were kept.

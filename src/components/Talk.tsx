@@ -9,6 +9,7 @@ import { Pip, type PipState } from "../art/pip/Pip";
 import type { TimeOfDay } from "../art/land";
 import type { TalkPhase } from "../ui/talk";
 import { VoiceOffer } from "./NaturalVoice";
+import { timingLine, timingRows, type TalkTiming } from "../ui/talkTiming";
 
 interface Props {
   open: boolean;
@@ -22,6 +23,14 @@ interface Props {
   permission?: boolean;
   /** How loud it is now, 0 to 1. */
   level: number;
+  /** Listening while Pip speaks, so talking cuts in. */
+  hearing?: boolean;
+  /** Possible speech: Pip is quieter, waiting to see if it is a cut-in. */
+  ducked?: boolean;
+  /** The last turn's wait, when Settings asks to show it. */
+  timing?: TalkTiming | null;
+  /** Preview: open the timing breakdown. */
+  timingOpen?: boolean;
   /** What the person said last. */
   heard?: string;
   /** The reply so far, a sentence each, and the one being said. */
@@ -96,7 +105,7 @@ export function Talk(p: Props) {
       </Box>
       <Box sx={{ position: "relative", zIndex: 1, flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", px: 3, pt: "3vh" }}>
         <Box sx={{ position: "relative", width: "min(720px, 100%)", height: 210, display: "grid", placeItems: "center", flexShrink: 0 }}>
-          <Song phase={phase} level={phase === "speaking" ? 0.8 : p.level} still={p.still} />
+          <Song phase={phase} level={phase === "speaking" && !p.hearing ? 0.8 : p.level} still={p.still} hearing={p.hearing} />
           <Box
             component="button"
             type="button"
@@ -125,9 +134,10 @@ export function Talk(p: Props) {
         ) : (
           <Typography sx={{ mt: 0.75, minHeight: 22, fontSize: 15, color: "var(--oh-label-2)" }}>
             {phase === "thinking" && <Waited />}
-            {phase === "opening" && p.permission ? "macOS asks if I may use the microphone" : HINT[phase]}
+            {phase === "opening" && p.permission ? "macOS asks if I may use the microphone" : phase === "speaking" && p.ducked ? "Listening…" : phase === "speaking" && p.hearing ? "Talk to cut in, or click Pip or press Space" : phase === "thinking" && p.hearing ? "I'm working. You can keep talking." : HINT[phase]}
           </Typography>
         )}
+        {p.timing && <Timing timing={p.timing} startOpen={p.timingOpen} />}
         <Box onKeyDownCapture={noSpace} onKeyUpCapture={noSpace} sx={{ mt: 3, width: "min(660px, 100%)", minHeight: 0, overflowY: phase === "asking" ? "auto" : "hidden", p: 0.5 }}>{phase === "asking" ? p.asks : <Words {...p} />}</Box>
       </Box>
       <Box aria-hidden sx={{ position: "absolute", left: 0, right: 0, bottom: 0, height: "34vh", opacity: 0.75, maskImage: "linear-gradient(transparent, #000 55%)", WebkitMaskImage: "linear-gradient(transparent, #000 55%)", pointerEvents: "none", display: "flex", alignItems: "flex-end" }}>
@@ -169,6 +179,33 @@ function Tool({ children, onClick, muted, strong }: { children: ReactNode; onCli
     >
       {children}
     </Button>
+  );
+}
+
+/** A quiet line under the hint. The rest of the wait is one click away. */
+function Timing({ timing, startOpen }: { timing: TalkTiming; startOpen?: boolean }) {
+  const [open, setOpen] = useState(!!startOpen);
+  return (
+    <Box sx={{ mt: 1, textAlign: "center" }}>
+      <Typography
+        component="button"
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        sx={{ border: 0, p: 0, bgcolor: "transparent", fontSize: 12, color: "var(--oh-label-3, var(--oh-label-2))", cursor: "pointer", letterSpacing: "0.01em" }}
+      >
+        {timingLine(timing)}
+      </Typography>
+      {open && (
+        <Box sx={{ mt: 1, mx: "auto", maxWidth: 360, textAlign: "left", fontSize: 12, color: "var(--oh-label-2)", lineHeight: 1.55 }}>
+          {timingRows(timing).map(([label, value]) => (
+            <Box key={label} sx={{ display: "flex", justifyContent: "space-between", gap: 2 }}>
+              <span>{label}</span>
+              <span>{value}</span>
+            </Box>
+          ))}
+        </Box>
+      )}
+    </Box>
   );
 }
 
@@ -222,7 +259,7 @@ const LINES = 15;
  * They swell with the sound, toward Pip while he listens and away from him
  * while he speaks. While he thinks a ripple runs outward, over and over.
  */
-function Song({ phase, level, still }: { phase: TalkPhase; level: number; still?: boolean }) {
+function Song({ phase, level, still, hearing }: { phase: TalkPhase; level: number; still?: boolean; hearing?: boolean }) {
   const lines = useRef<(SVGLineElement | null)[]>([]);
   const loud = useRef(level);
   loud.current = level;
@@ -257,7 +294,7 @@ function Song({ phase, level, still }: { phase: TalkPhase; level: number; still?
             x2={360 + side * (118 + i * 15)}
             y1={103}
             y2={107}
-            stroke={phase === "listening" ? "var(--oh-lamp-mark)" : "var(--oh-engrave)"}
+            stroke={phase === "listening" || hearing ? "var(--oh-lamp-mark)" : "var(--oh-engrave)"}
             strokeWidth={3.4 - i * 0.14}
             strokeLinecap="round"
             opacity={(phase === "muted" ? 0.3 : 1) * (1 - i / (LINES + 2))}

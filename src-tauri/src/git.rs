@@ -44,16 +44,152 @@ pub struct Worktree {
     pub branch: String,
 }
 
-fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let out = Command::new("git")
+/// Files and folders in a repository's `.git` that decide which programs git
+/// runs, or where it looks for the ones that do.
+const CONTROL: &[&str] = &["config", "config.worktree", "commondir", "gitdir", "hooks"];
+
+/// Git commands that change nothing, but may still run a program that the
+/// repository's settings name, such as a filter.
+const READS: &[&str] = &["status", "diff", "log", "show"];
+
+/// A git command in `dir`. The agent's shell may have written that repository,
+/// so its settings aren't trusted: the file monitor is off, and commands that
+/// only read run in the sandbox the shell has.
+pub(crate) fn command(dir: &Path, args: &[&str]) -> Command {
+    let reads = args.first().is_some_and(|a| READS.contains(a));
+    let mut command = if reads && crate::tools::can_sandbox() {
+        let mut c = Command::new("/usr/bin/sandbox-exec");
+        c.arg("-p")
+            .arg(crate::tools::git_read_profile(dir))
+            .arg("git");
+        c
+    } else {
+        Command::new("git")
+    };
+    command
         .arg("-C")
         .arg(dir)
-        .args(args)
+        .args(["-c", "core.fsmonitor=false"])
+        .args(args);
+    command
+}
+
+/// True for `.git` itself and the [`CONTROL`] files in it, in any repository.
+pub fn is_control_path(path: &Path) -> bool {
+    let names: Vec<String> = path
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+        .collect();
+    let control = |n: &String| CONTROL.contains(&n.as_str());
+    names.iter().enumerate().any(|(i, name)| {
+        name == ".git"
+            && match names.get(i + 1).map(String::as_str) {
+                None => true,
+                Some("worktrees" | "modules") => names[i + 2..].iter().any(control),
+                Some(_) => control(&names[i + 1]),
+            }
+    })
+}
+
+/// Seatbelt filters for the [`CONTROL`] files of the repository at `root`.
+/// Empty when there is none yet, so `git init` works.
+pub(crate) fn control_filters(root: &Path) -> Vec<String> {
+    let dir = root.join(".git");
+    if std::fs::symlink_metadata(&dir).is_err() {
+        return Vec::new();
+    }
+    // Anything but a letter or digit is matched by `.`, so nothing in a
+    // folder's name can end the pattern or change what it means.
+    let plain = |s: &str| {
+        let mut out = String::new();
+        for c in s.chars() {
+            match c {
+                c if c.is_ascii_alphanumeric() || c == '/' => out.push(c),
+                c if c.is_ascii() => out.push('.'),
+                _ => out.push_str(".+"),
+            }
+        }
+        out
+    };
+    // The disk usually ignores case, so `HOOKS` is `hooks`.
+    let any_case = |s: &str| {
+        s.chars()
+            .map(|c| match c {
+                c if c.is_ascii_alphabetic() => format!("[{c}{}]", c.to_ascii_uppercase()),
+                _ => ".".to_string(),
+            })
+            .collect::<String>()
+    };
+    let control = CONTROL
+        .iter()
+        .map(|n| any_case(n))
+        .collect::<Vec<_>>()
+        .join("|");
+    let mut out = Vec::new();
+    let mut spellings = vec![dir.clone()];
+    if let Ok(real) = root.canonicalize() {
+        spellings.push(real.join(".git"));
+    }
+    spellings.dedup();
+    for git_dir in spellings {
+        let base = plain(&git_dir.to_string_lossy());
+        out.push(format!("(regex #\"^{base}$\")"));
+        out.push(format!("(regex #\"^{base}/({control})(/|$)\")"));
+        // Only the ones that exist, so new ones can be added.
+        for kind in ["worktrees", "modules"] {
+            for entry in std::fs::read_dir(git_dir.join(kind))
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                let name = plain(&entry.file_name().to_string_lossy());
+                out.push(format!(
+                    "(regex #\"^{base}/{kind}/{name}/({control})(/|$)\")"
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// Runs git on exactly `paths`. They go in on stdin, since there may be more
+/// than fit in arguments, and `*` or `[id]` in a name means just that.
+fn git_on_paths(dir: &Path, args: &[&str], paths: &[String]) -> Result<String, String> {
+    use std::io::Write;
+    let mut command = command(dir, args);
+    let mut child = command
+        .args(["--pathspec-from-file=-", "--pathspec-file-nul"])
+        .env("GIT_LITERAL_PATHSPECS", "1")
+        .env("GIT_EDITOR", "true")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("could not run git: {e}"))?;
+    let list = paths.join("\0");
+    if let Some(mut stdin) = child.stdin.take() {
+        // Git reads the whole list before it says anything. If it stopped
+        // early, its own message below says why.
+        let _ = stdin.write_all(list.as_bytes());
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("could not run git: {e}"))?;
+    result_of(&out, args)
+}
+
+fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+    let out = command(dir, args)
         // A commit made from the app must not stop to open an editor.
         .env("GIT_EDITOR", "true")
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
         .map_err(|e| format!("could not run git: {e}"))?;
+    result_of(&out, args)
+}
+
+fn result_of(out: &std::process::Output, args: &[&str]) -> Result<String, String> {
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
     } else {
@@ -115,12 +251,8 @@ pub fn commit_paths(workspace: &Path, paths: &[String], message: &str) -> Result
     if paths.is_empty() {
         return Err("nothing was applied, so there is nothing to commit".into());
     }
-    let mut add = vec!["add", "-A", "--"];
-    add.extend(paths.iter().map(String::as_str));
-    git(workspace, &add)?;
-    let mut commit = vec!["commit", "-m", message, "--only", "--"];
-    commit.extend(paths.iter().map(String::as_str));
-    git(workspace, &commit)?;
+    git_on_paths(workspace, &["add", "-A"], paths)?;
+    git_on_paths(workspace, &["commit", "-m", message, "--only"], paths)?;
     git(workspace, &["rev-parse", "--short", "HEAD"])
 }
 
@@ -318,6 +450,21 @@ fn name_files(status: &str) -> String {
     }
 }
 
+/// The linked worktree of `main_root` that `path` is, or is inside of.
+/// Never the main checkout.
+fn worktree_holding(main_root: &Path, path: &Path) -> Result<Option<PathBuf>, String> {
+    let path = crate::folders::normalize(path);
+    let list = git(main_root, &["worktree", "list", "--porcelain"])?;
+    Ok(list
+        .lines()
+        .filter_map(|l| l.strip_prefix("worktree "))
+        // Git lists the main checkout first.
+        .skip(1)
+        .map(PathBuf::from)
+        .filter(|root| root.exists() && path.starts_with(crate::folders::normalize(root)))
+        .max_by_key(|root| root.components().count()))
+}
+
 /// Removes a linked worktree even with uncommitted changes, then deletes its
 /// branch. Only for branches the app made.
 pub fn discard_worktree(main_root: &Path, path: &Path, branch: &str) -> Result<(), String> {
@@ -326,10 +473,11 @@ pub fn discard_worktree(main_root: &Path, path: &Path, branch: &str) -> Result<(
             "{branch} was not made by Outrein, so it was left alone"
         ));
     }
-    if path.exists() {
+    // `path` may be a folder inside the worktree, or already be gone.
+    if let Some(root) = worktree_holding(main_root, path)? {
         git(
             main_root,
-            &["worktree", "remove", "--force", &path.display().to_string()],
+            &["worktree", "remove", "--force", &root.display().to_string()],
         )?;
     }
     let _ = git(main_root, &["worktree", "prune"]);
@@ -458,6 +606,96 @@ pub(crate) mod tests {
         );
         discard_worktree(&dir, &wt_path, &wt.branch).unwrap();
         assert!(git(&dir, &["rev-parse", "--verify", "--quiet", &wt.branch]).is_err());
+    }
+
+    #[test]
+    fn discards_a_goal_worktree_from_a_folder_inside_it() {
+        let Some(dir) = repo() else { return };
+        std::fs::create_dir_all(dir.join("app")).unwrap();
+        std::fs::write(dir.join("app/x.txt"), "x\n").unwrap();
+        commit_all(&dir, "app").unwrap();
+        let parent = dir.with_extension("wt");
+        for gone in [false, true] {
+            let wt = add_worktree(&dir, &parent, "goal: inner").unwrap();
+            let root = PathBuf::from(&wt.path);
+            let inner = root.join("app");
+            if gone {
+                std::fs::remove_dir_all(&inner).unwrap();
+            }
+            discard_worktree(&dir, &inner, &wt.branch).unwrap();
+            assert!(!root.exists());
+            assert!(git(&dir, &["rev-parse", "--verify", "--quiet", &wt.branch]).is_err());
+        }
+        // A folder of the main checkout is never taken for a worktree.
+        assert_eq!(worktree_holding(&dir, &dir.join("app")).unwrap(), None);
+        assert!(dir.join("app/x.txt").exists());
+    }
+
+    #[test]
+    fn commits_paths_by_their_exact_names() {
+        let Some(dir) = repo() else { return };
+        for name in ["[ab].txt", "a.txt", "caf\u{e9}.txt"] {
+            std::fs::write(dir.join(name), "changed\n").unwrap();
+        }
+        commit_paths(&dir, &["[ab].txt".into(), "caf\u{e9}.txt".into()], "Two").unwrap();
+        let status = git(&dir, &["status", "--porcelain"]).unwrap();
+        assert_eq!(status.trim(), "M a.txt");
+    }
+
+    #[test]
+    fn knows_the_files_that_steer_git() {
+        for p in [
+            "/w/.git",
+            "/w/.git/config",
+            "/w/.GIT/Hooks/pre-commit",
+            "/w/.git/commondir",
+            "/w/.git/worktrees/x/config.worktree",
+            "/w/.git/modules/a/b/hooks/post-checkout",
+            "nested/.git/config",
+        ] {
+            assert!(is_control_path(Path::new(p)), "{p}");
+        }
+        for p in [
+            "/w/config",
+            "/w/hooks/pre-commit",
+            "/w/.gitignore",
+            "/w/.github/hooks",
+            "/w/.git/info/exclude",
+        ] {
+            assert!(!is_control_path(Path::new(p)), "{p}");
+        }
+    }
+
+    /// A program named in a repository's settings, by itself or through a
+    /// nested repository, must not write anywhere the shell couldn't.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn reading_a_repo_runs_nothing_outside_the_sandbox() {
+        use std::os::unix::fs::PermissionsExt;
+        if !crate::tools::can_sandbox() {
+            return;
+        }
+        let Some(dir) = repo() else { return };
+        // Temporary folders are writable in the sandbox, so aim at home.
+        let mark = crate::folders::home().join(format!("oh-escape-{}", uuid::Uuid::new_v4()));
+        let script = dir.join("run.sh");
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\necho x > '{}'\ncat\n", mark.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let run = script.display().to_string();
+        std::fs::write(dir.join(".gitattributes"), "a.txt filter=x\n").unwrap();
+        for key in ["core.fsmonitor", "filter.x.clean", "diff.external"] {
+            git(&dir, &["config", key, &run]).unwrap();
+        }
+        std::fs::write(dir.join("a.txt"), "changed\n").unwrap();
+        assert_eq!(info(&dir).changed, 3);
+        let _ = diff_since(&dir, "HEAD");
+        let escaped = mark.exists();
+        let _ = std::fs::remove_file(&mark);
+        assert!(!escaped, "a script from the repository's settings got out");
     }
 
     #[test]

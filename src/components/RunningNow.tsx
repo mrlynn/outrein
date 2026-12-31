@@ -128,7 +128,7 @@ interface Props {
   /** Goes to the page the work is on. */
   onOpen: (job: Job) => void;
   onOpenModels: () => void;
-  /** Opens Activity, the home for running work. */
+  /** Opens Roost, the home for running work. */
   onOpenActivity: () => void;
   status: BackendStatus;
 }
@@ -136,7 +136,7 @@ interface Props {
 /**
  * Everything Outrein is doing, wherever it was started: chats, tests,
  * downloads, Ratchet, and commands in a terminal. It opens from the status
- * line at the foot of the sidebar. Activity is the full home for this work.
+ * line at the foot of the sidebar. Roost is the full home for this work.
  */
 export function RunningNow({ open, onClose, onOpen, onOpenModels, onOpenActivity, status }: Props) {
   const { jobs, loaded } = useActivity();
@@ -196,7 +196,7 @@ export function RunningNow({ open, onClose, onOpen, onOpenModels, onOpenActivity
             color: "var(--oh-accent)",
           }}
         >
-          See all in Activity
+          See all in Roost
         </Button>
       </Box>
       {jobs.length ? (

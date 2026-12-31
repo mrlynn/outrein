@@ -1067,6 +1067,22 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         INSERT INTO meeting_items_fts (rowid, text, owner) VALUES (new.id, new.text, new.owner);
     END;
     "#,
+    // v57: what each file looked like when the turn was done with it, so that
+    // "Revert this turn" can tell when it has changed since.
+    "ALTER TABLE checkpoints ADD COLUMN after_hash TEXT;",
+    // v58: physical model requests are separate from logical harness steps.
+    // Historical request counts remain unknown rather than guessed.
+    "ALTER TABLE usage ADD COLUMN model_requests INTEGER;
+     ALTER TABLE usage ADD COLUMN logical_step_id TEXT;",
+    // v59: chats a companion began, so another app can list and reopen them.
+    // Older chats stay unmarked: there is no reliable way to tell a companion
+    // chat from one begun in the app.
+    "CREATE TABLE companion_chats (
+        conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE
+    );",
+    // v60: when a job began to wait for the person, so Roost can put the
+    // longest wait first (roost.rs). Empty while it isn't waiting.
+    "ALTER TABLE activity_log ADD COLUMN waiting_since INTEGER;",
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -1464,6 +1480,80 @@ pub fn conversation_exists(conn: &Connection, id: &str) -> AppResult<bool> {
         )
         .optional()?
         .is_some())
+}
+
+/// One saved chat a companion began, for listing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompanionChat {
+    pub id: String,
+    pub title: String,
+    pub assistant: Option<String>,
+    pub updated: String,
+}
+
+/// Records that a companion began this chat. Safe to call twice.
+pub fn mark_companion_chat(conn: &Connection, id: &str) -> AppResult<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO companion_chats (conversation_id) VALUES (?1)",
+        params![id],
+    )?;
+    Ok(())
+}
+
+pub fn is_companion_chat(conn: &Connection, id: &str) -> AppResult<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM companion_chats WHERE conversation_id = ?1",
+            params![id],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+pub fn companion_chat(conn: &Connection, id: &str) -> AppResult<Option<CompanionChat>> {
+    Ok(conn
+        .query_row(
+            "SELECT c.id, c.title, c.profile_id, c.updated_at
+             FROM companion_chats m
+             JOIN conversations c ON c.id = m.conversation_id
+             WHERE c.id = ?1",
+            params![id],
+            |r| {
+                Ok(CompanionChat {
+                    id: r.get(0)?,
+                    title: r.get(1)?,
+                    assistant: r.get(2)?,
+                    updated: r.get(3)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// Saved companion chats, newest first. `limit` is how many to return.
+pub fn list_companion_chats(
+    conn: &Connection,
+    limit: usize,
+    offset: usize,
+) -> AppResult<Vec<CompanionChat>> {
+    let mut stmt = conn.prepare(
+        "SELECT c.id, c.title, c.profile_id, c.updated_at
+         FROM companion_chats m
+         JOIN conversations c ON c.id = m.conversation_id
+         WHERE c.id NOT LIKE 'kit-%'
+         ORDER BY c.updated_at DESC, c.id DESC
+         LIMIT ?1 OFFSET ?2",
+    )?;
+    let rows = stmt.query_map(params![limit as i64, offset as i64], |r| {
+        Ok(CompanionChat {
+            id: r.get(0)?,
+            title: r.get(1)?,
+            assistant: r.get(2)?,
+            updated: r.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 pub fn delete_conversation(conn: &Connection, id: &str) -> AppResult<()> {
@@ -2132,5 +2222,46 @@ mod tests {
             .unwrap();
         assert_eq!(result.content, INTERRUPTED_TOOL);
         assert_eq!(result.tool_ok, Some(false));
+    }
+
+    #[test]
+    fn companion_chats_survive_the_upgrade_and_cascade() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        migrate_to(&conn, 58).unwrap();
+        let chat = create_conversation(&conn, Some("m".into()), None).unwrap();
+        insert_message(&conn, &chat.id, "user", "kept", None).unwrap();
+        migrate(&conn).unwrap();
+        assert_eq!(list_conversations(&conn).unwrap()[0].title, chat.title);
+        assert_eq!(list_messages(&conn, &chat.id).unwrap()[0].content, "kept");
+        assert!(!is_companion_chat(&conn, &chat.id).unwrap());
+        assert!(list_companion_chats(&conn, 20, 0).unwrap().is_empty());
+
+        mark_companion_chat(&conn, &chat.id).unwrap();
+        mark_companion_chat(&conn, &chat.id).unwrap();
+        let listed = list_companion_chats(&conn, 20, 0).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, chat.id);
+        delete_conversation(&conn, &chat.id).unwrap();
+        assert!(!is_companion_chat(&conn, &chat.id).unwrap());
+        assert!(list_companion_chats(&conn, 20, 0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn activity_history_survives_the_upgrade_without_a_wait() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate_to(&conn, 59).unwrap();
+        conn.execute(
+            "INSERT INTO activity_log (id, kind, title, started_at, ended_at, state, outcome)
+             VALUES ('a', 'chat', 'Kept', 1, 2, 'done', 'done')",
+            [],
+        )
+        .unwrap();
+        migrate(&conn).unwrap();
+        assert_eq!(
+            crate::activity_log::list_done(&conn).unwrap()[0].title,
+            "Kept"
+        );
+        assert!(crate::activity_log::waits(&conn).unwrap().is_empty());
     }
 }

@@ -19,7 +19,7 @@
     "barcode-scanner:allow-request-permissions",
     {
       "identifier": "opener:allow-open-url",
-      "allow": [{ "url": "https://*" }, { "url": "http://*" }, { "url": "mailto:*" }]
+      "allow": [{ "url": "https://*" }, { "url": "http://*" }, { "url": "mailto:*" }, { "url": "app-settings:*" }]
     }
   ]
 }

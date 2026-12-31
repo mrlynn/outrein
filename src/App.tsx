@@ -88,10 +88,11 @@ import { runState } from "./runState";
 import { ProjectView } from "./components/ProjectView";
 import { NewProjectDialog, type NewProject } from "./components/NewProjectDialog";
 import { DeleteProjectDialog } from "./components/DeleteProjectDialog";
+import { RevertDialog } from "./components/RevertDialog";
 import { type JournalTab } from "./components/DreamJournal";
 import { ConnectView } from "./components/ConnectView";
 import { MemoryView, type MemoryTab } from "./components/MemoryView";
-import { ActivityView } from "./components/ActivityView";
+import { RoostView } from "./components/RoostView";
 import { QuitConfirm } from "./components/QuitConfirm";
 import { ContextInspector } from "./components/ContextInspector";
 import type { ContextChip, ContextRecord } from "./api";
@@ -111,7 +112,7 @@ import WaveIcon from "@mui/icons-material/GraphicEqRounded";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import ConnectIcon from "@mui/icons-material/CableOutlined";
 import BookIcon from "@mui/icons-material/AutoStoriesOutlined";
-import type { ActivityNeed, ActivityRecord, AssistantRun, Job, NightSummary, RatchetOverview, SleepSettings, StartSleep } from "./api";
+import type { ActivityNeed, ActivityRecord, AssistantRun, Job, NightSummary, RatchetOverview, RoostWork, SleepSettings, StartSleep } from "./api";
 import { FirstRun, ONBOARDED_KEY } from "./firstrun/FirstRun";
 import { FirstChat } from "./firstrun/FirstChat";
 import { SetUpLater } from "./firstrun/SetUpLater";
@@ -755,7 +756,7 @@ export default function App() {
     };
   }, [loadConversations]);
 
-  // Badge on Activity: unseen finished items, plus anything waiting.
+  // Badge on Roost: unseen finished items, plus anything waiting.
   const sectionRef = useRef(section);
   sectionRef.current = section;
   useEffect(() => {
@@ -1233,7 +1234,7 @@ export default function App() {
             : section === "recipes"
               ? "Recipes"
             : section === "activity"
-              ? "Activity"
+              ? "Roost"
             : section === "meetings"
               ? "Meetings"
             : view === "compare"
@@ -1476,7 +1477,7 @@ export default function App() {
   }, []);
 
   /** From the Running Now panel to the page the work is on. */
-  const openJob = (job: Job) => {
+  const openJob = (job: Pick<Job, "chatId" | "projectId"> & { kind: Job["kind"] }) => {
     switch (job.kind) {
       case "chat":
       case "recipe":
@@ -1533,7 +1534,7 @@ export default function App() {
     }
   };
 
-  const openNeed = (item: ActivityNeed) => {
+  const openNeed = (item: Pick<ActivityNeed, "kind" | "chatId">) => {
     if (item.kind === "sleep") {
       openJournal();
       return;
@@ -1545,7 +1546,7 @@ export default function App() {
     go("activity");
   };
 
-  const openDone = (item: ActivityRecord) => {
+  const openDone = (item: Pick<ActivityRecord, "kind" | "chatId" | "projectId">) => {
     if (item.chatId) {
       void loadConversations().then(() => setOpenRequest(item.chatId));
       return;
@@ -1563,6 +1564,13 @@ export default function App() {
       return;
     }
     go("activity");
+  };
+
+  /** From Roost to the page the work is on. */
+  const openWork = (work: RoostWork) => {
+    if (work.stage === "waiting") openNeed(work);
+    else if (work.stage === "working") openJob({ ...work, kind: work.kind as Job["kind"] });
+    else openDone(work);
   };
 
   const retryDone = (item: ActivityRecord) => {
@@ -2229,6 +2237,20 @@ export default function App() {
     error: run.error ?? error,
     send,
     stop: run.stop,
+    chatId: selectedId,
+    chat: selectedId,
+    mainBytes: models.find((m) => m.key === model)?.size ?? 0,
+    ensureChat: async () => {
+      if (selectedId) return selectedId;
+      const conv = await createChat();
+      setConversations((cs) => [conv, ...cs]);
+      setSelectedId(conv.id);
+      return conv.id;
+    },
+    onSaved: () => {
+      const id = selectedId;
+      if (id) void api.listMessages(id).then(run.setMessages).catch(() => {});
+    },
   });
 
   /** After a turn stops at its tool-step limit: let the agent carry on from there. */
@@ -2656,9 +2678,9 @@ export default function App() {
       {
         id: "go-activity",
         section: "Go",
-        title: "Activity",
+        title: "Roost",
         icon: <TimelineIcon />,
-        keywords: "running done needs you history finished download recipe",
+        keywords: "activity running done needs you history finished download recipe",
         run: () => go("activity"),
       },
       {
@@ -3628,7 +3650,15 @@ export default function App() {
         )}
         {seen.includes("activity") && (
           <SectionHost active={!learning && section === "activity"}>
-            <ActivityView active={!learning && section === "activity"} onOpenJob={openJob} onOpenNeed={openNeed} onOpenDone={openDone} onRetry={retryDone} />
+            <RoostView
+              active={!learning && section === "activity"}
+              onOpen={openWork}
+              onOpenProject={openProject}
+              onOpenJob={openJob}
+              onOpenNeed={openNeed}
+              onOpenDone={openDone}
+              onRetry={retryDone}
+            />
           </SectionHost>
         )}
         {seen.includes("meetings") && (
@@ -4555,6 +4585,7 @@ export default function App() {
         onSuggestName={(text, goal) => api.shortProjectName(text, goal, model || null)}
         modelLabel={model ? modelName(model) : undefined}
       />
+      <RevertDialog files={run.revertAsk?.files ?? null} onAnswer={(yes) => void run.answerRevert(yes)} />
       <DeleteProjectDialog
         project={deletingProject?.project ?? null}
         chatCount={deletingProject ? conversations.filter((c) => c.projectId === deletingProject.project.id).length : 0}

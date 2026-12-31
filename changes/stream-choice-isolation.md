@@ -1,0 +1,1 @@
+- OpenAI-compatible streaming now keeps the selected response separate from alternate choices. Alternate text, reasoning, tool calls, and finish markers no longer contaminate the answer or trigger tool execution; servers omitting choice indices remain compatible.
