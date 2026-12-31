@@ -4,6 +4,7 @@ import { api, type Voice } from "../api";
 import { answerAloud, chosenVoice, setAnswerAloud, setChosenVoice, setVoicePace, speaker, useSpeakingId, voicePace, voicesFor, type Pace } from "../ui/speak";
 import { setTalkBargeEnabled, setTalkBargeSensitivity, talkBargeEnabled, talkBargeSensitivity, type CutInSensitivity } from "../ui/talkBarge";
 import { setTalkVoiceChoice, talkVoiceChoice, type TalkVoiceChoice } from "../ui/talkVoice";
+import { setTalkTimingShown, talkTimingShown } from "../ui/talkTiming";
 import { useNaturalVoice } from "../ui/naturalVoice";
 import { NaturalVoiceCard } from "./NaturalVoice";
 import { Setting } from "./Setting";
@@ -17,6 +18,7 @@ export function SpeakSettings() {
   const [barge, setBarge] = useState(talkBargeEnabled);
   const [talkVoice, setTalkVoice] = useState<TalkVoiceChoice>(talkVoiceChoice);
   const [sensitivity, setSensitivity] = useState(talkBargeSensitivity);
+  const [timing, setTiming] = useState(talkTimingShown);
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voice, setVoice] = useState(chosenVoice);
   const [pace, setPace] = useState<Pace>(voicePace);
@@ -87,6 +89,19 @@ export function SpeakSettings() {
           </ToggleButtonGroup>
         </Box>
       )}
+      <Box sx={{ mt: 2 }}>
+        <Setting
+          id="talk-timing-switch-help"
+          checked={timing}
+          onChange={(on) => {
+            setTiming(on);
+            setTalkTimingShown(on);
+          }}
+          title="Show response timing"
+        >
+          A small line in Talk with Pip, from the pause to the first sound, with each stage of the wait.
+        </Setting>
+      </Box>
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, mt: 1.5, ml: 7.25, alignItems: "flex-end" }}>
         <TextField
           select

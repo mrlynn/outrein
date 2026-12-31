@@ -213,6 +213,8 @@ pub async fn start(
         )
         && on_main(app, move || sys::play(&wav)).await == Some(true)
     {
+        crate::talktime::tts_model("canned", true);
+        crate::talktime::tts_first();
         tauri::async_runtime::spawn(follow(app.clone(), turn));
         return Ok(());
     }
@@ -226,6 +228,8 @@ pub async fn start(
         over(app, turn);
         return Err(AppError::Other("Reading aloud needs a Mac.".into()));
     }
+    crate::talktime::tts_model("macOS", true);
+    crate::talktime::tts_first();
     tauri::async_runtime::spawn(follow(app.clone(), turn));
     Ok(())
 }
@@ -279,6 +283,8 @@ async fn perform(app: AppHandle, turn: u64, breaths: Vec<String>, voice: &'stati
         if on_main(&app, move || !is_turn(turn) || sys::play(&wav)).await != Some(true) {
             break Some(No::Failed("macOS couldn't play it".into()));
         }
+        crate::talktime::tts_model("Kokoro-82M", natural::warm_now());
+        crate::talktime::tts_first();
         said += 1;
         while is_turn(turn) && on_main(&app, sys::speaking).await == Some(true) {
             tokio::time::sleep(LOOK / 2).await;

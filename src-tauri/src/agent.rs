@@ -3134,6 +3134,7 @@ async fn stream_once(
                 thinking.push_str(&m.thinking);
                 if !m.content.is_empty() {
                     text.push_str(&m.content);
+                    crate::talktime::first_token();
                     let view = think::stream_view(&text, prompt_mode);
                     if view.visible.len() > shown_v && view.visible.is_char_boundary(shown_v) {
                         send(
@@ -3169,6 +3170,13 @@ async fn stream_once(
     .await;
 
     stats.model_requests = Some(requests);
+    crate::talktime::model_stats(
+        stats.prompt_eval_count,
+        stats.prompt_eval_duration,
+        stats.eval_count,
+        stats.eval_duration,
+        stats.load_duration,
+    );
     let _ = crate::usage::record_step(
         &env.state.db.lock().unwrap(),
         env.conv,

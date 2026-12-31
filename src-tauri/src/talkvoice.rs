@@ -332,7 +332,9 @@ async fn complete(
     mut on_delta: impl FnMut(&str),
 ) -> AppResult<String> {
     let model = current();
-    if !WARM.load(Ordering::SeqCst) || *LOADED.lock().unwrap() != Some(model.name) {
+    let warm_now = WARM.load(Ordering::SeqCst) && *LOADED.lock().unwrap() == Some(model.name);
+    crate::talktime::voice_model(model.name, warm_now);
+    if !warm_now {
         warm(data_dir).await?;
     }
     let engine = engine(data_dir);
@@ -351,6 +353,7 @@ async fn complete(
                 if let Some(msg) = chunk.message
                     && !msg.content.is_empty()
                 {
+                    crate::talktime::voice_first();
                     on_delta(&msg.content);
                     out.push_str(&msg.content);
                 }

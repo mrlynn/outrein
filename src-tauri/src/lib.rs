@@ -142,6 +142,7 @@ mod steplimit;
 mod subagent;
 mod synthesis;
 mod tables;
+mod talktime;
 mod talkvoice;
 mod tauri_events;
 mod telemetry;
@@ -1153,7 +1154,13 @@ async fn talk_voice_get(state: State<'_, AppState>, choice: Option<String>) -> A
 #[tauri::command]
 async fn talk_voice_open(state: State<'_, AppState>, choice: Option<String>) -> AppResult<()> {
     talkvoice::remember(choice.as_deref());
-    talkvoice::warm(&state.data_dir).await
+    talkvoice::warm(&state.data_dir).await?;
+    // Kokoro loads while the person says the first words, so the reply can start sooner.
+    let dir = state.data_dir.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = speak::natural::warm(&dir).await;
+    });
+    Ok(())
 }
 
 /// Lets the voice model go when Talk ends. Idle sleep would do the same later.
@@ -5048,6 +5055,27 @@ fn talk_keep_spoken(
     db::revise_message(&conn, &conversation_id, &message_id, &content)
 }
 
+/// The last Talk turn, from the pause to the first sound.
+#[tauri::command]
+fn talk_timing(
+    state: State<'_, AppState>,
+    conversation_id: Option<String>,
+) -> Option<talktime::TalkTiming> {
+    if let Some(id) = conversation_id.as_deref()
+        && let Ok(Some(view)) = crate::trace::latest_for_conversation(&state.db.lock().unwrap(), id)
+        && talktime::trace_belongs(&view.created_at)
+    {
+        talktime::from_trace(&view.steps);
+    }
+    talktime::snapshot()
+}
+
+/// The routing decision for this Talk turn.
+#[tauri::command]
+fn talk_timing_route(route: String) {
+    talktime::routed(&route);
+}
+
 /// Why this computer can't take dictation, if it can't.
 #[tauri::command]
 fn dictate_problem() -> Option<String> {
@@ -6101,6 +6129,9 @@ async fn send_message(
     on_event: Channel<ChatEvent>,
 ) -> AppResult<()> {
     let chat = conversation_id.clone();
+    if spoken.unwrap_or(false) {
+        talktime::main_queued(&model, false);
+    }
     let args = agent::RunArgs {
         conversation_id,
         model,
@@ -8370,6 +8401,8 @@ pub fn run() {
             dictate_done,
             dictate_cancel,
             talk_keep_spoken,
+            talk_timing,
+            talk_timing_route,
             dictate_problem,
             dictate_get_model,
             get_meeting,

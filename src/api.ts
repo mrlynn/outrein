@@ -11,6 +11,7 @@ import type { MeterReport, RecipeInfo, RecipeRun, RecipeRunView } from "./recipe
 import type { CollisionChoice, RecipeSharePreview } from "./recipes/share";
 import type { GalleryFetch } from "./recipes/gallery";
 import type { RecipeDocument } from "./recipes/document";
+import type { TalkTiming } from "./ui/talkTiming";
 
 /** How an Ollama model's size compares with the configured VRAM budget. */
 export type VramFit = "fits" | "tight" | "spill";
@@ -4061,6 +4062,8 @@ export const api = {
   /** Keeps the spoken part of a reply that was cut in. */
   talkKeepSpoken: (conversationId: string, messageId: string, content: string) =>
     invoke<Message>("talk_keep_spoken", { conversationId, messageId, content }),
+  talkTiming: (conversationId?: string | null) => invoke<TalkTiming | null>("talk_timing", { conversationId: conversationId ?? null }),
+  talkTimingRoute: (route: string) => invoke<void>("talk_timing_route", { route }),
   /** Why this computer can't take dictation, if it can't. */
   dictateProblem: () => invoke<string | null>("dictate_problem"),
   /** Gets the speech model alone; how it goes comes as `listen-models`. */

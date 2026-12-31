@@ -353,6 +353,9 @@ async fn run(
         Ok(o) => o,
         Err(why) => Outcome::Failed { why },
     };
+    if matches!(outcome, Outcome::Text { .. }) {
+        crate::talktime::transcribed();
+    }
     on_screen(&app, None).await;
     pip_talking(false);
     DESK.lock().unwrap().running = None;
@@ -769,6 +772,7 @@ async fn listen(
                         {
                             if !waited {
                                 eprintln!("talk: pause ended the turn");
+                                crate::talktime::pause();
                             }
                             break if waited {
                                 Err(Outcome::Nothing { waited })

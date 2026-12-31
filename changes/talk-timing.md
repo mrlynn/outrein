@@ -1,0 +1,1 @@
+- **Talk can show where the wait went.** Settings › General › Show response timing puts a small line in Talk with Pip, from the pause to the first sound, and a log of the same stages.

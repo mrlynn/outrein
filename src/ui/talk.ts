@@ -15,6 +15,7 @@ import { hear, emptyStage, interrupt, workDone, type Stage } from "./talkStage";
 import { CANNED_CHAT, nextAck, routeFromModel, routeSpoken } from "./talkRoute";
 import { talkTwoStageWanted, talkVoiceChoice } from "./talkVoice";
 import { describeCall } from "./work";
+import { talkTimingShown, type TalkTiming } from "./talkTiming";
 
 export type { TalkPhase };
 
@@ -97,6 +98,7 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
   const localSay = useRef(false);
   const askRef = useRef<(text: string) => Promise<void>>(async () => {});
   const [ducked, setDucked] = useState(false);
+  const [timing, setTiming] = useState<TalkTiming | null>(null);
   const cut = useRef(false);
   const spoken = useRef("");
   const stoppedOnCut = useRef(false);
@@ -261,6 +263,7 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
           route = "work";
         }
       } else if (route === "unsure") route = "work";
+      void api.talkTimingRoute?.(route)?.catch(() => {});
       const next = hear(stage.current, text, route, asks);
       stage.current = next.stage;
       if (next.action.type === "ignore") return;
@@ -333,6 +336,7 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
       }
     }
 
+    void api.talkTimingRoute?.("chat model")?.catch(() => {});
     setSending(true);
     try {
       await go(text);
@@ -385,6 +389,25 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
         if (turn.current === mine) setAt(null);
       });
   }, [on, at, next, said, halt]);
+
+  useEffect(() => {
+    if (!on || !talkTimingShown()) return;
+    if (at === null && !sending) return;
+    const pull = () => {
+      const id = latest.current.chatId;
+      void api
+        .talkTiming?.(id)
+        ?.then((got) => got && setTiming(got))
+        ?.catch(() => {});
+    };
+    pull();
+    // Prompt size and speed arrive when the model finishes, often after the first sound.
+    const timer = window.setInterval(pull, 500);
+    return () => {
+      window.clearInterval(timer);
+      pull();
+    };
+  }, [on, at, sending]);
 
   // The one after it is made meanwhile, so there is no gap between them.
   const following = at === null ? undefined : said[at + 1];
@@ -491,6 +514,7 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
     /** The microphone is open while Pip speaks, waiting for a cut-in. */
     hearing: ((barge && (speaking || pending)) || (twoStage && working && !speaking)) && !asks && !muted,
     ducked: ducked && barge && (speaking || pending) && !asks && !muted,
+    timing: talkTimingShown() ? timing : null,
     /** macOS is asking about the microphone. */
     permission: mic.now?.phase === "permission",
     mute() {
