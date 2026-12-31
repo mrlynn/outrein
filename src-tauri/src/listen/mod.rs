@@ -101,6 +101,15 @@ mod echo {
         }
     }
 
+    impl Drop for Capture {
+        fn drop(&mut self) {
+            self.stop();
+            while !self.stopped() {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
+    }
+
     pub fn available() -> bool {
         false
     }
