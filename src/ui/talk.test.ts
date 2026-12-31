@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, type DictationEnd, type Message } from "../api";
 import { dictation } from "./dictation";
-import { sentences, speaker } from "./speak";
+import { forgetVoices, sentences, speaker } from "./speak";
 import { doingNow, NEEDS_CLICK, useTalk, type TalkRun } from "./talk";
 
 const msg = (id: string, role: "user" | "assistant", content: string) => ({ id, role, content }) as Message;
@@ -32,6 +32,7 @@ const quiet = async () => {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  forgetVoices();
   dictation.cancel();
   dictation.set(null);
   speaker.set(null);
@@ -139,6 +140,21 @@ describe("a conversation", () => {
     expect(api.speakStop).toHaveBeenCalled();
     expect(t.stop).toHaveBeenCalled();
     expect(t.now().hearing).toBe(false);
+  });
+
+  it("still speaks if the cut-in microphone can't open", async () => {
+    vi.spyOn(api, "dictateBargeReady").mockResolvedValue(true);
+    const t = talk();
+    await tick();
+    await ends({ how: "text", text: "Tell me all", note: null });
+    start.mockImplementationOnce(async (_handsFree?: boolean, barge?: boolean) => {
+      if (barge) throw new Error("Echo cancellation didn't start.");
+      return { id: ++micId, phase: "recording", since: 1, limitSeconds: 120 };
+    });
+    await t.run({ messages: [msg("u1", "user", "Tell me all")], busy: true, streamingText: "First there was the server. And th" });
+    expect(said).toEqual(["First there was the server."]);
+    expect(t.now().problem).toBeNull();
+    expect(t.now().phase).toBe("speaking");
   });
 
   it("a spoken cut-in never answers a permission", async () => {

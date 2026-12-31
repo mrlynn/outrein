@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::time::Duration;
 
 use block2::RcBlock;
@@ -58,8 +59,18 @@ impl Drop for Capture {
 }
 
 /// Whether this Mac can open the microphone with voice processing.
+/// A successful probe is kept: opening a throwaway engine takes about a second,
+/// and doing that again on the way into a reply is what blocked Pip's voice.
 pub fn available() -> bool {
-    engine_with_voice_processing().is_some()
+    static READY: AtomicBool = AtomicBool::new(false);
+    if READY.load(Ordering::Relaxed) {
+        return true;
+    }
+    let ready = engine_with_voice_processing().is_some();
+    if ready {
+        READY.store(true, Ordering::Relaxed);
+    }
+    ready
 }
 
 /// The person's microphone, echo cancelled. Fails when voice processing
@@ -70,21 +81,36 @@ pub fn listen_to_you(send: Send) -> Result<Capture, String> {
     }
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
+    let (ready_tx, ready_rx) = mpsc::channel();
     let thread = std::thread::Builder::new()
         .name("talk-echo".into())
-        .spawn(move || run(send, &flag))
+        .spawn(move || run(send, &flag, ready_tx))
         .map_err(|e| e.to_string())?;
-    Ok(Capture {
-        stop,
-        thread: Some(thread),
-    })
+    // Wait until the engine is actually listening, or fail at once. Returning
+    // before that left Talk waiting twelve seconds on a microphone that never
+    // started.
+    match ready_rx.recv_timeout(Duration::from_secs(3)) {
+        Ok(Ok(())) => Ok(Capture {
+            stop,
+            thread: Some(thread),
+        }),
+        Ok(Err(why)) => {
+            stop.store(true, Ordering::Relaxed);
+            thread.thread().unpark();
+            let _ = thread.join();
+            Err(why)
+        }
+        Err(_) => {
+            stop.store(true, Ordering::Relaxed);
+            thread.thread().unpark();
+            Err("The microphone with echo cancellation didn't start.".into())
+        }
+    }
 }
 
-fn run(send: Send, stop: &AtomicBool) {
+fn run(send: Send, stop: &AtomicBool, ready: mpsc::Sender<Result<(), String>>) {
     let Some((engine, input)) = engine_with_voice_processing() else {
-        send(Heard::Note(
-            "Voice processing isn't available on this Mac.".into(),
-        ));
+        let _ = ready.send(Err("Voice processing isn't available on this Mac.".into()));
         return;
     };
     let heard = send.clone();
@@ -118,12 +144,13 @@ fn run(send: Send, stop: &AtomicBool) {
             msg_send![&*engine, startAndReturnError: std::ptr::null_mut::<*mut AnyObject>()];
         if !started {
             let _: () = msg_send![&*input, removeTapOnBus: 0usize];
-            send(Heard::Note(
-                "The microphone with echo cancellation didn't start.".into(),
+            let _ = ready.send(Err(
+                "The microphone with echo cancellation didn't start.".into()
             ));
             return;
         }
     }
+    let _ = ready.send(Ok(()));
     while !stop.load(Ordering::Relaxed) {
         std::thread::park_timeout(Duration::from_millis(200));
     }

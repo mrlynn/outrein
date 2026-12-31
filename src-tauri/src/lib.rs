@@ -4915,8 +4915,10 @@ async fn dictate_start(
 
 /// Whether Talk with Pip can keep listening while he speaks.
 #[tauri::command]
-fn dictate_barge_ready() -> bool {
-    listen::dictate::barge_ready()
+async fn dictate_barge_ready() -> bool {
+    tauri::async_runtime::spawn_blocking(listen::dictate::barge_ready)
+        .await
+        .unwrap_or(false)
 }
 
 /// Talk says Pip is still speaking, including the gap between sentences.

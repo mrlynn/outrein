@@ -173,7 +173,7 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
         if (turn.current !== mine) return;
         // The words are on screen all the same.
         setNext(Number.MAX_SAFE_INTEGER);
-        halt(String(e), { failed: true });
+        halt(e instanceof Error ? e.message : String(e), { failed: true });
       })
       .finally(() => {
         if (turn.current === mine) setAt(null);
@@ -226,7 +226,14 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
       (end) => {
         if (end.how === "nothing" && !end.waited) setAgain((n) => n + 1);
         else if (end.how === "nothing") halt(QUIET);
-        else if (end.how === "failed") halt(end.why, { failed: true });
+        else if (end.how === "failed") {
+          // Cut-in could not open. Fall back to taking turns, and let the reply speak.
+          if (barge && turnNow.current.speaking) {
+            setEcho(false);
+            return;
+          }
+          halt(end.why, { failed: true });
+        }
         else if (end.how === "denied") halt("macOS doesn't let Outrein use the microphone.", { denied: true });
         else setMuted(true);
       },
