@@ -58,6 +58,21 @@ export const toSay = (markdown: string) => plainWords(splitThink(markdown).visib
 export const sentences = (markdown: string, writing = false) => inSentences(splitThink(markdown).visible, writing);
 
 let speakingId: string | null = null;
+let voiceList: Promise<Voice[]> | null = null;
+
+/** Voices, asked once. Each sentence used to wait on this again before Pip could start. */
+function voicesHere() {
+  voiceList ??= api.speakVoices().catch((e) => {
+    voiceList = null;
+    throw e;
+  });
+  return voiceList;
+}
+
+/** Tests start from a clean list. */
+export function forgetVoices() {
+  voiceList = null;
+}
 let dictated = false;
 /** Asked for, and its first event may still be on its way. */
 let starting = 0;
@@ -76,9 +91,12 @@ const setSpeaking = (id: string | null) => {
 };
 
 async function begin(id: string, text: string, voices: Voice[]) {
+  const mine = turn;
   starting++;
   try {
     await api.speakStart(id, text, voiceToUse(voices, chosenVoice()), RATES[voicePace()]);
+    // A start that finished after stop, or after the wait ran out, must not keep talking.
+    if (mine !== turn) void api.speakStop();
   } finally {
     starting--;
   }
@@ -88,27 +106,36 @@ export const speaker = {
   set: setSpeaking,
   async read(id: string, markdown: string) {
     const mine = ++turn;
-    const voices = await api.speakVoices();
+    const voices = await voicesHere();
     if (mine !== turn) return;
     await begin(id, toSay(markdown), voices);
   },
   /** Says one sentence as it is, and resolves when the voice is quiet again. */
   async say(id: string, sentence: string) {
     const mine = ++turn;
-    const voices = await api.speakVoices();
+    const voices = await voicesHere();
     if (mine !== turn) return;
     const over = new Promise<void>((r) => waiting.set(id, r));
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await begin(id, sentence, voices);
+      await Promise.race([
+        begin(id, sentence, voices),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Pip couldn't start speaking.")), 8000);
+        }),
+      ]);
     } catch (e) {
       waiting.delete(id);
+      speaker.stop();
       throw e;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
     await over;
   },
   /** Gets a sentence ready to be said right after the current one. */
   async prepare(sentence: string) {
-    const voices = await api.speakVoices();
+    const voices = await voicesHere();
     await api.speakPrepare(sentence, voiceToUse(voices, chosenVoice()), RATES[voicePace()]);
   },
   stop() {

@@ -17,7 +17,7 @@ If Pip still has the Mac's own voice, a line at the bottom offers the [natural o
 
 ![Pip is thinking](talk/thinking-light.webp)
 
-While Pip speaks, the line under him says you can talk to cut in, and the strokes beside him follow your microphone. **Settings › General › Cut in by speaking** turns that off. If this Mac can't cancel the echo of his voice, Talk with Pip takes turns as before.
+While Pip speaks, the line under him says you can talk to cut in, and the strokes beside him follow your microphone. That open microphone does not stop him answering. **Settings › General › Cut in by speaking** turns that off. If this Mac can't cancel the echo of his voice, Talk with Pip takes turns as before.
 
 ![Pip is speaking, and still listening](talk/hearing-light.webp)
 

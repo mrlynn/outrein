@@ -151,6 +151,50 @@ pub fn barge_ready() -> bool {
     echo::available()
 }
 
+/// Decided before the session is visible, so speech never sees a cut-in
+/// listener that is not yet marked as overlapping.
+pub fn overlap_for(barge: bool, hands_free: bool, echo_ready: bool) -> bool {
+    matches!(
+        while_speaking(barge && hands_free, echo_ready),
+        WhileSpeaking::Listen
+    )
+}
+
+/// Probe first, then publish. The speech guard must not see the session
+/// while overlap is still false.
+pub fn ready_then_publish(
+    barge: bool,
+    hands_free: bool,
+    probe: impl FnOnce() -> bool,
+    publish: impl FnOnce(bool),
+) -> bool {
+    let overlap = overlap_for(barge, hands_free, probe());
+    publish(overlap);
+    overlap
+}
+
+#[cfg(test)]
+pub fn arm_for_test(overlap: bool) {
+    let mut desk = DESK.lock().unwrap();
+    desk.last += 1;
+    let (end, _) = watch::channel(None);
+    desk.running = Some(Running {
+        now: Dictation {
+            id: desk.last,
+            phase: Phase::Preparing,
+            since: None,
+            limit_seconds: LIMIT.as_secs(),
+        },
+        end,
+        overlap,
+    });
+}
+
+#[cfg(test)]
+pub fn disarm_for_test() {
+    DESK.lock().unwrap().running = None;
+}
+
 fn end(how: End) {
     if let Some(r) = &DESK.lock().unwrap().running {
         r.end.send_if_modified(|was| {
@@ -219,36 +263,59 @@ pub async fn start(app: &AppHandle, hands_free: bool, barge: bool) -> AppResult<
     while closing() && began.elapsed() < Duration::from_secs(8) {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    let (now, asked) = {
-        let mut desk = DESK.lock().unwrap();
-        if desk.running.is_some() {
-            return Err(AppError::Other(BUSY.into()));
-        }
-        desk.last += 1;
-        let now = Dictation {
-            id: desk.last,
-            phase: Phase::Preparing,
-            since: None,
-            limit_seconds: LIMIT.as_secs(),
-        };
-        let (end, asked) = watch::channel(None);
-        desk.running = Some(Running {
-            now: now.clone(),
-            end,
-            overlap: false,
-        });
-        (now, asked)
-    };
-    tell(app);
-    let listen_through = matches!(
-        while_speaking(barge && hands_free, echo::available()),
-        WhileSpeaking::Listen
-    );
-    if listen_through {
-        if let Some(r) = &mut DESK.lock().unwrap().running {
-            r.overlap = true;
-        }
+    // Decide overlap before the session is visible. The probe can take about a
+    // second, and speech used to see the listener with overlap still false.
+    let echo_ready = if barge && hands_free {
+        let probed = Instant::now();
+        let ready = tauri::async_runtime::spawn_blocking(echo::available)
+            .await
+            .unwrap_or(false);
+        eprintln!(
+            "talk: echo probe {} in {} ms",
+            if ready { "ready" } else { "unavailable" },
+            probed.elapsed().as_millis()
+        );
+        ready
     } else {
+        false
+    };
+    let mut asked_rx = None;
+    let mut published = None;
+    let listen_through = ready_then_publish(
+        barge,
+        hands_free,
+        || echo_ready,
+        |overlap| {
+            let mut desk = DESK.lock().unwrap();
+            if desk.running.is_some() {
+                published = Some(Err(AppError::Other(BUSY.into())));
+                return;
+            }
+            desk.last += 1;
+            let now = Dictation {
+                id: desk.last,
+                phase: Phase::Preparing,
+                since: None,
+                limit_seconds: LIMIT.as_secs(),
+            };
+            let (end, asked) = watch::channel(None);
+            desk.running = Some(Running {
+                now: now.clone(),
+                end,
+                overlap,
+            });
+            asked_rx = Some(asked);
+            published = Some(Ok(now));
+        },
+    );
+    let now = match published {
+        Some(Ok(now)) => now,
+        Some(Err(e)) => return Err(e),
+        None => return Err(AppError::Other(BUSY.into())),
+    };
+    let asked = asked_rx.expect("dictation start publishes a stop signal");
+    tell(app);
+    if !listen_through {
         // Pip stops talking before the microphone opens.
         crate::speak::stop(app).await;
     }
@@ -517,9 +584,13 @@ async fn listen(
         let _ = tx.send(h);
     });
     let (mic, echo) = if barge {
-        match echo::listen_to_you(send.clone()) {
-            Ok(c) => (Mic::Echo(c), true),
-            Err(_) => (Mic::Hal(macos::listen_to_you(send)?), false),
+        let send_echo = send.clone();
+        match tokio::task::spawn_blocking(move || echo::listen_to_you(send_echo)).await {
+            Ok(Ok(c)) => (Mic::Echo(c), true),
+            Ok(Err(why)) if crate::speak::speaking() || pip_now() => {
+                return Err(why);
+            }
+            Ok(Err(_)) | Err(_) => (Mic::Hal(macos::listen_to_you(send)?), false),
         }
     } else {
         (Mic::Hal(macos::listen_to_you(send)?), false)
@@ -542,6 +613,11 @@ async fn listen(
     let mut told_level = Instant::now();
     let mut tick = tokio::time::interval(TICK);
     let mut snag = None;
+    // Echo-cancelled sound can be zeros while Pip speaks. On the person's
+    // turn, ten seconds of zeros means the microphone is not really open.
+    let mut heard_sound = Instant::now();
+    const SILENT: Duration = Duration::from_secs(10);
+    const SILENCE: &str = "The microphone gives only silence. It may be muted, or the wrong one is chosen in System Settings › Sound.";
 
     // Ends with a note, or with the reason nothing can come of it.
     let ending: Result<Option<&str>, Outcome> = loop {
@@ -563,6 +639,9 @@ async fn listen(
                         resampler = Resampler::new(rate);
                     }
                     level = level.max(loudness(&s.samples));
+                    if s.samples.iter().any(|v| *v != 0.0) {
+                        heard_sound = Instant::now();
+                    }
                     if told_level.elapsed() > Duration::from_millis(120) {
                         told_level = Instant::now();
                         let _ = app.emit_to("main", "dictation-level", std::mem::take(&mut level));
@@ -603,6 +682,12 @@ async fn listen(
                             detector.reset();
                             cutter = Cutter::new(0.0);
                             turn = Turn::default();
+                            heard_sound = Instant::now();
+                        }
+                        if echo && heard_sound.elapsed() > SILENT {
+                            break Err(Outcome::Failed {
+                                why: SILENCE.into(),
+                            });
                         }
                         for p in cutter.push(&samples) {
                             turn.spoke = Some(Instant::now());
@@ -612,6 +697,9 @@ async fn listen(
                             && let Some(waited) =
                                 turn.over(Instant::now(), cutter.hears(), watcher.began)
                         {
+                            if !waited {
+                                eprintln!("talk: pause ended the turn");
+                            }
                             break if waited {
                                 Err(Outcome::Nothing { waited })
                             } else {
@@ -621,7 +709,7 @@ async fn listen(
                     }
                 }
                 Some(Heard::Silent(_)) => break Err(Outcome::Failed {
-                    why: "The microphone gives only silence. It may be muted, or the wrong one is chosen in System Settings › Sound.".into(),
+                    why: SILENCE.into(),
                 }),
                 Some(Heard::Note(n)) => snag = Some(n),
                 Some(Heard::Over) => {}
@@ -734,6 +822,31 @@ mod tests {
 
     fn said(parts: &[&str]) -> Vec<String> {
         parts.iter().map(|p| (*p).to_string()).collect()
+    }
+
+    #[test]
+    fn a_cut_in_listener_is_not_visible_before_overlap_is_known() {
+        let published_early = std::cell::Cell::new(false);
+        let overlap = ready_then_publish(
+            true,
+            true,
+            || {
+                assert!(
+                    !published_early.get(),
+                    "speech must not see the listener before overlap is known"
+                );
+                true
+            },
+            |_| published_early.set(true),
+        );
+        assert!(overlap);
+        assert!(crate::speak::may_speak(false, true, overlap));
+        assert!(!overlap_for(false, true, true));
+        assert!(!crate::speak::may_speak(
+            false,
+            true,
+            overlap_for(true, true, false)
+        ));
     }
 
     #[test]

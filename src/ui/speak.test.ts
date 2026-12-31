@@ -1,7 +1,7 @@
 import { renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, type Message, type Voice } from "../api";
-import { setAnswerAloud, setChosenVoice, speaker, toSay, useAnswerAloud, voicesFor, voiceToUse } from "./speak";
+import { forgetVoices, setAnswerAloud, setChosenVoice, speaker, toSay, useAnswerAloud, voicesFor, voiceToUse } from "./speak";
 
 describe("what Pip says", () => {
   it("reads words, not symbols", () => {
@@ -48,6 +48,7 @@ describe("the voice", () => {
 describe("reading", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    forgetVoices();
     setChosenVoice(null);
     speaker.set(null);
   });
@@ -61,6 +62,21 @@ describe("reading", () => {
     await reading;
     expect(start).not.toHaveBeenCalled();
   });
+  it("says so at once if speaking never starts", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(api, "speakVoices").mockResolvedValue([]);
+    let finish: (v?: unknown) => void = () => {};
+    vi.spyOn(api, "speakStart").mockReturnValue(new Promise((r) => (finish = r)));
+    const stop = vi.spyOn(api, "speakStop").mockResolvedValue();
+    const said = speaker.say("talk-1", "Hello.");
+    const failed = expect(said).rejects.toThrow("Pip couldn't start speaking.");
+    await vi.advanceTimersByTimeAsync(8000);
+    await failed;
+    expect(stop).toHaveBeenCalled();
+    finish();
+    await Promise.resolve();
+    vi.useRealTimers();
+  });
 });
 
 describe("answering aloud", () => {
@@ -70,6 +86,7 @@ describe("answering aloud", () => {
   let start: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
     vi.restoreAllMocks();
+    forgetVoices();
     vi.spyOn(api, "speakVoices").mockResolvedValue([]);
     start = vi.spyOn(api, "speakStart").mockResolvedValue();
     setAnswerAloud(true);

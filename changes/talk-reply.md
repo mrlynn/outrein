@@ -1,0 +1,1 @@
+- **Talk with Pip answers again.** The reply is no longer blocked by the microphone that stays open for a cut-in. If speaking can't start, Pip says why instead of waiting.

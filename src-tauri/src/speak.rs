@@ -69,6 +69,28 @@ pub fn speaking() -> bool {
     DESK.lock().unwrap().now.is_some()
 }
 
+/// A call, or dictation that is not echo-cancelled, must keep the voice quiet.
+/// Talk's own cut-in listener is echo-cancelled, so it does not block speech.
+pub fn may_speak(call_listening: bool, dictating: bool, overlap: bool) -> bool {
+    !call_listening && !(dictating && !overlap)
+}
+
+fn listener_blocks_speech() -> bool {
+    !may_speak(
+        crate::listen::session::current().is_some(),
+        crate::listen::dictate::current().is_some(),
+        crate::listen::dictate::overlap(),
+    )
+}
+
+fn blocked_speech_reason() -> &'static str {
+    if crate::listen::session::current().is_some() {
+        "Pip can't talk while a call is being written down."
+    } else {
+        "Pip can't talk while the microphone is open without echo cancellation."
+    }
+}
+
 /// What the voice reads in one breath, with a short rest after each.
 pub fn breaths(text: &str) -> Vec<String> {
     text.lines()
@@ -157,12 +179,8 @@ pub async fn start(
             "There is nothing in this reply to read aloud.".into(),
         ));
     }
-    if crate::listen::session::current().is_some()
-        || (crate::listen::dictate::current().is_some() && !crate::listen::dictate::overlap())
-    {
-        return Err(AppError::Other(
-            "Pip is listening now, and would hear itself. Try again when that is over.".into(),
-        ));
+    if listener_blocks_speech() {
+        return Err(AppError::Other(blocked_speech_reason().into()));
     }
     let turn = {
         let mut desk = DESK.lock().unwrap();
@@ -347,6 +365,38 @@ mod tests {
             ["Fixed it.", "Now run the tests."]
         );
         assert!(breaths(" \n***").is_empty());
+    }
+
+    #[test]
+    fn pip_may_speak_while_his_cut_in_listener_is_open() {
+        // A call still blocks. Plain dictation still blocks. The echo-cancelled
+        // Talk listener does not: that is how Pip answers and still hears a cut-in.
+        assert!(!may_speak(true, false, false));
+        assert!(!may_speak(false, true, false));
+        assert!(may_speak(false, true, true));
+        assert!(may_speak(false, false, false));
+
+        let overlap = crate::listen::dictate::overlap_for(true, true, true);
+        assert!(
+            overlap,
+            "cut-in with echo cancellation opens an overlapping listener"
+        );
+        crate::listen::dictate::arm_for_test(overlap);
+        assert!(
+            may_speak(
+                false,
+                crate::listen::dictate::current().is_some(),
+                crate::listen::dictate::overlap()
+            ),
+            "speech and the cut-in listener have to be allowed together"
+        );
+        crate::listen::dictate::arm_for_test(false);
+        assert!(!may_speak(
+            false,
+            crate::listen::dictate::current().is_some(),
+            crate::listen::dictate::overlap()
+        ));
+        crate::listen::dictate::disarm_for_test();
     }
 
     #[test]
