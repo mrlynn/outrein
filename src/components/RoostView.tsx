@@ -289,6 +289,7 @@ export function RoostView({
   active = true,
   openConnections = false,
   board,
+  openCard,
   onOpen,
   onOpenProject,
   ...history
@@ -303,6 +304,7 @@ export function RoostView({
   openConnections?: boolean;
   /** Starts on the board, with these cards. For previews. */
   board?: Board;
+  openCard?: string;
   onOpen: (work: RoostWork) => void;
   onOpenProject: (id: string) => void;
   onOpenJob: (job: Job) => void;
@@ -386,7 +388,7 @@ export function RoostView({
   );
   if (view === "board") {
     return (
-      <RoostBoard fixture={board} at={at} active={active} views={views} problem={error ?? miss} note={note} busy={busy} onOpen={open} onAnswer={answer} onConnections={() => setConnections(true)}>
+      <RoostBoard fixture={board} openCard={openCard} at={at} active={active} views={views} problem={error ?? miss} note={note} busy={busy} onOpen={open} onAnswer={answer} onConnections={() => setConnections(true)}>
         <RoostToolsAsk {...shows} />
       </RoostBoard>
     );

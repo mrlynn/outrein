@@ -3663,7 +3663,7 @@ async fn roost_board(app: tauri::AppHandle, day_start: i64) -> AppResult<roost::
         let at = chrono::Utc::now().timestamp_millis();
         let mut work = roost::outrein(&conn, &now.jobs, day_start)?;
         work.extend(roost::others(&conn, &state.data_dir, day_start, at)?);
-        roost::board::board(&conn, work, day_start)
+        roost::board::board(&conn, &state.data_dir, work, day_start)
     })
     .await
 }
@@ -3673,6 +3673,20 @@ async fn roost_board(app: tauri::AppHandle, day_start: i64) -> AppResult<roost::
 async fn roost_card_ready(app: tauri::AppHandle, card: String, ready: bool) -> AppResult<()> {
     on_worker(app, move |state| {
         roost::board::set_ready(&state.db.lock().unwrap(), &card, ready)
+    })
+    .await
+}
+
+/// Keeps who should build or check a card, or every card when `card` is empty.
+#[tauri::command]
+async fn roost_choose_crew(
+    app: tauri::AppHandle,
+    card: String,
+    job: String,
+    who: Vec<String>,
+) -> AppResult<()> {
+    on_worker(app, move |state| {
+        roost::board::choose(&state.db.lock().unwrap(), &card, &job, &who)
     })
     .await
 }
@@ -9122,6 +9136,7 @@ pub fn run() {
             roost_feed,
             roost_board,
             roost_card_ready,
+            roost_choose_crew,
             roost_tools,
             roost_set_tool,
             roost_notes_folder,

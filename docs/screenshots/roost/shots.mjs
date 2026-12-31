@@ -19,6 +19,7 @@ for (const scheme of ["light", "dark"]) {
     ["roost", "roost-others", "Six things need you", 1660],
     ["connections", "roost-connections", "Connections", 1250],
     ["board", "roost-board", "Three cards need you", 900, 1440],
+    ["card", "roost-card", "New database layout", 860],
   ]) {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2, colorScheme: scheme });
     await page.goto(`${BASE}/?preview=1&scheme=${scheme}#${screen}`);

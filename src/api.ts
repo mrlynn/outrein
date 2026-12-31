@@ -836,10 +836,25 @@ export interface RoostCard {
   by: { source: string; app: string }[];
 }
 
+/** An assistant on a card, or one that can be chosen for work. */
+export interface RoostHand {
+  /** Its source, and for an assistant of Outrein's its id: `outrein:w`. */
+  key: string;
+  name: string;
+  who: RoostWork["who"];
+  app: string | null;
+}
+
+export type RoostJob = "build" | "check";
+
 export interface RoostBoard {
   /** `silent` when GitHub didn't answer. */
   github: "off" | "asking" | "silent" | "on";
   cards: RoostCard[];
+  /** Everyone who can be chosen. */
+  crew: RoostHand[];
+  /** Who the person wants for a job. An empty `card` stands for all cards without a choice of their own. */
+  choices: { card: string; job: RoostJob; who: string[] }[];
 }
 
 /** Another assistant or service that Roost knows by name (roost/tools.rs). */
@@ -4343,6 +4358,8 @@ export const api = {
   roostBoard: (dayStart: number) => invoke<RoostBoard>("roost_board", { dayStart }),
   /** Says that the person wants a card next, or takes that back. */
   roostCardReady: (card: string, ready: boolean) => invoke<void>("roost_card_ready", { card, ready }),
+  /** Keeps who should build or check a card. With no `card`, all of them; with nobody, the choice goes. */
+  roostChooseCrew: (card: string, job: RoostJob, who: string[]) => invoke<void>("roost_choose_crew", { card, job, who }),
   roostTools: () => invoke<RoostTool[]>("roost_tools"),
   roostSetTool: (id: string, on: boolean) => invoke<void>("roost_set_tool", { id, on }),
   /** The folder where any tool can leave notes. */

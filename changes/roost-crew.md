@@ -1,0 +1,1 @@
+- **Choose who works on what.** On Roost's board, pick one or more assistants for **Working** and for **Checking**, or for a single card. Click a card to see what it waits for, who is on it and its way across the board, and to copy a task that you can paste to the assistant you chose.

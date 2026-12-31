@@ -3,8 +3,9 @@
 //! The open issues of the person's repositories are the cards. Pull requests
 //! (github.rs) and sessions of the assistants (outside.rs) are put on the card
 //! of the issue they are for, and get a card of their own when there is none.
-//! That moves a card by itself. Only "Ready" is the person's own choice, and
-//! that is all that is stored. Roost never changes anything on GitHub.
+//! That moves a card by itself. Only "Ready" and who should work on it are the
+//! person's own choice, and that is all that is stored. Choosing somebody starts
+//! nothing. Roost never changes anything on GitHub.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -16,8 +17,10 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::github::{self, Pull, address, time};
-use super::{Project, Stage, Work, belongs_to_origin, projects, repository};
-use crate::error::AppResult;
+use super::{
+    OUTREIN, Project, Stage, Who, Work, belongs_to_origin, projects, reporters, repository,
+};
+use crate::error::{AppError, AppResult};
 use crate::gitops;
 
 /// More repositories than this make the question too big for GitHub.
@@ -64,6 +67,29 @@ pub struct By {
     pub app: String,
 }
 
+/// An assistant that can be chosen for work.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hand {
+    /// Its source, and for an assistant of Outrein's its id: `outrein:w`.
+    pub key: String,
+    pub name: String,
+    pub who: Option<Who>,
+    /// Empty for Outrein's own.
+    pub app: Option<String>,
+}
+
+/// Who the person wants for a job on a card.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Choice {
+    /// Empty for every card that has no choice of its own.
+    pub card: String,
+    /// `build` or `check`.
+    pub job: String,
+    pub who: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Card {
@@ -89,6 +115,9 @@ pub struct Board {
     /// `off`, `asking`, `silent` when it didn't answer, or `on`.
     pub github: String,
     pub cards: Vec<Card>,
+    /// Everyone who can be chosen.
+    pub crew: Vec<Hand>,
+    pub choices: Vec<Choice>,
 }
 
 /// A pull request as an issue names it.
@@ -368,15 +397,17 @@ fn mentions(title: &str, number: i64) -> bool {
         .any(|(at, _)| !title[at + tag.len()..].starts_with(|c: char| c.is_ascii_digit()))
 }
 
+/// The assistants a commit can name: how they sign, their source and name.
+const SIGN: [(&str, &str, &str); 5] = [
+    ("claude", "claude-code", "Claude Code"),
+    ("codex", "codex", "Codex"),
+    ("cursor", "cursor", "Cursor"),
+    ("copilot", "copilot", "Copilot"),
+    ("grok", "grok-bot", "Grok Bot"),
+];
+
 /// The assistants among a commit's authors. Only a name they sign with counts.
 fn by(authors: &[String]) -> Vec<By> {
-    const SIGN: [(&str, &str, &str); 5] = [
-        ("claude", "claude-code", "Claude Code"),
-        ("codex", "codex", "Codex"),
-        ("cursor", "cursor", "Cursor"),
-        ("copilot", "copilot", "Copilot"),
-        ("grok", "grok-bot", "Grok Bot"),
-    ];
     let mut out: Vec<By> = Vec::new();
     for name in authors {
         let first = name.split([' ', '[', '-']).next().unwrap_or_default();
@@ -413,8 +444,94 @@ fn ready(conn: &Connection) -> AppResult<HashSet<String>> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// Everyone who can be chosen: Outrein and its assistants, those a commit can
+/// name, and the tools that leave notes.
+fn crew(conn: &Connection, data_dir: &Path) -> AppResult<Vec<Hand>> {
+    let mut out = vec![Hand {
+        key: OUTREIN.into(),
+        name: "Outrein".into(),
+        who: None,
+        app: None,
+    }];
+    let mut stmt =
+        conn.prepare("SELECT id, name, icon, look FROM profiles ORDER BY name COLLATE NOCASE")?;
+    let own = stmt.query_map([], |r| {
+        Ok(Who {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            icon: r.get(2)?,
+            look: r.get(3)?,
+        })
+    })?;
+    for who in own {
+        let who = who?;
+        out.push(Hand {
+            key: format!("{OUTREIN}:{}", who.id),
+            name: who.name.clone(),
+            who: Some(who),
+            app: None,
+        });
+    }
+    let mut add = |key: &str, name: &str| {
+        if !out.iter().any(|h| h.key == key) {
+            out.push(Hand {
+                key: key.into(),
+                name: name.into(),
+                who: None,
+                app: Some(name.into()),
+            });
+        }
+    };
+    for (_, source, app) in SIGN {
+        add(source, app);
+    }
+    for tool in reporters::statuses(conn, data_dir)? {
+        if tool.choice == "on" {
+            add(&tool.id, &tool.name);
+        }
+    }
+    Ok(out)
+}
+
+fn choices(conn: &Connection) -> AppResult<Vec<Choice>> {
+    let mut stmt = conn.prepare("SELECT card, job, who FROM board_crew ORDER BY card, job")?;
+    let rows = stmt.query_map([], |r| {
+        Ok(Choice {
+            card: r.get(0)?,
+            job: r.get(1)?,
+            who: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(),
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Keeps who the person wants for a job, on one card or, with an empty `card`,
+/// on all. Nobody means that there is no choice.
+pub fn choose(conn: &Connection, card: &str, job: &str, who: &[String]) -> AppResult<()> {
+    if !matches!(job, "build" | "check") {
+        return Err(AppError::Other(format!("The board has no job {job}.")));
+    }
+    if who.is_empty() {
+        conn.execute(
+            "DELETE FROM board_crew WHERE card = ?1 AND job = ?2",
+            params![card, job],
+        )?;
+    } else {
+        conn.execute(
+            "INSERT OR REPLACE INTO board_crew (card, job, who) VALUES (?1, ?2, ?3)",
+            params![card, job, serde_json::json!(who).to_string()],
+        )?;
+    }
+    Ok(())
+}
+
 /// The board as it is now, from today's work and GitHub's last answer.
-pub fn board(conn: &Connection, work: Vec<Work>, day_start: i64) -> AppResult<Board> {
+pub fn board(
+    conn: &Connection,
+    data_dir: &Path,
+    work: Vec<Work>,
+    day_start: i64,
+) -> AppResult<Board> {
     let on = github::is_on(conn)?;
     let (asked, answer) = {
         let last = LAST.lock().unwrap();
@@ -439,6 +556,8 @@ pub fn board(conn: &Connection, work: Vec<Work>, day_start: i64) -> AppResult<Bo
     Ok(Board {
         github: state.into(),
         cards: cards(&answer, &pulls, work, &ready(conn)?, day_start, &projects),
+        crew: crew(conn, data_dir)?,
+        choices: choices(conn)?,
     })
 }
 
@@ -862,9 +981,11 @@ mod tests {
     #[test]
     fn without_github_the_board_still_has_the_sessions() {
         let conn = db::open_in_memory().unwrap();
+        let t = Temp::new();
         let work = |kind: &str, stage| blank(kind.into(), kind.into(), kind.into(), stage);
         let b = board(
             &conn,
+            &t.0,
             vec![
                 work("chat", Stage::Working),
                 work("download", Stage::Working),
@@ -876,6 +997,60 @@ mod tests {
         assert_eq!(b.github, "off");
         let titles: Vec<&str> = b.cards.iter().map(|c| c.title.as_str()).collect();
         assert_eq!(titles, ["chat"]);
+    }
+
+    #[test]
+    fn who_is_chosen_is_kept_for_a_card_or_for_all_through_the_upgrade() {
+        let conn = Connection::open_in_memory().unwrap();
+        db::migrate_to(&conn, 62).unwrap();
+        set_ready(&conn, "me/garden#1", true).unwrap();
+        db::migrate(&conn).unwrap();
+        assert_eq!(ready(&conn).unwrap().len(), 1);
+
+        let two = ["claude-code".to_string(), "outrein:w".to_string()];
+        choose(&conn, "", "check", &two[..1]).unwrap();
+        choose(&conn, "me/garden#1", "build", &two[..1]).unwrap();
+        choose(&conn, "me/garden#1", "build", &two).unwrap();
+        choose(&conn, "me/garden#2", "build", &two).unwrap();
+        choose(&conn, "me/garden#2", "build", &[]).unwrap();
+        assert!(choose(&conn, "", "merge", &two).is_err());
+        let kept: Vec<(String, String, usize)> = choices(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.card, c.job, c.who.len()))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                (String::new(), "check".into(), 1),
+                ("me/garden#1".into(), "build".into(), 2)
+            ]
+        );
+    }
+
+    #[test]
+    fn outreins_assistants_and_tools_with_notes_can_be_chosen() {
+        let conn = db::open_in_memory().unwrap();
+        let t = Temp::new();
+        conn.execute_batch(
+            "DELETE FROM profiles;
+             INSERT INTO profiles (id, name, system_prompt, use_tools, created_at) VALUES ('w', 'Wren', '', 1, '');
+             INSERT INTO outside_work (id, source, app, session, folder, title, stage, started_at, seen_at)
+                VALUES ('1', 'robin', 'Robin', 's', '', '', 'finished', 1, 1);",
+        )
+        .unwrap();
+        let keys = |conn: &Connection| -> Vec<String> {
+            crew(conn, &t.0)
+                .unwrap()
+                .into_iter()
+                .map(|h| h.key)
+                .collect()
+        };
+        let all = keys(&conn);
+        assert_eq!(all[..3], ["outrein", "outrein:w", "claude-code"]);
+        assert_eq!(all.last().unwrap(), "robin");
+        reporters::choose(&conn, &t.0, "robin", false).unwrap();
+        assert!(!keys(&conn).contains(&"robin".to_string()));
     }
 
     /// Writes the question out, so that it can be checked against GitHub's schema.

@@ -7,6 +7,7 @@ const calls = {
   roostFeed: vi.fn(() => Promise.resolve([])),
   roostBoard: vi.fn(),
   roostCardReady: vi.fn((_card: string, _ready: boolean) => Promise.resolve()),
+  roostChooseCrew: vi.fn((_card: string, _job: string, _who: string[]) => Promise.resolve()),
   activitySeen: vi.fn(() => Promise.resolve()),
   roostTools: vi.fn(() => Promise.resolve([])),
   roostGoTo: vi.fn((_source: string, _session: string) => Promise.resolve()),
@@ -93,9 +94,48 @@ describe("Roost's board", () => {
     expect(calls.roostFeed).not.toHaveBeenCalled();
   });
 
+  it("chooses several assistants for a column, and starts nothing", async () => {
+    localStorage.setItem("oh.roostView", "board");
+    render(<RoostView {...handlers()} />);
+    expect(within(await screen.findByRole("listitem", { name: "Print labels for seed packets" })).getByText("Codex builds, Claude Code checks")).toBeTruthy();
+    expect(within(screen.getByRole("listitem", { name: "Page for old letters" })).getByText("Claude Code and Codex build, Grok Bot checks")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Who checks here: Grok Bot" }));
+    await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Wren" }));
+    expect(calls.roostChooseCrew).toHaveBeenCalledWith("", "check", ["grok-bot", "outrein:wren"]);
+    expect(calls.roostGoTo).not.toHaveBeenCalled();
+  });
+
+  it("opens a card, chooses who builds it, and copies a task Roost can follow", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("oh.roostView", "board");
+    render(<RoostView {...handlers()} />);
+    await user.click(await screen.findByRole("button", { name: "Print labels for seed packets" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Print labels for seed packets" })).toBeTruthy();
+    expect(screen.getByText("Codex will build it")).toBeTruthy();
+    const builds = within(screen.getByRole("listitem", { name: "Builds" }));
+    await user.click(builds.getByRole("button", { name: "Who builds it: Codex" }));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Codex" }));
+    expect(calls.roostChooseCrew).toHaveBeenLastCalledWith("you/seeds#33", "build", []);
+    await user.keyboard("{Escape}");
+    await user.click(await screen.findByRole("button", { name: "Copy the task to build it" }));
+    const text = await navigator.clipboard.readText();
+    expect(text).toContain("`33-print-labels-for-seed-packets`");
+    expect(text).toContain("Closes #33");
+    // There is nothing to check before the pull request.
+    expect(screen.queryByRole("button", { name: "Copy the task to check it" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Back to the board" }));
+    await user.click(await screen.findByRole("button", { name: "New database layout" }));
+    expect(screen.getByText("Claude Code waits for you")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Copy the task/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Back to the board" }));
+    await user.click(await screen.findByRole("button", { name: "Faster search" }));
+    await user.click(screen.getByRole("button", { name: "Copy the task to check it" }));
+    expect(await navigator.clipboard.readText()).toContain("https://github.com/you/repo/pull/41");
+  });
+
   it("says why there are no issues, and when it can't look", async () => {
     localStorage.setItem("oh.roostView", "board");
-    calls.roostBoard.mockResolvedValue({ github: "off", cards: [] });
+    calls.roostBoard.mockResolvedValue({ github: "off", cards: [], crew: [], choices: [] });
     const { unmount } = render(<RoostView {...handlers()} />);
     expect(await screen.findByText(/once you show GitHub/)).toBeTruthy();
     unmount();
