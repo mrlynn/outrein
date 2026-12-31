@@ -5018,6 +5018,12 @@ fn dictate_pip_talking(on: bool) {
     listen::dictate::pip_talking(on);
 }
 
+/// How readily Talk treats room sound as a cut-in: low, normal or high.
+#[tauri::command]
+fn dictate_cut_in_sensitivity(level: String) {
+    listen::dictate::cut_in_sensitivity(&level);
+}
+
 /// Closes the microphone and has the words written.
 #[tauri::command]
 fn dictate_done() {
@@ -5028,6 +5034,18 @@ fn dictate_done() {
 #[tauri::command]
 fn dictate_cancel() {
     listen::dictate::cancel();
+}
+
+/// Keeps the spoken part of a reply that was cut in, marked interrupted.
+#[tauri::command]
+fn talk_keep_spoken(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    message_id: String,
+    content: String,
+) -> AppResult<Message> {
+    let conn = state.db.lock().unwrap();
+    db::revise_message(&conn, &conversation_id, &message_id, &content)
 }
 
 /// Why this computer can't take dictation, if it can't.
@@ -8348,8 +8366,10 @@ pub fn run() {
             dictate_start,
             dictate_barge_ready,
             dictate_pip_talking,
+            dictate_cut_in_sensitivity,
             dictate_done,
             dictate_cancel,
+            talk_keep_spoken,
             dictate_problem,
             dictate_get_model,
             get_meeting,

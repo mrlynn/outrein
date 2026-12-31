@@ -2231,6 +2231,7 @@ export default function App() {
     send,
     stop: run.stop,
     chatId: selectedId,
+    chat: selectedId,
     mainBytes: models.find((m) => m.key === model)?.size ?? 0,
     ensureChat: async () => {
       if (selectedId) return selectedId;

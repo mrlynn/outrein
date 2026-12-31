@@ -10,18 +10,20 @@ If Pip still has the Mac's own voice, a line at the bottom offers the [natural o
 
 ![Pip offers his natural voice](talk/offer-light.webp)
 
-- **Cut in** by speaking while Pip talks, or by clicking Pip or pressing Space. That stops the answer too, if Pip is still writing it. The words you started with are kept.
+- **Cut in** by speaking while Pip talks, or by clicking Pip or pressing Space. That stops the answer too, if Pip is still writing it. The words you started with are kept. A cough, a door, music or a voice across the room only lowers Pip's voice for a moment. He stops when you are clearly speaking. If that turn has no usable words, he says "Sorry, go ahead" and listens again.
 - **Mute** closes the microphone. So does 45 seconds without a word, and Pip says so.
 - **Type instead** goes back to the same chat. Everything said is in it, like any chat.
 - **End**, Escape, or going to another chat closes the microphone and stops the voice. An answer that is being written still finishes in the chat.
 
 ![Pip is thinking](talk/thinking-light.webp)
 
-While Pip speaks, the line under him says you can talk to cut in, and the strokes beside him follow your microphone. That open microphone does not stop him answering. **Settings › General › Cut in by speaking** turns that off. If this Mac can't cancel the echo of his voice, Talk with Pip takes turns as before.
+While Pip speaks, the line under him says you can talk to cut in, and the strokes beside him follow your microphone. That open microphone does not stop him answering. If something in the room might be speech, Pip gets quieter and the line says **Listening…**. If it wasn't you, his voice comes back. **Settings › General › Cut in by speaking** turns cut-in off. **Cut-in sensitivity** starts on Low, so a noisy room is less likely to stop him. If this Mac can't cancel the echo of his voice, Talk with Pip takes turns as before.
 
 ![Pip is speaking, and still listening](talk/hearing-light.webp)
 
-![Cut in by speaking, in Settings](talk/barge-settings-light.webp)
+![Pip is quieter, listening for a cut-in](talk/ducked-light.webp)
+
+![Cut in by speaking, and cut-in sensitivity, in Settings](talk/barge-settings-light.webp)
 
 ## Two stages
 
@@ -49,7 +51,7 @@ Plans and edits to review are read in the chat; Pip offers to take you there.
 ## Good to know
 
 - Unlike dictation, your words are sent as soon as you pause, for about a second.
-- While Pip answers chat, the microphone stays open if cut-in is on. While the chat model works, two-stage Talk keeps listening so you can speak again.
+- While Pip answers chat, the microphone stays open if cut-in is on. While the chat model works, two-stage Talk keeps listening so you can speak again. A cough, a click, music or a far voice doesn't stop him. After a real cut-in, the chat keeps what he had already said, marked interrupted, and your words are the next turn. Talk keeps listening.
 - Pip is told that you are talking, so he keeps it short. With a cloud model, the written words go to that provider as in any chat. The sound never does.
 - While he thinks, Pip rocks on his branch, a ripple runs out from him, and the line below says what he is doing and for how long: writing down what you said, reading your question, or the file he is looking at.
 - The chat model starts loading when you open the screen, so your first words cover some of that wait. The voice model loads then too, once it is on this Mac. The natural voice loads then as well, and the fixed Talk lines are made in the voice chosen now. Pip answers without thinking first, unless you turned thinking on for that model.
@@ -57,4 +59,4 @@ Plans and edits to review are read in the chat; Pip offers to take you there.
 
 ## How it works
 
-`src/ui/talkTurn.ts` decides whose turn it is, with no microphone in it. `src/ui/talkRoute.ts` and `src/ui/talkStage.ts` decide chat, work, stop and queued tasks. `src/ui/talk.ts` carries that out. The voice model is `src-tauri/src/talkvoice.rs`. Dictation is `listen/dictate.rs`, where `hands_free` ends a turn at a pause. Cut-in uses a second capture, `listen/echo.rs`: macOS voice processing on `AVAudioEngine`, which the ordinary Core Audio tap in `listen/macos.rs` does not have. `listen/barge.rs` decides when speech is a cut-in, and keeps the last second of sound so the first word isn't lost. The voice is `speak.rs`, one sentence at a time. The next sentence is made while one is said. Previews: `?preview=1#talk-listening`, `#talk-thinking`, `#talk-speaking`, `#talk-hearing`, `#talk-working`, `#talk-asking`, `#talk-muted`, `#talk-voice-settings`, `#read-aloud-settings`.
+`src/ui/talkTurn.ts` decides whose turn it is, with no microphone in it. `src/ui/talkRoute.ts` and `src/ui/talkStage.ts` decide chat, work, stop and queued tasks. `src/ui/talk.ts` carries that out. The voice model is `src-tauri/src/talkvoice.rs`. Dictation is `listen/dictate.rs`, where `hands_free` ends a turn at a pause. Cut-in uses a second capture, `listen/echo.rs`: macOS voice processing on `AVAudioEngine`, which the ordinary Core Audio tap in `listen/macos.rs` does not have. `listen/barge.rs` decides when speech is a cut-in: possible speech ducks the voice, confirmed speech stops it, and a false alarm restores it. It keeps the last second of sound so the first word isn't lost. The voice is `speak.rs`, one sentence at a time. The next sentence is made while one is said. Previews: `?preview=1#talk-listening`, `#talk-thinking`, `#talk-speaking`, `#talk-hearing`, `#talk-ducked`, `#talk-working`, `#talk-asking`, `#talk-muted`, `#talk-voice-settings`, `#read-aloud-settings`.

@@ -34,6 +34,11 @@ describe("the conversation screen", () => {
     expect(screen.getByText("Talk to cut in, or click Pip or press Space")).toBeTruthy();
   });
 
+  it("says Listening while Pip is ducked for possible speech", () => {
+    render(<Talk {...base} phase="speaking" hearing ducked said={["Hello there."]} onMute={() => {}} onCutIn={() => {}} onType={() => {}} onEnd={() => {}} />);
+    expect(screen.getByText("Listening…")).toBeTruthy();
+  });
+
   it("never allows anything with Space, though Allow has the focus", async () => {
     const on = show("asking");
     expect(document.activeElement?.textContent).toBe("Allow once");

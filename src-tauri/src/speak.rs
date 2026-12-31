@@ -10,6 +10,7 @@ pub mod natural;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -334,8 +335,22 @@ fn over(app: &AppHandle, turn: u64) {
     tell(app);
 }
 
+/// Lowers or restores the speaking volume. Used while Talk decides a cut-in.
+pub async fn duck(app: &AppHandle, on: bool) {
+    DUCKED.store(on, Ordering::Relaxed);
+    on_main(app, move || sys::duck(on)).await;
+}
+
+static DUCKED: AtomicBool = AtomicBool::new(false);
+
+#[cfg(target_os = "macos")]
+pub fn ducked() -> bool {
+    DUCKED.load(Ordering::Relaxed)
+}
+
 /// Stops at once. The voice is quiet when this returns.
 pub async fn stop(app: &AppHandle) {
+    DUCKED.store(false, Ordering::Relaxed);
     for task in AHEAD.lock().unwrap().drain(..) {
         task.abort();
     }
@@ -377,6 +392,8 @@ mod sys {
     }
 
     pub fn stop() {}
+
+    pub fn duck(_: bool) {}
 }
 
 #[cfg(test)]

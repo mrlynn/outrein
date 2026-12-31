@@ -24,6 +24,8 @@ interface Props {
   level: number;
   /** Listening while Pip speaks, so talking cuts in. */
   hearing?: boolean;
+  /** Possible speech: Pip is quieter, waiting to see if it is a cut-in. */
+  ducked?: boolean;
   /** What the person said last. */
   heard?: string;
   /** The reply so far, a sentence each, and the one being said. */
@@ -127,7 +129,7 @@ export function Talk(p: Props) {
         ) : (
           <Typography sx={{ mt: 0.75, minHeight: 22, fontSize: 15, color: "var(--oh-label-2)" }}>
             {phase === "thinking" && <Waited />}
-            {phase === "opening" && p.permission ? "macOS asks if I may use the microphone" : phase === "speaking" && p.hearing ? "Talk to cut in, or click Pip or press Space" : phase === "thinking" && p.hearing ? "I'm working. You can keep talking." : HINT[phase]}
+            {phase === "opening" && p.permission ? "macOS asks if I may use the microphone" : phase === "speaking" && p.ducked ? "Listening…" : phase === "speaking" && p.hearing ? "Talk to cut in, or click Pip or press Space" : phase === "thinking" && p.hearing ? "I'm working. You can keep talking." : HINT[phase]}
           </Typography>
         )}
         <Box onKeyDownCapture={noSpace} onKeyUpCapture={noSpace} sx={{ mt: 3, width: "min(660px, 100%)", minHeight: 0, overflowY: phase === "asking" ? "auto" : "hidden", p: 0.5 }}>{phase === "asking" ? p.asks : <Words {...p} />}</Box>

@@ -8,7 +8,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Message } from "../api";
 import { dictation, useMicrophone } from "./dictation";
 import { sentences, speaker, spokenLead } from "./speak";
-import { talkBargeEnabled } from "./talkBarge";
+import { talkBargeEnabled, talkBargeSensitivity } from "./talkBarge";
+import { emptyCutIn, spokenReply, usableWords } from "./talkCutIn";
 import { bargeCutsIn, micOpen, phaseOf, type TalkPhase, type Turn } from "./talkTurn";
 import { hear, emptyStage, interrupt, workDone, type Stage } from "./talkStage";
 import { CANNED_CHAT, nextAck, routeFromModel, routeSpoken } from "./talkRoute";
@@ -41,6 +42,8 @@ interface Options extends TalkRun {
   stop: () => void;
   /** The chat Talk is in, once it has one. */
   chatId?: string | null;
+  /** The same chat, under the name cut-in uses to keep the spoken reply. */
+  chat?: string | null;
   /** Makes a chat if the first spoken words need one. */
   ensureChat?: () => Promise<string | null>;
   /** Reloads the chat after a voice-stage reply was saved. */
@@ -66,7 +69,7 @@ const lastAsked = (messages: Message[]) => {
   return -1;
 };
 
-export function useTalk({ on, model, messages, streamingText, streamingThink, busy, asks, error, send, stop, chatId, ensureChat, onSaved, mainBytes }: Options) {
+export function useTalk({ on, model, messages, streamingText, streamingThink, busy, asks, error, send, stop, chatId, chat, ensureChat, onSaved, mainBytes }: Options) {
   const mic = useMicrophone();
   const [muted, setMuted] = useState(false);
   const [problem, setProblem] = useState<{ text: string; denied?: boolean; failed?: boolean } | null>(null);
@@ -80,8 +83,8 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
   const [echo, setEcho] = useState(false);
   /** Grows each time the microphone has to open again. */
   const [again, setAgain] = useState(0);
-  const latest = useRef({ messages, send, stop, chatId, ensureChat, onSaved });
-  latest.current = { messages, send, stop, chatId, ensureChat, onSaved };
+  const latest = useRef({ messages, send, stop, busy, chatId: chatId ?? chat ?? null, ensureChat, onSaved });
+  latest.current = { messages, send, stop, busy, chatId: chatId ?? chat ?? null, ensureChat, onSaved };
   const stage = useRef<Stage>(emptyStage());
   const [twoStage, setTwoStage] = useState(false);
   const [voiceModel, setVoiceModel] = useState(false);
@@ -93,6 +96,10 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
   /** Voice-stage lines are said from the stream, not from the saved chat. */
   const localSay = useRef(false);
   const askRef = useRef<(text: string) => Promise<void>>(async () => {});
+  const [ducked, setDucked] = useState(false);
+  const cut = useRef(false);
+  const spoken = useRef("");
+  const stoppedOnCut = useRef(false);
 
   /** The question whose answer is being said: what came before it, and how many sentences of each message were taken. */
   const asked = useRef<{ before: string | null; taken: number[] } | null>(null);
@@ -117,6 +124,10 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
     asked.current = null;
     stage.current = emptyStage();
     workBusy.current = false;
+    cut.current = false;
+    spoken.current = "";
+    stoppedOnCut.current = false;
+    setDucked(false);
     return () => {
       turn.current++;
       asked.current = null;
@@ -199,7 +210,40 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
   }, []);
 
   const ask = useCallback(async (text: string) => {
-    const { messages: now, send: go, chatId: chat, ensureChat: ensure, onSaved: saved } = latest.current;
+    const started = cut.current;
+    const waited = stoppedOnCut.current;
+    cut.current = false;
+    stoppedOnCut.current = false;
+    // The cancelled reply may still be winding down. Sending while busy drops the words.
+    // Two-stage work that kept running is left alone, so the next words can be heard.
+    if (waited) {
+      for (let i = 0; i < 80 && latest.current.busy; i++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    }
+    const { messages: now, send: go, chatId: id, ensureChat: ensure, onSaved: saved } = latest.current;
+    if (started && id && spoken.current) {
+      const last = [...now].reverse().find((m) => m.role === "assistant");
+      if (last) {
+        try {
+          await api.talkKeepSpoken(id, last.id, spoken.current);
+        } catch {
+          /* The reply on screen is still the conversation. */
+        }
+      }
+    }
+    if (started && !usableWords(text)) {
+      const sorry = emptyCutIn();
+      setHeard(undefined);
+      setSaid([sorry.say]);
+      setNext(0);
+      setAt(null);
+      setProblem(null);
+      // The microphone already closed at the end of that turn. Open it again
+      // after the short reply, the same way a cough does.
+      setAgain((n) => n + 1);
+      return;
+    }
     turn.current++;
     asked.current = { before: now[lastAsked(now)]?.id ?? null, taken: [] };
     setHeard(text);
@@ -235,11 +279,11 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
         localSay.current = voice;
         try {
           if (voice) {
-            const id = chat ?? (await ensure?.()) ?? null;
-            let spoken = "";
-            const reply = await api.talkVoiceReply(id, next.action.text, "chat", (e) => {
-              spoken += e.text;
-              const parts = spokenLead(spoken, true);
+            const chat = id ?? (await ensure?.()) ?? null;
+            let replyText = "";
+            const reply = await api.talkVoiceReply(chat, next.action.text, "chat", (e) => {
+              replyText += e.text;
+              const parts = spokenLead(replyText, true);
               if (parts.length) {
                 setSaid((prev) =>
                   parts.length >= prev.length && prev.every((p, i) => parts[i] === p) ? parts : prev.length ? prev : parts,
@@ -275,11 +319,11 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
           stage.current = done.stage;
           if (done.next) void askRef.current(done.next);
           else if (voice) {
-            const id = latest.current.chatId;
-            const fromChat = id ? await api.listMessages(id).catch(() => latest.current.messages) : latest.current.messages;
+            const chat = latest.current.chatId;
+            const fromChat = chat ? await api.listMessages(chat).catch(() => latest.current.messages) : latest.current.messages;
             const last = [...fromChat].reverse().find((m) => m.role === "assistant" && m.content.trim());
             if (last) {
-              void api.talkVoiceReply(id ?? null, last.content, "summary", () => {}).then((sum) => {
+              void api.talkVoiceReply(chat ?? null, last.content, "summary", () => {}).then((sum) => {
                 if (sum.trim()) setSaid(sentences(sum));
               }).catch(() => {});
             }
@@ -362,23 +406,39 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
     turn.current++;
     asked.current = null;
     speaker.stop();
-    if (working && stopWork) latest.current.stop();
-    stage.current = interrupt(stage.current, working && stopWork);
-    if (stopWork) workBusy.current = false;
+    const haltWork = working && stopWork;
+    if (haltWork) latest.current.stop();
+    stage.current = interrupt(stage.current, haltWork);
+    if (haltWork) workBusy.current = false;
+    spoken.current = spokenReply(said, at);
+    cut.current = true;
+    stoppedOnCut.current = haltWork;
+    setDucked(false);
     setAt(null);
     setNext(Number.MAX_SAFE_INTEGER);
-  }, [working]);
-  const cut = useRef(cutIn);
-  cut.current = cutIn;
+  }, [working, said, at]);
+  const haltTalk = useRef(cutIn);
+  haltTalk.current = cutIn;
   const turnNow = useRef(state);
   turnNow.current = state;
   useEffect(() => {
     dictation.barge(() => {
       // A spoken cut-in stops the voice. Running work keeps going unless they say stop.
-      if (bargeCutsIn(turnNow.current)) cut.current(!turnNow.current.workListen);
+      if (bargeCutsIn(turnNow.current)) haltTalk.current(!turnNow.current.workListen);
     });
-    return () => dictation.barge(null);
+    dictation.ducking((on) => setDucked(on));
+    return () => {
+      dictation.barge(null);
+      dictation.ducking(null);
+    };
   }, []);
+  useEffect(() => {
+    if (!on) return;
+    void api.dictateCutInSensitivity(talkBargeSensitivity()).catch(() => {});
+    const sync = () => void api.dictateCutInSensitivity(talkBargeSensitivity()).catch(() => {});
+    window.addEventListener("outrein-talk-barge", sync);
+    return () => window.removeEventListener("outrein-talk-barge", sync);
+  }, [on]);
   useEffect(() => {
     if (!mine) {
       // A permission or mute must close a microphone that stayed open for cut-in.
@@ -389,12 +449,19 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
     void dictation.start(
       (text) => void ask(text),
       (end) => {
-        if (end.how === "nothing" && !end.waited) setAgain((n) => n + 1);
+        if (end.how === "nothing" && cut.current) {
+          void ask("");
+        } else if (end.how === "nothing" && !end.waited) setAgain((n) => n + 1);
         else if (end.how === "nothing") halt(QUIET);
         else if (end.how === "failed") {
           // Cut-in could not open. Fall back to taking turns, and let the reply speak.
           if (barge && turnNow.current.speaking) {
             setEcho(false);
+            return;
+          }
+          // A cut-in that the recognizer could not write down must not end Talk.
+          if (cut.current) {
+            void ask("");
             return;
           }
           halt(end.why, { failed: true });
@@ -423,6 +490,7 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
     level: mic.level,
     /** The microphone is open while Pip speaks, waiting for a cut-in. */
     hearing: ((barge && (speaking || pending)) || (twoStage && working && !speaking)) && !asks && !muted,
+    ducked: ducked && barge && (speaking || pending) && !asks && !muted,
     /** macOS is asking about the microphone. */
     permission: mic.now?.phase === "permission",
     mute() {
