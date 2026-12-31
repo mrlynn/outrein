@@ -4,11 +4,13 @@
 //! doesn't have to know where it came from. Outrein's own work comes from the
 //! live jobs (activity.rs) and the finished ones (activity_log.rs), and this
 //! adds who did it and for which project. Other tools' work comes from
-//! outside.rs, which claude.rs and the notes (notes.rs) fill.
+//! outside.rs, which claude.rs, codex.rs and the notes (notes.rs) fill.
 
 pub mod claude;
+pub mod codex;
 pub mod notes;
 pub mod outside;
+pub mod tools;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -313,16 +315,21 @@ fn belongs(
 }
 
 /// What other tools on this Mac did since `day_start`, and what they need.
-/// Claude Code's is left out while it is turned off.
+/// A tool in [`tools`] is left out while it is turned off.
 pub fn others(
     conn: &Connection,
     data_dir: &Path,
-    claude_on: bool,
     day_start: i64,
     now: i64,
 ) -> AppResult<Vec<Work>> {
-    let notes = notes::all(data_dir);
-    outside::from_notes(conn, &notes)?;
+    let mut notes = notes::all(data_dir);
+    outside::from_notes(conn, data_dir, &mut notes)?;
+    let mut off = Vec::new();
+    for tool in tools::ALL {
+        if !tool.is_on(conn)? {
+            off.push(tool.id());
+        }
+    }
     let mut stmt = conn.prepare(
         "SELECT id, name, workspace FROM projects WHERE workspace IS NOT NULL AND workspace <> ''",
     )?;
@@ -332,8 +339,7 @@ pub fn others(
     let mut places = HashMap::new();
     let mut out = Vec::new();
     for r in outside::rows(conn, day_start, now)? {
-        let claude = r.source == notes::CLAUDE;
-        if claude && !claude_on {
+        if off.contains(&r.source.as_str()) {
             continue;
         }
         let stage = match r.stage.as_str() {
@@ -347,13 +353,22 @@ pub fn others(
             .entry(r.folder.clone())
             .or_insert_with(|| belongs(&r.folder, &projects))
             .clone();
-        let needs = notes
+        let note = notes
             .iter()
-            .find(|n| n.from == r.source && n.id == r.session && !n.needs.is_empty())
+            .find(|n| n.from == r.source && n.id == r.session);
+        let needs = note
+            .filter(|n| !n.needs.is_empty())
             .map(|n| n.needs.clone());
+        // Claude Code's list knows its processes. The others say so in a note.
+        let window = r.source == notes::CLAUDE || note.is_some_and(|n| n.pid.is_some());
+        let title = match Path::new(&r.folder).file_name() {
+            _ if !r.title.is_empty() => r.title,
+            Some(folder) => format!("Session in {}", folder.to_string_lossy()),
+            None => r.app.clone(),
+        };
         out.push(Work {
             source: r.source,
-            app: Some(r.app.clone()),
+            app: Some(r.app),
             detail: match stage {
                 Stage::Waiting => needs
                     .or_else(|| (!r.asks.is_empty()).then_some(r.asks))
@@ -367,15 +382,10 @@ pub fn others(
             ended_at: r
                 .ended_at
                 .or((stage == Stage::Unheard).then_some(r.seen_at)),
-            action: (claude && matches!(stage, Stage::Waiting | Stage::Working))
+            action: (window && matches!(stage, Stage::Waiting | Stage::Working))
                 .then(|| "goTo".into()),
             session: Some(r.session),
-            ..blank(
-                r.id,
-                "outside".into(),
-                if r.title.is_empty() { r.app } else { r.title },
-                stage,
-            )
+            ..blank(r.id, "outside".into(), title, stage)
         });
     }
     Ok(out)
@@ -536,9 +546,10 @@ mod tests {
             needs: "Which bed?".into(),
             started: 10,
             time: 20,
+            pid: None,
         };
         note.write(&t.0).unwrap();
-        let all = others(&conn, &t.0, false, 0, 30).unwrap();
+        let all = others(&conn, &t.0, 0, 30).unwrap();
         assert_eq!(all.len(), 1);
         let w = &all[0];
         assert_eq!((w.stage, w.detail.as_str()), (Stage::Waiting, "Which bed?"));
@@ -561,8 +572,9 @@ mod tests {
         let conn = db::open_in_memory().unwrap();
         let list = claude::parse(r#"[{"sessionId":"a","cwd":"","status":"waiting"}]"#).unwrap();
         claude::keep(&conn, &t.0, &list, &[], 10, 20).unwrap();
-        assert!(others(&conn, &t.0, false, 0, 30).unwrap().is_empty());
-        let on = others(&conn, &t.0, true, 0, 30).unwrap();
+        assert!(others(&conn, &t.0, 0, 30).unwrap().is_empty());
+        tools::Tool::Claude.choose(&conn, true).unwrap();
+        let on = others(&conn, &t.0, 0, 30).unwrap();
         assert_eq!(on[0].action.as_deref(), Some("goTo"));
         assert_eq!(on[0].detail, "It waits for you");
     }

@@ -645,10 +645,13 @@ enum Command {
     /// docs/companion.md.
     Companion,
     /// Leave a note for Roost from another tool's hook, read from stdin. The
-    /// plugin Outrein adds to Claude Code runs this. Prints nothing. See docs/roost.md.
+    /// plugins Outrein adds to Claude Code and Codex run this. Prints nothing. See docs/roost.md.
     Note {
-        /// The tool: claude-code.
+        /// The tool: claude-code or codex.
         from: String,
+        /// The tool's process, so that Roost can find its window.
+        #[arg(long)]
+        pid: Option<String>,
     },
     /// Import chats from a ChatGPT or Claude export. --dry-run writes nothing.
     Import(ImportCmd),
@@ -1361,8 +1364,10 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         }
     };
     // A hook waits for this, so it doesn't open the data.
-    if let Command::Note { from } = &cli.command {
-        crate::roost::notes::take(&dir, from, std::io::stdin());
+    if let Command::Note { from, pid } = &cli.command {
+        // A hook must not fail, so a number that isn't one is let go.
+        let pid = pid.as_deref().and_then(|p| p.parse().ok());
+        crate::roost::notes::take(&dir, from, pid, std::io::stdin());
         return 0;
     }
     // The fitness harness runs a tune-lane candidate with its settings in a

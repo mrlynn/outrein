@@ -1,6 +1,8 @@
 //! Work that other tools did, one row for each stretch from start to end, so
 //! that Roost can draw the day. What a tool asked is not kept (see notes.rs).
 
+use std::path::Path;
+
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::notes::{self, Note};
@@ -118,8 +120,9 @@ pub fn observe(conn: &Connection, s: &Seen, at: i64) -> AppResult<()> {
             // A newer question starts the wait again.
             let since = waits.then(|| since.max(asked).unwrap_or(at));
             conn.execute(
-                "UPDATE outside_work SET stage = ?2, asks = ?3, since = ?4, seen_at = ?5,
-                    folder = ?6, title = ?7, app = ?8, ended_at = NULL WHERE id = ?1",
+                "UPDATE outside_work SET stage = ?2, asks = ?3, since = ?4,
+                    seen_at = max(seen_at, ?5),
+                    folder = ?6, title = iif(?7 = '', title, ?7), app = ?8, ended_at = NULL WHERE id = ?1",
                 params![
                     id,
                     if waits { "waiting" } else { "working" },
@@ -144,10 +147,35 @@ pub fn open_sessions(conn: &Connection, source: &str) -> AppResult<Vec<String>> 
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Tools that only write notes. A note is all there is, so it is believed,
-/// until it has been too quiet.
-pub fn from_notes(conn: &Connection, all: &[Note]) -> AppResult<()> {
-    for n in all.iter().filter(|n| n.from != notes::CLAUDE) {
+/// Whether a process is still there. One that belongs to somebody else is.
+fn running(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        let Ok(pid) = i32::try_from(pid) else {
+            return false;
+        };
+        // SAFETY: signal 0 only asks.
+        pid > 0
+            && (unsafe { libc::kill(pid, 0) } == 0
+                || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        true
+    }
+}
+
+/// Tools that say everything in notes. A note is believed until it has been
+/// too quiet, or its process is gone.
+pub fn from_notes(conn: &Connection, data_dir: &Path, all: &mut [Note]) -> AppResult<()> {
+    for n in all.iter_mut().filter(|n| n.from != notes::CLAUDE) {
+        let going = matches!(n.state, notes::State::Working | notes::State::Waiting);
+        let gone = going && n.pid.is_some_and(|p| !running(p));
+        if gone && !n.needs.is_empty() {
+            notes::settle(data_dir, n);
+            n.needs.clear();
+        }
         let app = if n.app.is_empty() { &n.from } else { &n.app };
         observe(
             conn,
@@ -159,6 +187,7 @@ pub fn from_notes(conn: &Connection, all: &[Note]) -> AppResult<()> {
                 title: &n.title,
                 asks: "",
                 now: match n.state {
+                    _ if gone => Now::Over { failed: false },
                     notes::State::Working => Now::Working,
                     notes::State::Waiting => Now::Waiting,
                     notes::State::Finished => Now::Over { failed: false },
@@ -232,6 +261,7 @@ mod tests {
             needs: String::new(),
             started,
             time,
+            pid: None,
         }
     }
 
@@ -335,14 +365,42 @@ mod tests {
         let conn = db::open_in_memory().unwrap();
         let mut n = note(notes::State::Waiting, 10, 20);
         n.from = "robin".into();
-        from_notes(&conn, &[n.clone()]).unwrap();
-        from_notes(&conn, &[n.clone()]).unwrap();
+        let t = notes::tests::Temp::new();
+        let take = |n: &Note| from_notes(&conn, &t.0, &mut [n.clone()]).unwrap();
+        take(&n);
+        take(&n);
         let row = &rows(&conn, 0, QUIET_NOTE * 2).unwrap()[0];
         assert_eq!((row.app.as_str(), row.stage.as_str()), ("robin", "waiting"));
         n.state = notes::State::Failed;
         n.time = 30;
-        from_notes(&conn, &[n]).unwrap();
+        take(&n);
         assert_eq!(rows(&conn, 0, 40).unwrap()[0].stage, "failed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_wait_ends_when_its_process_is_gone() {
+        let conn = db::open_in_memory().unwrap();
+        let t = notes::tests::Temp::new();
+        let mut child = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let mut n = note(notes::State::Waiting, 10, 20);
+        n.from = notes::CODEX.into();
+        n.needs = "Run ls".into();
+        n.pid = Some(child.id());
+        n.write(&t.0).unwrap();
+        let look = || {
+            from_notes(&conn, &t.0, &mut notes::all(&t.0)).unwrap();
+            rows(&conn, 0, 40).unwrap()[0].stage.clone()
+        };
+        assert_eq!(look(), "waiting");
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(look(), "finished");
+        assert_eq!(notes::all(&t.0)[0].needs, "");
+        assert_eq!(look(), "finished");
     }
 
     #[test]

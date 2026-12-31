@@ -1,16 +1,17 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { RoostTool } from "../api";
 import { EMPTY_FEED } from "../ui/activityFeed";
-import { ROOST_NOW, ROOST_OUTSIDE, ROOST_WORK } from "../ui/roostFixture";
+import { ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS_NEW, ROOST_WORK } from "../ui/roostFixture";
 
 const calls = {
   roostFeed: vi.fn(),
   activitySeen: vi.fn(() => Promise.resolve()),
   activityFeed: vi.fn(() => Promise.resolve(EMPTY_FEED)),
-  roostClaude: vi.fn(() => Promise.resolve({ found: false, choice: "", plugin: false })),
-  roostSetClaude: vi.fn((_on: boolean) => Promise.resolve()),
-  roostGoTo: vi.fn((_session: string) => Promise.resolve()),
+  roostTools: vi.fn(() => Promise.resolve([] as RoostTool[])),
+  roostSetTool: vi.fn((_id: string, _on: boolean) => Promise.resolve()),
+  roostGoTo: vi.fn((_source: string, _session: string) => Promise.resolve()),
   respondToolCall: vi.fn(() => Promise.resolve()),
 };
 vi.mock("../api", async (importOriginal) => {
@@ -95,7 +96,7 @@ describe("Roost", () => {
     const row = await screen.findByRole("listitem", { name: "Session in seed-catalog" });
     expect(within(row).queryByRole("button", { name: "Allow" })).toBeNull();
     await userEvent.click(within(row).getByRole("button", { name: "Go to it" }));
-    expect(calls.roostGoTo).toHaveBeenCalledWith("c1");
+    expect(calls.roostGoTo).toHaveBeenCalledWith("claude-code", "c1");
     expect((await screen.findByRole("alert")).textContent).toContain("isn't open any more");
     expect(did.onOpen).not.toHaveBeenCalled();
     // A finished session has nowhere to go, so it isn't a button.
@@ -103,20 +104,34 @@ describe("Roost", () => {
     expect(screen.getByRole("img", { name: /^Session in weather-station, finished/ })).toBeTruthy();
   });
 
-  it("adds Claude Code only when asked to, and can take it away", async () => {
+  it("adds a tool only when asked to, and can take it away", async () => {
+    const [claude, codex] = ROOST_TOOLS_NEW;
     calls.roostFeed.mockResolvedValue([]);
-    calls.roostClaude.mockResolvedValue({ found: true, choice: "", plugin: false });
+    calls.roostTools.mockResolvedValue([claude, codex]);
     render(<RoostView {...handlers()} />);
     const yes = await screen.findByRole("button", { name: "Show Claude Code" });
-    expect(calls.roostSetClaude).not.toHaveBeenCalled();
-    calls.roostSetClaude.mockRejectedValueOnce(new Error("Claude Code said no."));
-    calls.roostClaude.mockResolvedValue({ found: true, choice: "on", plugin: false });
+    expect(screen.getByRole("button", { name: "Show Codex" })).toBeTruthy();
+    expect(calls.roostSetTool).not.toHaveBeenCalled();
+    calls.roostSetTool.mockRejectedValueOnce(new Error("Claude Code said no."));
+    calls.roostTools.mockResolvedValue([{ ...claude, choice: "on" }, codex]);
     await userEvent.click(yes);
     expect((await screen.findByRole("alert")).textContent).toContain("Claude Code said no.");
     expect(screen.getByRole("button", { name: "Add the plugin" })).toBeTruthy();
-    calls.roostClaude.mockResolvedValue({ found: true, choice: "off", plugin: false });
-    await userEvent.click(screen.getByRole("button", { name: "Turn off" }));
-    expect(calls.roostSetClaude.mock.calls).toEqual([[true], [false]]);
+    calls.roostTools.mockResolvedValue([{ ...claude, choice: "off" }, codex]);
+    await userEvent.click(screen.getByRole("button", { name: "Turn off Claude Code" }));
+    expect(calls.roostSetTool.mock.calls).toEqual([["claude-code", true], ["claude-code", false]]);
     expect(await screen.findByText("Claude Code is not shown.")).toBeTruthy();
+  });
+
+  it("says that Codex wants its hooks reviewed until it has been heard", async () => {
+    const on: RoostTool = { ...ROOST_TOOLS_NEW[1], choice: "on", plugin: true };
+    calls.roostFeed.mockResolvedValue([]);
+    calls.roostTools.mockResolvedValue([on]);
+    const { unmount } = render(<RoostView {...handlers()} />);
+    expect(await screen.findByText(/asks you to review Outrein's hooks/)).toBeTruthy();
+    unmount();
+    calls.roostTools.mockResolvedValue([{ ...on, heard: true }]);
+    render(<RoostView {...handlers()} />);
+    expect(await screen.findByText("Codex is shown.")).toBeTruthy();
   });
 });

@@ -1,4 +1,4 @@
-import type { RoostWork } from "../api";
+import type { RoostTool, RoostWork } from "../api";
 import { ASSISTANTS } from "../assistants-fixture";
 
 /** An afternoon, so that the preview and the tests have the same day every time. */
@@ -36,11 +36,19 @@ const work = (w: Partial<RoostWork> & Pick<RoostWork, "id" | "title" | "stage">)
 
 const claude = (w: Parameters<typeof work>[0]) => work({ source: "claude-code", app: "Claude Code", kind: "outside", chatId: null, session: w.id, ...w });
 
-/** The same day with Claude Code shown. */
+const codex = (w: Parameters<typeof work>[0]) => claude({ source: "codex", app: "Codex", ...w });
+
+const tool = (id: string, name: string, choice: RoostTool["choice"]): RoostTool => ({ id, name, found: true, choice, plugin: !!choice, heard: !!choice });
+export const ROOST_TOOLS = [tool("claude-code", "Claude Code", "on"), tool("codex", "Codex", "on")];
+export const ROOST_TOOLS_NEW = [tool("claude-code", "Claude Code", ""), tool("codex", "Codex", "")];
+
+/** The same day with Claude Code and Codex shown. */
 export const ROOST_OUTSIDE: RoostWork[] = [
   claude({ id: "c1", title: "Session in seed-catalog", detail: "Run npm run migrate -- --dry-run", stage: "waiting", ...GARDEN, startedAt: at(12, 40), since: at(14, 2), action: "goTo" }),
   claude({ id: "c2", title: "Tidy the parser", stage: "working", projectName: "weather-station", startedAt: at(13, 30), action: "goTo" }),
   claude({ id: "c3", title: "Session in weather-station", stage: "finished", projectName: "weather-station", startedAt: at(9, 5), endedAt: at(11, 20) }),
+  codex({ id: "x1", title: "Session in site", detail: "Change header.css, logo.svg", stage: "waiting", ...SITE, startedAt: at(13, 45), since: at(14, 11), action: "goTo" }),
+  codex({ id: "x2", title: "Compare rain sensors", stage: "unheard", projectName: "weather-station", startedAt: at(11, 45), endedAt: at(12, 30) }),
 ];
 
 export const ROOST_WORK: RoostWork[] = [

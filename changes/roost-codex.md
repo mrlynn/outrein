@@ -1,0 +1,1 @@
+- **Codex in Roost.** Turn it on once, trust Outrein's hooks when Codex asks, and Roost shows your Codex sessions: what each did today, and the command it wants permission for. Older threads show when they were last heard.
