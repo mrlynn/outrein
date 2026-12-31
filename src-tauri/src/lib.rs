@@ -4907,8 +4907,22 @@ async fn dictate_start(
     app: tauri::AppHandle,
     // True ends it at a pause, for a conversation.
     hands_free: Option<bool>,
+    // True keeps listening while Pip speaks, when echo cancellation is there.
+    barge: Option<bool>,
 ) -> AppResult<listen::dictate::Dictation> {
-    listen::dictate::start(&app, hands_free.unwrap_or(false)).await
+    listen::dictate::start(&app, hands_free.unwrap_or(false), barge.unwrap_or(false)).await
+}
+
+/// Whether Talk with Pip can keep listening while he speaks.
+#[tauri::command]
+fn dictate_barge_ready() -> bool {
+    listen::dictate::barge_ready()
+}
+
+/// Talk says Pip is still speaking, including the gap between sentences.
+#[tauri::command]
+fn dictate_pip_talking(on: bool) {
+    listen::dictate::pip_talking(on);
 }
 
 /// Closes the microphone and has the words written.
@@ -8226,6 +8240,8 @@ pub fn run() {
             speak_natural_remove,
             wake_model,
             dictate_start,
+            dictate_barge_ready,
+            dictate_pip_talking,
             dictate_done,
             dictate_cancel,
             dictate_problem,

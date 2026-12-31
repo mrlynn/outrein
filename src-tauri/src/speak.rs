@@ -64,6 +64,11 @@ static AHEAD: Mutex<Vec<AbortHandle>> = Mutex::new(Vec::new());
 
 static DESK: Mutex<Desk> = Mutex::new(Desk { now: None, turn: 0 });
 
+/// Whether a reply is being read now.
+pub fn speaking() -> bool {
+    DESK.lock().unwrap().now.is_some()
+}
+
 /// What the voice reads in one breath, with a short rest after each.
 pub fn breaths(text: &str) -> Vec<String> {
     text.lines()
@@ -152,7 +157,9 @@ pub async fn start(
             "There is nothing in this reply to read aloud.".into(),
         ));
     }
-    if crate::listen::dictate::current().is_some() || crate::listen::session::current().is_some() {
+    if crate::listen::session::current().is_some()
+        || (crate::listen::dictate::current().is_some() && !crate::listen::dictate::overlap())
+    {
         return Err(AppError::Other(
             "Pip is listening now, and would hear itself. Try again when that is over.".into(),
         ));

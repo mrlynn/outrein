@@ -1,16 +1,18 @@
 /**
- * A conversation with Pip. It takes turns: the microphone is open, or Pip
- * thinks, or Pip speaks, never two at once, so Pip can't hear himself. The
- * microphone and the voice are the ones dictation and reading aloud use; this
- * only decides whose turn it is.
+ * A conversation with Pip. Whose turn it is lives in talkTurn.ts. With cut-in
+ * on, the microphone stays open while he speaks, with echo cancellation, so
+ * he doesn't hear himself. Click and Space still interrupt. A voice never
+ * answers a permission.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Message } from "../api";
 import { dictation, useMicrophone } from "./dictation";
 import { sentences, speaker } from "./speak";
+import { talkBargeEnabled } from "./talkBarge";
+import { bargeCutsIn, micOpen, phaseOf, type TalkPhase, type Turn } from "./talkTurn";
 import { describeCall } from "./work";
 
-export type TalkPhase = "opening" | "listening" | "thinking" | "speaking" | "asking" | "muted";
+export type { TalkPhase };
 
 /** Said when Pip needs a yes. The yes itself is a click. */
 export const NEEDS_CLICK = "I need a click from you for this one.";
@@ -63,6 +65,8 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
   const [at, setAt] = useState<number | null>(null);
   const [next, setNext] = useState(0);
   const [sending, setSending] = useState(false);
+  /** This Mac can cancel the echo of Pip's voice. */
+  const [echo, setEcho] = useState(false);
   /** Grows each time the microphone has to open again. */
   const [again, setAgain] = useState(0);
   const latest = useRef({ messages, send, stop });
@@ -105,6 +109,15 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
   useEffect(() => {
     // Loads the voice too, with the one sentence that is sure to be needed.
     if (on) speaker.prepare(NEEDS_CLICK).catch(() => {});
+  }, [on]);
+
+  useEffect(() => {
+    if (!on) return;
+    let live = true;
+    api.dictateBargeReady().then((yes) => live && setEcho(yes)).catch(() => live && setEcho(false));
+    return () => {
+      live = false;
+    };
   }, [on]);
 
   const ask = useCallback(async (text: string) => {
@@ -174,9 +187,40 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
   }, [on, following]);
 
   const working = sending || busy;
-  const mine = on && !muted && !working && !asks && at === null && next >= said.length;
+  const speaking = at !== null;
+  const pending = next < said.length;
+  const barge = talkBargeEnabled() && echo;
+  const state: Turn = { on, muted, asks, working, speaking, pending, barge };
+  const mine = micOpen(state);
   useEffect(() => {
-    if (!mine) return;
+    if (!on) return;
+    void api.dictatePipTalking(barge && (speaking || pending) && !asks && !muted).catch(() => {});
+  }, [on, barge, speaking, pending, asks, muted]);
+  const cutIn = useCallback(() => {
+    turn.current++;
+    asked.current = null;
+    speaker.stop();
+    if (working) latest.current.stop();
+    setAt(null);
+    setNext(Number.MAX_SAFE_INTEGER);
+  }, [working]);
+  const cut = useRef(cutIn);
+  cut.current = cutIn;
+  const turnNow = useRef(state);
+  turnNow.current = state;
+  useEffect(() => {
+    dictation.barge(() => {
+      if (bargeCutsIn(turnNow.current)) cut.current();
+    });
+    return () => dictation.barge(null);
+  }, []);
+  useEffect(() => {
+    if (!mine) {
+      // A permission or mute must close a microphone that stayed open for cut-in.
+      // Thinking is left alone: that dictation already ended at the pause.
+      if ((asks || muted) && dictation.get().now) dictation.cancel();
+      return;
+    }
     void dictation.start(
       (text) => void ask(text),
       (end) => {
@@ -186,20 +230,15 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
         else if (end.how === "denied") halt("macOS doesn't let Outrein use the microphone.", { denied: true });
         else setMuted(true);
       },
+      barge,
     );
-  }, [mine, again, ask, halt]);
+  }, [mine, again, ask, halt, barge, asks, muted]);
 
-  const phase: TalkPhase = asks
-    ? "asking"
-    : at !== null
-      ? "speaking"
-      : working || mic.now?.phase === "finishing"
-        ? "thinking"
-        : muted
-          ? "muted"
-          : mic.now?.phase === "recording"
-            ? "listening"
-            : "opening";
+  const phase: TalkPhase = phaseOf({
+    ...state,
+    recording: mic.now?.phase === "recording",
+    finishing: mic.now?.phase === "finishing",
+  });
 
   return {
     phase,
@@ -210,6 +249,8 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
     said,
     at: at ?? 0,
     level: mic.level,
+    /** The microphone is open while Pip speaks, waiting for a cut-in. */
+    hearing: barge && (speaking || pending) && !asks && !muted,
     /** macOS is asking about the microphone. */
     permission: mic.now?.phase === "permission",
     mute() {
@@ -218,13 +259,6 @@ export function useTalk({ on, model, messages, streamingText, streamingThink, bu
       setProblem(null);
     },
     /** Pip stops, and it is the person's turn. */
-    cutIn() {
-      turn.current++;
-      asked.current = null;
-      speaker.stop();
-      if (working) latest.current.stop();
-      setAt(null);
-      setNext(Number.MAX_SAFE_INTEGER);
-    },
+    cutIn,
   };
 }

@@ -55,6 +55,8 @@ const subscribe = (w: () => void) => {
 
 /** The box the running dictation belongs to. Replaced or null, its words are dropped. */
 let owner: Owner | null = null;
+/** Talk with Pip: the person started speaking over him. */
+let onBarge: (() => void) | null = null;
 
 interface Owner {
   /** Null until the Mac side has answered. */
@@ -85,14 +87,20 @@ export const dictation = {
       change({ note: { text: "macOS doesn't let Outrein use the microphone.", problem: true, denied: true } });
     }
   },
-  /** With `over` it is hands free: a pause ends it. */
-  async start(take: Owner["take"], over?: Owner["over"]) {
+  barge(fn: (() => void) | null) {
+    onBarge = fn;
+  },
+  cutIn() {
+    onBarge?.();
+  },
+  /** With `over` it is hands free: a pause ends it. `barge` keeps listening while Pip speaks. */
+  async start(take: Owner["take"], over?: Owner["over"], barge = false) {
     if (owner) return;
     const mine: Owner = { id: null, take, over };
     owner = mine;
     change({ note: null });
     try {
-      const now = await api.dictateStart(!!over);
+      const now = await api.dictateStart(!!over, barge);
       // Given up while it was starting.
       if ((owner as Owner | null) !== mine) {
         void api.dictateCancel();
@@ -129,6 +137,7 @@ export function useDictationEvents() {
       }),
       listen<number>("dictation-level", (e) => dictation.setLevel(e.payload)),
       listen<DictationEnd>("dictation-ended", (e) => dictation.ended(e.payload)),
+      listen<number>("dictation-barge", () => dictation.cutIn()),
     ];
     return () => offs.forEach((o) => void o.then((f) => f()).catch(() => {}));
   }, []);

@@ -2278,6 +2278,7 @@ type Screen =
   | "talk-listening"
   | "talk-thinking"
   | "talk-speaking"
+  | "talk-hearing"
   | "talk-asking"
   | "talk-muted"
   | "read-aloud"
@@ -2633,6 +2634,7 @@ function screenFromHash(): Screen {
     case "talk-listening":
     case "talk-thinking":
     case "talk-speaking":
+    case "talk-hearing":
     case "talk-asking":
     case "talk-muted":
     case "read-aloud":
@@ -2924,6 +2926,7 @@ function sectionFor(screen: Screen): Section {
     case "talk-listening":
     case "talk-thinking":
     case "talk-speaking":
+    case "talk-hearing":
     case "talk-asking":
     case "talk-muted":
     case "read-aloud":
@@ -3246,7 +3249,7 @@ function AttachScreen() {
 const NATURAL_VOICE: NaturalVoice = { ready: false, running: false, done: 0, total: 270_230_752, bytesPerSec: 0, error: null, unavailable: null, trouble: null };
 
 /** A conversation with Pip, one phase a screen: `#talk-listening`, `#talk-speaking` and so on. */
-function TalkScreen({ phase }: { phase: TalkPhase }) {
+function TalkScreen({ phase, hearing }: { phase: TalkPhase; hearing?: boolean }) {
   // `?offer` shows it on a Mac without the natural voice.
   if (new URLSearchParams(window.location.search).has("offer")) Object.assign(api, { speakNatural: async () => NATURAL_VOICE });
   const ask: Message = {
@@ -3259,6 +3262,7 @@ function TalkScreen({ phase }: { phase: TalkPhase }) {
     <Talk
       open
       phase={phase}
+      hearing={hearing}
       muted={phase === "muted"}
       level={0.75}
       doing="Reading src/upload.test.ts"
@@ -4652,7 +4656,7 @@ function PreviewScreens() {
         )}
         {screen === "plugin-install" && <PluginDialog open onClose={() => {}} fixture={PLUGIN_INSTALL_PREVIEW} fixtureTried={PLUGIN_TRIED} />}
         {screen === "attach" && <AttachScreen />}
-        {screen.startsWith("talk-") && <TalkScreen phase={screen.slice(5) as TalkPhase} />}
+        {screen.startsWith("talk-") && <TalkScreen phase={(screen === "talk-hearing" ? "speaking" : screen.slice(5)) as TalkPhase} hearing={screen === "talk-hearing"} />}
         {(screen === "read-aloud" || screen === "read-aloud-settings") && <ReadAloudScreen settings={screen === "read-aloud-settings"} />}
         {(screen === "dictation" || screen === "dictation-model") && <DictationScreen model={screen === "dictation"} />}
         {screen === "modes" && <ModesScreen />}

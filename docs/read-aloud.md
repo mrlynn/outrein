@@ -36,6 +36,6 @@ The phone app has **Read aloud** too. This Mac makes the natural voice and sends
 
 - Pip says "the code is on screen" instead of reading code, and does the same for tables and formulas. Links are read by their name.
 - Going to another chat, sending a message or starting dictation stops the voice.
-- Pip doesn't read while it takes dictation or writes down a call. It would hear itself.
+- Pip doesn't read while it takes dictation or writes down a call. It would hear itself. Talk with Pip can keep listening while he speaks, with echo cancellation, so you can cut in.
 
 `src-tauri/src/speak.rs` runs the voice and `src/ui/speak.ts` decides what is said. `speak/natural.rs` runs the natural voice in an engine of its own, the same llama.cpp server as chat, and makes each piece while the one before it plays. Previews: `?preview=1#read-aloud` and `#read-aloud-settings`; add `&offer` before the `#` to see it before the download.

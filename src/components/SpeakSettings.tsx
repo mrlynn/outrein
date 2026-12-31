@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Box, Button, MenuItem, TextField, Typography } from "@mui/material";
 import { api, type Voice } from "../api";
 import { answerAloud, chosenVoice, setAnswerAloud, setChosenVoice, setVoicePace, speaker, useSpeakingId, voicePace, voicesFor, type Pace } from "../ui/speak";
+import { setTalkBargeEnabled, talkBargeEnabled } from "../ui/talkBarge";
 import { useNaturalVoice } from "../ui/naturalVoice";
 import { NaturalVoiceCard } from "./NaturalVoice";
 import { Setting } from "./Setting";
@@ -12,6 +13,7 @@ const QUALITY: Record<Voice["quality"], string> = { natural: " (Natural)", premi
 /** How Pip sounds, and when it reads by itself. */
 export function SpeakSettings() {
   const [aloud, setAloud] = useState(answerAloud);
+  const [barge, setBarge] = useState(talkBargeEnabled);
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voice, setVoice] = useState(chosenVoice);
   const [pace, setPace] = useState<Pace>(voicePace);
@@ -40,6 +42,17 @@ export function SpeakSettings() {
         title="Answer aloud when I dictate"
       >
         Ask by voice, and Pip reads the answer to you. Any reply also has a <b>Read aloud</b> button. The voice runs on this Mac, so nothing is sent anywhere.
+      </Setting>
+      <Setting
+        id="talk-barge-switch-help"
+        checked={barge}
+        onChange={(on) => {
+          setBarge(on);
+          setTalkBargeEnabled(on);
+        }}
+        title="Cut in by speaking"
+      >
+        While Pip talks, start speaking and he stops and listens. If this Mac can't cancel the echo of his voice, Talk with Pip still takes turns, and you cut in by clicking him or pressing Space.
       </Setting>
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, mt: 1.5, ml: 7.25, alignItems: "flex-end" }}>
         <TextField
