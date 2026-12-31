@@ -147,13 +147,27 @@ fn read(path: &Path) -> Option<Note> {
 
 /// Every note that can be read. A file that isn't one is left alone.
 pub fn all(data_dir: &Path) -> Vec<Note> {
+    except(data_dir, &[])
+}
+
+/// Every note but those from `off`. A file that carries such a name isn't
+/// even opened.
+pub fn except(data_dir: &Path, off: &[String]) -> Vec<Note> {
+    let theirs = |p: &PathBuf| {
+        let name = p.file_name().unwrap_or_default().to_string_lossy();
+        off.iter().any(|o| {
+            name.strip_prefix(o.as_str())
+                .is_some_and(|r| r.starts_with('.'))
+        })
+    };
     let mut out: Vec<Note> = std::fs::read_dir(dir(data_dir))
         .into_iter()
         .flatten()
         .flatten()
         .map(|f| f.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "json"))
+        .filter(|p| p.extension().is_some_and(|e| e == "json") && !theirs(p))
         .filter_map(|p| read(&p))
+        .filter(|n| !off.contains(&n.from))
         .collect();
     out.sort_by_key(|n| std::cmp::Reverse(n.time));
     out.truncate(MAX_NOTES);

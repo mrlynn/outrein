@@ -1,0 +1,1 @@
+- **Connections in Roost.** One page lists every assistant and tool that Roost shows, when it was last heard and what it shares, with a way to turn each off. It also has instructions to copy and paste to any other assistant on your Mac, so that its work shows up too.

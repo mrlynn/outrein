@@ -3673,9 +3673,18 @@ async fn roost_tools(app: tauri::AppHandle) -> AppResult<Vec<roost::tools::Statu
             all.push(tool.status(&conn)?);
         }
         all.push(roost::github::status(&conn, signed_in)?);
+        all.extend(roost::reporters::statuses(&conn, &state.data_dir)?);
         Ok(all)
     })
     .await
+}
+
+/// The folder where any tool can leave notes for Roost.
+#[tauri::command]
+fn roost_notes_folder(state: State<'_, AppState>) -> String {
+    roost::notes::dir(&state.data_dir)
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// Shows a tool in Roost and adds the plugin to it, or takes both away.
@@ -3690,8 +3699,9 @@ async fn roost_set_tool(app: tauri::AppHandle, id: String, on: bool) -> AppResul
         }
         return Ok(());
     }
-    let tool = roost::tools::Tool::from_id(&id)
-        .ok_or_else(|| AppError::Other(format!("Roost doesn't know {id}.")))?;
+    let Some(tool) = roost::tools::Tool::from_id(&id) else {
+        return roost::reporters::choose(&state.db.lock().unwrap(), &state.data_dir, &id, on);
+    };
     let had = {
         let conn = state.db.lock().unwrap();
         tool.choose(&conn, on)?;
@@ -3735,10 +3745,15 @@ async fn watch_tool(app: tauri::AppHandle, tool: roost::tools::Tool) {
     let mut seen = 0;
     loop {
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        if !tool.is_on(&state.db.lock().unwrap()).unwrap_or(false) {
+        let Ok(mut mine) = ({
+            let conn = state.db.lock().unwrap();
+            match tool.is_on(&conn) {
+                Ok(true) => roost::reporters::notes(&conn, &dir),
+                _ => continue,
+            }
+        }) else {
             continue;
-        }
-        let mut mine = roost::notes::all(&dir);
+        };
         mine.retain(|n| n.from == tool.id());
         let newest = mine.iter().map(|n| n.time).max().unwrap_or(0);
         let waits = mine.iter().any(|n| n.state == roost::notes::State::Waiting);
@@ -3756,8 +3771,8 @@ async fn watch_tool(app: tauri::AppHandle, tool: roost::tools::Tool) {
                 };
                 let at = chrono::Utc::now().timestamp_millis();
                 let conn = state.db.lock().unwrap();
-                let all = roost::notes::all(&dir);
-                roost::claude::keep(&conn, &dir, &list, &all, asked, at)
+                roost::reporters::notes(&conn, &dir)
+                    .and_then(|all| roost::claude::keep(&conn, &dir, &list, &all, asked, at))
             }
             Tool::Codex => {
                 let Ok(list) = roost::codex::threads().await else {
@@ -3765,7 +3780,8 @@ async fn watch_tool(app: tauri::AppHandle, tool: roost::tools::Tool) {
                 };
                 let conn = state.db.lock().unwrap();
                 // The hooks first, since they say more.
-                roost::outside::from_notes(&conn, &dir, &mut roost::notes::all(&dir))
+                roost::reporters::notes(&conn, &dir)
+                    .and_then(|mut all| roost::outside::from_notes(&conn, &dir, &mut all))
                     .and_then(|()| roost::codex::keep(&conn, &list))
             }
         };
@@ -9054,6 +9070,7 @@ pub fn run() {
             roost_feed,
             roost_tools,
             roost_set_tool,
+            roost_notes_folder,
             roost_go_to,
             activity_seen,
             activity_clear,

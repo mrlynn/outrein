@@ -39,8 +39,15 @@ const claude = (w: Parameters<typeof work>[0]) => work({ source: "claude-code", 
 
 const codex = (w: Parameters<typeof work>[0]) => claude({ source: "codex", app: "Codex", ...w });
 
-const tool = (id: string, name: string, choice: RoostTool["choice"]): RoostTool => ({ id, name, found: true, choice, plugin: !!choice, heard: !!choice });
+const tool = (id: string, name: string, choice: RoostTool["choice"]): RoostTool => ({ id, name, found: true, choice, plugin: !!choice, heard: !!choice, last: choice ? at(14, 11) : null, reports: false });
 export const ROOST_TOOLS = [tool("claude-code", "Claude Code", "on"), tool("codex", "Codex", "on"), tool("github", "GitHub", "on")];
+/** One of each: shown, not asked yet, not here, and one that joined by itself. */
+export const ROOST_TOOLS_MIXED: RoostTool[] = [
+  tool("claude-code", "Claude Code", "on"),
+  tool("codex", "Codex", ""),
+  { ...tool("github", "GitHub", ""), found: false },
+  { ...tool("robin", "Robin", "off"), reports: true },
+];
 export const ROOST_TOOLS_NEW = [tool("claude-code", "Claude Code", ""), tool("codex", "Codex", ""), tool("github", "GitHub", "")];
 
 const pull = (w: Parameters<typeof work>[0]) =>

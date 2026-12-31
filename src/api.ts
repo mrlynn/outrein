@@ -829,6 +829,10 @@ export interface RoostTool {
   plugin: boolean;
   /** The plugin has said something since it was added. */
   heard: boolean;
+  /** When it last said anything, in Unix milliseconds. */
+  last: number | null;
+  /** It joined by leaving notes, without code of Outrein's own for it. */
+  reports: boolean;
 }
 
 export interface ActivityNow {
@@ -4314,6 +4318,8 @@ export const api = {
   roostFeed: (dayStart: number) => invoke<RoostWork[]>("roost_feed", { dayStart }),
   roostTools: () => invoke<RoostTool[]>("roost_tools"),
   roostSetTool: (id: string, on: boolean) => invoke<void>("roost_set_tool", { id, on }),
+  /** The folder where any tool can leave notes. */
+  roostNotesFolder: () => invoke<string>("roost_notes_folder"),
   /** Brings forward the app a session runs in. */
   roostGoTo: (source: string, session: string) => invoke<void>("roost_go_to", { source, session }),
   activitySeen: () => invoke<void>("activity_seen"),

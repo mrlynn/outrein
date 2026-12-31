@@ -4,7 +4,7 @@
 
 It shows Outrein's own work, Claude Code's and Codex's sessions and your pull requests on GitHub when you turn them on, and any tool that leaves [notes](#notes-from-other-tools).
 
-Preview: `?preview=1#roost`, `?preview=1#roost-others`, `?preview=1#roost-quiet`.
+Preview: `?preview=1#roost`, `?preview=1#roost-others`, `?preview=1#roost-connections`, `?preview=1#roost-quiet`.
 
 ## The screen
 
@@ -14,13 +14,27 @@ Preview: `?preview=1#roost`, `?preview=1#roost-others`, `?preview=1#roost-quiet`
 - **Projects today.** A lane for each assistant in each project, from the first work today until now. Green is finished, amber is working, and the striped part is time spent waiting for you. Failed and stopped work have marks of their own. Click a stretch to open it. Another tool's work goes to the project whose folder or repository it is in. If there is none, it goes under its own folder's name. The rest is under **Other work**. Dashed work hasn't been heard from: the tool stopped answering, so Roost doesn't claim to know how it ended.
 - **All activity** opens the full list, with search, **Stop**, **Retry** and older days. See [Activity](activity.md).
 
+- **Connections** says where all of it comes from. See [below](#connections).
+
 Clearing finished work under All activity takes it off Roost too.
+
+## Connections
+
+One page for every source: whether it is shown, when it was last heard, and what it shares. **Turn off** there means that nothing from it is read any more. For a tool that isn't set up yet, the page lists the steps. Outrein's own work is always shown.
+
+**Add another tool** copies instructions to paste to any assistant that can write files on this Mac. With them, it leaves [notes](#notes-from-other-tools) and gets a perch of its own. It is listed under Connections once it has left one, and can be turned off like the rest. An assistant that runs somewhere else can't join yet.
+
+To set up:
+
+1. **Claude Code**: click **Show Claude Code**, then start the sessions again that were already open.
+2. **Codex**: click **Show Codex**, use Codex once, and trust Outrein's hooks when it says that hooks need review.
+3. **GitHub**: install `gh`, run `gh auth login`, then click **Show GitHub**.
 
 ## Claude Code and Codex
 
 When the `claude` or `codex` command is on this Mac, Roost asks once for each whether to show it. The `codex` inside the ChatGPT app counts too. **Show** adds a small plugin, `outrein-roost`, to that tool. Its hooks run when you send a message, when the tool needs your permission, and when it finishes. They run `outrein note`, which writes a [note](#notes-from-other-tools). That is how Roost can show the command or question itself.
 
-**Go to it** brings forward the app the session runs in. Permission is given in the tool itself, never from Roost. **Turn off**, at the end of the screen, removes the plugin and its notes, and hides the sessions.
+**Go to it** brings forward the app the session runs in. Permission is given in the tool itself, never from Roost. **Turn off**, under Connections, removes the plugin and its notes, and hides the sessions.
 
 What you say in a session isn't kept. A command or question that waits for you is kept in the note until the wait is over, readable only by your account. It is never in the database or a backup. Nothing leaves the Mac.
 
@@ -59,7 +73,7 @@ A pull request goes to the project whose folder has the same repository, or unde
 
 ## Notes from other tools
 
-Any tool on this Mac can show its work in Roost by keeping one small JSON file for each piece of work in `roost/notes` in Outrein's data folder (`~/Library/Application Support/com.outrein.app` on a Mac). Replace the file when something changes. Write it under another name first and rename it, so that Roost never reads half of it.
+Any tool on this Mac can show its work in Roost by keeping one small JSON file for each piece of work in `roost/notes` in Outrein's data folder (`~/Library/Application Support/com.outrein.app` on a Mac). Name it `<from>.<id>.json`, such as `robin.job-42.json`: when the person turns the tool off, Roost doesn't open files that begin with its name. Replace the file when something changes. Write it under another name first and rename it, so that Roost never reads half of it.
 
 ```json
 {
@@ -88,7 +102,7 @@ Any tool on this Mac can show its work in Roost by keeping one small JSON file f
 | `pid` | The process that does the work. With it, **Go to it** works, and work ends when the process is gone. Optional. |
 | `started`, `time` | When this work and this state began, in Unix milliseconds. Use a new `started` for each new stretch of work. |
 
-The file ends in `.json` and is at most 16 KB. Roost reads the 200 newest. Work that is silent for 30 minutes is shown as not heard from, so write the note again with a new `time` now and then. A question stays for a day. Delete the file when the work is over, or leave it `finished`.
+The file is at most 16 KB. Roost reads the 200 newest. Work that is silent for 30 minutes is shown as not heard from, so write the note again with a new `time` now and then. A question stays for a day. Delete the file when the work is over, or leave it `finished`.
 
 ## How it works
 
@@ -96,4 +110,4 @@ The file ends in `.json` and is at most 16 KB. Roost reads the 200 newest. Work 
 
 Outrein's part comes from the live jobs and `activity_log`. The time a job began to wait is kept in `activity_log.waiting_since` (migration 60). A wait that was already answered isn't drawn, because only the wait going on now is kept.
 
-Other tools' part is in `outside_work` (migration 61), one row for each stretch of work (`src-tauri/src/roost/outside.rs`). `tools.rs` finds the tools and adds the plugins. `claude.rs` puts Claude Code's list and notes together. The note starts a wait and the list ends it, because Claude Code runs no hook when you say no. When the list can't be read for a minute, its open work turns to not heard from. `codex.rs` does the same for Codex, where the notes say everything and the list only fills in. `github.rs` keeps the last answer from GitHub in memory.
+Other tools' part is in `outside_work` (migration 61), one row for each stretch of work (`src-tauri/src/roost/outside.rs`). `tools.rs` finds the tools and adds the plugins. `claude.rs` puts Claude Code's list and notes together. The note starts a wait and the list ends it, because Claude Code runs no hook when you say no. When the list can't be read for a minute, its open work turns to not heard from. `codex.rs` does the same for Codex, where the notes say everything and the list only fills in. `github.rs` keeps the last answer from GitHub in memory. `reporters.rs` knows the tools that only leave notes, and which of them are turned off (the setting `roost_notes_off`).

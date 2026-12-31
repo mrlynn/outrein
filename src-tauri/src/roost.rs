@@ -11,6 +11,7 @@ pub mod codex;
 pub mod github;
 pub mod notes;
 pub mod outside;
+pub mod reporters;
 pub mod tools;
 
 use std::collections::HashMap;
@@ -336,26 +337,21 @@ fn belongs(folder: &str, projects: &[Project]) -> (Option<String>, Option<String
 }
 
 /// What other tools on this Mac did since `day_start`, and what they need.
-/// A tool in [`tools`] is left out while it is turned off.
+/// A tool that is turned off is left out, and its notes are not read.
 pub fn others(
     conn: &Connection,
     data_dir: &Path,
     day_start: i64,
     now: i64,
 ) -> AppResult<Vec<Work>> {
-    let mut notes = notes::all(data_dir);
+    let off = reporters::off(conn)?;
+    let mut notes = notes::except(data_dir, &off);
     outside::from_notes(conn, data_dir, &mut notes)?;
-    let mut off = Vec::new();
-    for tool in tools::ALL {
-        if !tool.is_on(conn)? {
-            off.push(tool.id());
-        }
-    }
     let projects = projects(conn)?;
     let mut places = HashMap::new();
     let mut out = Vec::new();
     for r in outside::rows(conn, day_start, now)? {
-        if off.contains(&r.source.as_str()) {
+        if off.contains(&r.source) {
             continue;
         }
         let stage = match r.stage.as_str() {
