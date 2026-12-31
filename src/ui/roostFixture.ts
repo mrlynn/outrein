@@ -1,4 +1,4 @@
-import type { RoostTool, RoostWork } from "../api";
+import type { RoostBoard, RoostCard, RoostTool, RoostWork } from "../api";
 import { ASSISTANTS } from "../assistants-fixture";
 
 /** An afternoon, so that the preview and the tests have the same day every time. */
@@ -75,3 +75,31 @@ export const ROOST_WORK: RoostWork[] = [
   work({ id: "f3", title: "What eats aphids?", stage: "finished", who: who("scout"), startedAt: at(10, 5), endedAt: at(10, 25) }),
   work({ id: "f4", title: "Photo gallery", detail: "It ran out of context.", stage: "failed", ...SITE, startedAt: at(11, 40), endedAt: at(12, 35) }),
 ];
+
+const card = (c: Partial<RoostCard> & Pick<RoostCard, "id" | "column" | "title">): RoostCard => {
+  const number = c.number === undefined ? Number(c.id.split("#")[1]) : c.number;
+  return { kind: "issue", number, link: number === null ? null : `https://github.com/you/repo/issues/${number}`, projectId: null, projectName: null, pulls: [], work: [], by: [], ...c };
+};
+const CLAUDE = { source: "claude-code", app: "Claude Code" };
+const CODEX = { source: "codex", app: "Codex" };
+const change = (number: number, detail: string, since: number | null = null) => ({ number, link: `https://github.com/you/repo/pull/${number}`, detail, waiting: since !== null, since });
+const found = (id: string) => [...ROOST_WORK, ...ROOST_OUTSIDE].find((w) => w.id === id)!;
+
+/** The same day as cards. */
+export const ROOST_BOARD: RoostBoard = {
+  github: "on",
+  cards: [
+    card({ id: "you/seeds#32", column: "ideas", title: "Sowing calendar", ...GARDEN }),
+    card({ id: "you/site#12", column: "ideas", title: "Share a garden plan by link", ...SITE }),
+    card({ id: "you/weather#7", column: "ideas", title: "Frost warning the evening before", projectName: "weather-station" }),
+    card({ id: "you/seeds#33", column: "ready", title: "Print labels for seed packets", ...GARDEN }),
+    card({ id: "you/site#14", column: "ready", title: "Page for old letters", ...SITE }),
+    card({ id: "you/seeds#31", column: "working", title: "New database layout", ...GARDEN, work: [found("c1")] }),
+    card({ id: "w1", column: "working", kind: "session", number: null, title: "Spring letter", ...LETTER, work: [found("w1")] }),
+    card({ id: "you/weather#5", column: "working", title: "Tidy the parser", projectName: "weather-station", work: [found("c2")], pulls: [change(9, "It is a draft")], by: [CODEX] }),
+    card({ id: "you/seeds#28", column: "checking", title: "Faster search", ...GARDEN, pulls: [change(41, "Its checks passed. It is ready for a review", at(9, 58))], by: [CLAUDE] }),
+    card({ id: "you/site#88", column: "checking", kind: "pullRequest", title: "Bigger photos", ...SITE, pulls: [change(88, "Its checks are running")], by: [CLAUDE, CODEX] }),
+    card({ id: "you/seeds#25", column: "done", title: "Search ignores accents", ...GARDEN, by: [CLAUDE] }),
+    card({ id: "you/site#85", column: "done", kind: "pullRequest", title: "Smaller fonts", ...SITE, by: [CODEX] }),
+  ],
+};

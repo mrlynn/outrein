@@ -4,8 +4,10 @@
 //! doesn't have to know where it came from. Outrein's own work comes from the
 //! live jobs (activity.rs) and the finished ones (activity_log.rs), and this
 //! adds who did it and for which project. Other tools' work comes from
-//! outside.rs, which claude.rs, codex.rs and the notes (notes.rs) fill. Pull requests come from github.rs.
+//! outside.rs, which claude.rs, codex.rs and the notes (notes.rs) fill. Pull requests come from
+//! github.rs. board.rs puts all of it on cards, with the issues they are for.
 
+pub mod board;
 pub mod claude;
 pub mod codex;
 pub mod github;
@@ -83,6 +85,9 @@ pub struct Work {
     pub session: Option<String>,
     /// Where it is on the web.
     pub link: Option<String>,
+    /// Where another tool works. The board looks up its branch there.
+    #[serde(skip)]
+    pub folder: Option<String>,
 }
 
 /// Who and which project a chat belongs to.
@@ -187,6 +192,7 @@ fn blank(id: String, kind: String, title: String, stage: Stage) -> Work {
         terminal: false,
         session: None,
         link: None,
+        folder: None,
     }
 }
 
@@ -397,6 +403,7 @@ pub fn others(
             action: (window && matches!(stage, Stage::Waiting | Stage::Working))
                 .then(|| "goTo".into()),
             session: Some(r.session),
+            folder: Some(r.folder),
             ..blank(r.id, "outside".into(), title, stage)
         });
     }

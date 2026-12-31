@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Box, Button, Typography } from "@mui/material";
+import { Box, Button, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, type ActivityNeed, type ActivityRecord, type Job, type RoostTool, type RoostWork } from "../api";
+import { api, type ActivityNeed, type ActivityRecord, type Job, type RoostBoard as Board, type RoostTool, type RoostWork } from "../api";
 import { PipScene } from "../art/PipScene";
 import { RoostBranch } from "../art/RoostBranch";
 import { cssVar, layout, radius, typeScale } from "../design/tokens";
 import {
-  birdKey, birdName, birds, headline, hourLabel, hours, midnight, needs, projectDays, spanLabel, summary, waited,
+  birdKey, birdName, birds, canOpen, headline, hourLabel, hours, midnight, needs, projectDays, spanLabel, summary, waited, yesWord,
   type Bird, type ProjectDay, type Span, type Tone,
 } from "../ui/roost";
 import { ActivityView } from "./ActivityView";
+import { RoostBoard } from "./RoostBoard";
 import { RoostToken } from "./RoostToken";
 import { RoostConnections } from "./RoostConnections";
 import { RoostToolsAsk, RoostToolsLines, useRoostTools } from "./RoostTools";
@@ -98,7 +99,7 @@ function Perch({ list, picked, onPick }: { list: Bird[]; picked: string | null; 
 
 function NeedRow({ work, now, busy, onOpen, onAnswer }: { work: RoostWork; now: number; busy: boolean; onOpen?: () => void; onAnswer: (yes: boolean) => void }) {
   const time = waited(work, now);
-  const yes = work.action === "allow" && work.askId ? "Allow" : work.recipeRunId && work.action === "approve" ? "Approve" : work.recipeRunId && work.action === "resume" ? "Resume" : null;
+  const yes = yesWord(work);
   return (
     <ListRow label={work.title} onOpen={onOpen}>
       <RoostToken who={work.who} app={work.app} size={34} />
@@ -256,8 +257,24 @@ function Today({ work, now, picked, onOpen, onOpenProject }: { work: RoostWork[]
 
 const NO_TOOLS: RoostTool[] = [];
 
-/** Another tool's work can be gone to while its session is open, or when it is on the web. */
-const canOpen = (w: RoostWork) => !w.app || w.action === "goTo" || !!w.link;
+const VIEW_KEY = "oh.roostView";
+type View = "today" | "board";
+
+function ViewSwitch({ value, onChange }: { value: View; onChange: (view: View) => void }) {
+  return (
+    <ToggleButtonGroup
+      exclusive
+      size="small"
+      value={value}
+      onChange={(_, next: View | null) => next && onChange(next)}
+      aria-label="View"
+      sx={{ "& .MuiToggleButton-root": { px: 1.75, py: 0.25, fontSize: typeScale.small, textTransform: "none", color: cssVar.label2 }, "& .Mui-selected": { color: cssVar.label, fontWeight: 600 } }}
+    >
+      <ToggleButton value="today">Today</ToggleButton>
+      <ToggleButton value="board">Board</ToggleButton>
+    </ToggleButtonGroup>
+  );
+}
 
 const plain = (e: unknown) => String(e).replace(/^Error: /, "");
 
@@ -271,6 +288,7 @@ export function RoostView({
   at,
   active = true,
   openConnections = false,
+  board,
   onOpen,
   onOpenProject,
   ...history
@@ -283,6 +301,8 @@ export function RoostView({
   active?: boolean;
   /** Starts on the Connections page. For previews. */
   openConnections?: boolean;
+  /** Starts on the board, with these cards. For previews. */
+  board?: Board;
   onOpen: (work: RoostWork) => void;
   onOpenProject: (id: string) => void;
   onOpenJob: (job: Job) => void;
@@ -294,6 +314,7 @@ export function RoostView({
   const [now, setNow] = useState(at ?? Date.now());
   const [picked, setPicked] = useState<string | null>(null);
   const [all, setAll] = useState(false);
+  const [view, setView] = useState<View>(() => (board || (!fixture && localStorage.getItem(VIEW_KEY) === "board") ? "board" : "today"));
   const [connections, setConnections] = useState(openConnections);
   const [error, setError] = useState<string | null>(null);
   /** Why a session couldn't be gone to. The next look doesn't clear it. */
@@ -316,12 +337,12 @@ export function RoostView({
   }, [fixture]);
 
   useEffect(() => {
-    if (fixture || !active || all) return;
+    if (fixture || !active || all || view === "board") return;
     void look();
     void api.activitySeen().catch(() => {});
     const t = setInterval(() => void look(), 1500);
     return () => clearInterval(t);
-  }, [fixture, active, all, look]);
+  }, [fixture, active, all, view, look]);
 
   const flock = useMemo(() => birds(work ?? []), [work]);
   // The one picked may have nothing left today.
@@ -339,7 +360,7 @@ export function RoostView({
       else if (w.action === "approve") await api.approveRecipeStage(w.recipeRunId!);
       else await api.resumeRecipeRun(w.recipeRunId!);
       setNote(`${w.action === "resume" ? "Resumed" : w.action === "approve" ? "Approved" : yes ? "Allowed" : "Denied"}: ${w.title}`);
-      await look();
+      if (view === "today") await look();
     } catch (e) {
       setError(plain(e));
     } finally {
@@ -354,6 +375,22 @@ export function RoostView({
 
   if (all) return <ActivityView active={active} {...history} onBack={() => setAll(false)} />;
   if (connections) return <RoostConnections {...shows} heard={heard} folder={fixture && "~/Library/Application Support/com.outrein.app/roost/notes"} now={now} onBack={() => setConnections(false)} />;
+  const views = (
+    <ViewSwitch
+      value={view}
+      onChange={(next) => {
+        setView(next);
+        if (!fixture) localStorage.setItem(VIEW_KEY, next);
+      }}
+    />
+  );
+  if (view === "board") {
+    return (
+      <RoostBoard fixture={board} at={at} active={active} views={views} problem={error ?? miss} note={note} busy={busy} onOpen={open} onAnswer={answer} onConnections={() => setConnections(true)}>
+        <RoostToolsAsk {...shows} />
+      </RoostBoard>
+    );
+  }
   if (!work && error) {
     return (
       <Box sx={{ width: "100%", maxWidth: layout.page, mx: "auto", px: { xs: 3, sm: 5 }, pt: 4.5 }}>
@@ -372,7 +409,8 @@ export function RoostView({
               {headline(work)}
             </Typography>
             <Typography sx={{ fontSize: typeScale.callout, lineHeight: 1.45, maxWidth: 600, textWrap: "pretty" }}>{summary(work, now)}</Typography>
-            <Box sx={{ display: "flex", gap: 0.5, ml: -1 }}>
+            <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.5 }}>
+              {views}
               <Button size="small" onClick={() => setAll(true)}>
                 All activity
               </Button>

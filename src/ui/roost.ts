@@ -57,7 +57,17 @@ export function needs(work: RoostWork[]): RoostWork[] {
 
 export const waited = (w: RoostWork, now = Date.now()) => (w.since === null ? "" : duration(w.since, now));
 
-const WORDS = ["Nothing", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
+/** Another tool's work can be gone to while its session is open, or when it is on the web. */
+export const canOpen = (w: RoostWork) => !w.app || w.action === "goTo" || !!w.link;
+
+/** The word for yes, when the wait can be answered here. */
+export function yesWord(w: RoostWork): "Allow" | "Approve" | "Resume" | null {
+  if (w.action === "allow" && w.askId) return "Allow";
+  if (!w.recipeRunId) return null;
+  return w.action === "approve" ? "Approve" : w.action === "resume" ? "Resume" : null;
+}
+
+export const WORDS = ["Nothing", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
 
 export function headline(work: RoostWork[]): string {
   const n = needs(work).length;

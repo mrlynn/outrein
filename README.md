@@ -92,7 +92,7 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 
 **Chat.** The same harness as a workbench: tools, approvals, profiles, MCP servers, and side-by-side replies. No cloud model is required. Switching chats, opening New chat, and moving between Library pages stay on the window without waiting for those reads.
 
-**Roost.** **Roost** in the sidebar is the home for work: what needs you, with the longest wait on top, and what each project and assistant did today. It can show your Claude Code and Codex sessions and your pull requests on GitHub too, once you turn that on under **Connections**, which also has instructions to paste to any other assistant so that it joins. **All activity** there lists everything, including after a restart. Long work keeps going when you switch chats or screens. **Running now** (the line at the bottom of the sidebar, or ⇧⌘A) is a compact live list; **See all in Roost** opens this screen. Search with ⌘F, filter by kind, and answer Allow, Deny, or Approve in the list. A failed run says why in plain words and offers Retry. Closing the window leaves the work in the menu bar. Quitting asks first if something is still going. See [docs/roost.md](docs/roost.md) and [docs/activity.md](docs/activity.md). Preview: `?preview=1#roost`, `?preview=1#activity`.
+**Roost.** **Roost** in the sidebar is the home for work: what needs you, with the longest wait on top, and what each project and assistant did today. Its **Board** shows the same work on cards that move by themselves, from Ideas to Done, starting with your open GitHub issues. It can show your Claude Code and Codex sessions and your pull requests on GitHub too, once you turn that on under **Connections**, which also has instructions to paste to any other assistant so that it joins. **All activity** there lists everything, including after a restart. Long work keeps going when you switch chats or screens. **Running now** (the line at the bottom of the sidebar, or ⇧⌘A) is a compact live list; **See all in Roost** opens this screen. Search with ⌘F, filter by kind, and answer Allow, Deny, or Approve in the list. A failed run says why in plain words and offers Retry. Closing the window leaves the work in the menu bar. Quitting asks first if something is still going. See [docs/roost.md](docs/roost.md) and [docs/activity.md](docs/activity.md). Preview: `?preview=1#roost`, `?preview=1#activity`.
 
 **Dictation (early version).** Turn it on in **Settings › General**, press the microphone in the message box or ⇧⌘D, and say what you want. Pip writes it there for you to read, change and send. The sound stays on this Mac and isn't kept. See [docs/dictation.md](docs/dictation.md). Preview: `?preview=1#dictation`.
 
@@ -104,6 +104,8 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 
 ![Roost, light](docs/screenshots/roost/roost-light.webp)
 ![Roost, dark](docs/screenshots/roost/roost-dark.webp)
+![Roost board, light](docs/screenshots/roost/board-light.webp)
+![Roost board, dark](docs/screenshots/roost/board-dark.webp)
 ![Activity, light](docs/screenshots/activity/activity-light.png)
 ![Activity, dark](docs/screenshots/activity/activity-dark.png)
 ![Running now, with See all in Activity, light](docs/screenshots/running-now-activity-light.png)

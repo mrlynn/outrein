@@ -818,6 +818,30 @@ export interface RoostWork {
   link: string | null;
 }
 
+/** A piece of work on Roost's board (roost/board.rs). */
+export interface RoostCard {
+  /** `owner/name#12`, or the id of the session. */
+  id: string;
+  column: "ideas" | "ready" | "working" | "checking" | "done";
+  kind: "issue" | "pullRequest" | "session";
+  title: string;
+  number: number | null;
+  link: string | null;
+  projectId: string | null;
+  projectName: string | null;
+  pulls: { number: number; link: string; detail: string; waiting: boolean; since: number | null }[];
+  /** The sessions at work on it now. */
+  work: RoostWork[];
+  /** Assistants that its newest commit names as an author. */
+  by: { source: string; app: string }[];
+}
+
+export interface RoostBoard {
+  /** `silent` when GitHub didn't answer. */
+  github: "off" | "asking" | "silent" | "on";
+  cards: RoostCard[];
+}
+
 /** Another assistant or service that Roost knows by name (roost/tools.rs). */
 export interface RoostTool {
   id: "claude-code" | "codex" | "github" | string;
@@ -4316,6 +4340,9 @@ export const api = {
   activityFeed: () => invoke<ActivityFeed>("activity_feed"),
   /** Today's work and what waits. `dayStart` is local midnight in Unix milliseconds. */
   roostFeed: (dayStart: number) => invoke<RoostWork[]>("roost_feed", { dayStart }),
+  roostBoard: (dayStart: number) => invoke<RoostBoard>("roost_board", { dayStart }),
+  /** Says that the person wants a card next, or takes that back. */
+  roostCardReady: (card: string, ready: boolean) => invoke<void>("roost_card_ready", { card, ready }),
   roostTools: () => invoke<RoostTool[]>("roost_tools"),
   roostSetTool: (id: string, on: boolean) => invoke<void>("roost_set_tool", { id, on }),
   /** The folder where any tool can leave notes. */

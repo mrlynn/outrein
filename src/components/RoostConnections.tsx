@@ -17,7 +17,7 @@ function shares(t: RoostTool): string {
     case "codex":
       return "It shares which sessions work, wait or are done, their folder and name, and the command or question that waits for you. Never what you say there.";
     case "github":
-      return "It shares your open pull requests that need you, and those that ask for your review, if they changed in the last 14 days.";
+      return "It shares your open pull requests that need you, and those that ask for your review, if they changed in the last 14 days. The board also gets the open issues of the repositories you work in.";
     default:
       return "It shares what it writes in its notes: the title of its work, the folder, how it goes, and what it asks you.";
   }
