@@ -20,14 +20,25 @@ pub struct Ears {
     engine: LlamaEngine,
     http: reqwest::Client,
     /// The speech engine's folder, for one user at a time.
-    _seat: File,
+    _seat: Seat,
+}
+
+/// The lock on the speech engine's folder.
+struct Seat(File);
+
+impl Drop for Seat {
+    fn drop(&mut self) {
+        // Closing the file isn't enough: a process being started just then can
+        // hold a copy of it, and the lock with it, for a moment longer.
+        let _ = self.0.unlock();
+    }
 }
 
 /// Only one call or dictation can use the speech engine, also when a terminal
 /// and the app both want it: starting a second one would stop the first. The
 /// system lets go of the lock when its holder ends, however it ends, so what
 /// the lock's next holder finds running is always a leftover.
-fn take_seat(folder: &Path) -> Result<File, String> {
+fn take_seat(folder: &Path) -> Result<Seat, String> {
     let bad = |e: std::io::Error| format!("could not use {}: {e}", folder.display());
     std::fs::create_dir_all(folder).map_err(bad)?;
     let file = File::options()
@@ -37,7 +48,7 @@ fn take_seat(folder: &Path) -> Result<File, String> {
         .open(folder.join("in-use.lock"))
         .map_err(bad)?;
     match file.try_lock() {
-        Ok(()) => Ok(file),
+        Ok(()) => Ok(Seat(file)),
         Err(TryLockError::WouldBlock) => Err(BUSY.into()),
         Err(TryLockError::Error(e)) => Err(bad(e)),
     }
@@ -176,6 +187,17 @@ mod tests {
         assert_eq!(Ears::new(&dir).err().as_deref(), Some(BUSY));
         drop(first);
         assert!(Ears::new(&dir).is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn free_again_even_if_a_starting_process_holds_a_copy() {
+        let dir = std::env::temp_dir().join(format!("ears-{}", uuid::Uuid::new_v4()));
+        let seat = take_seat(&dir).unwrap();
+        let copy = seat.0.try_clone().unwrap();
+        drop(seat);
+        assert!(take_seat(&dir).is_ok());
+        drop(copy);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

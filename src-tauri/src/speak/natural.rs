@@ -211,9 +211,13 @@ pub async fn get(data_dir: &Path, hub: &reqwest::Client, tell: impl Fn(Natural))
     }
     tell(state(data_dir));
     let models = folder(data_dir);
-    let result = match crate::modelslocation::ensure_dir(data_dir, &models) {
+    let ready = crate::modelslocation::begin_change(data_dir).and_then(|change| {
+        crate::modelslocation::ensure_dir(data_dir, &models)?;
+        Ok(change)
+    });
+    let result = match ready {
         Err(e) => Err(e),
-        Ok(()) => Download {
+        Ok(_change) => Download {
             http: hub,
             hub: HUB,
             models: &models,

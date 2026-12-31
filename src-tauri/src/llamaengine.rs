@@ -383,6 +383,10 @@ impl LlamaEngine {
     pub fn ensure_models_dir(&self) -> Result<PathBuf, String> {
         if let Some(follow) = &self.follow {
             crate::modelslocation::require(&follow.data_dir)?;
+            // Started now, it would keep reading from the old folder.
+            if crate::modelslocation::moving(&follow.data_dir) {
+                return Err(crate::modelslocation::MOVING.into());
+            }
         }
         let dir = self.models_dir();
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

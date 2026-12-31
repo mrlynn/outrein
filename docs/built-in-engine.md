@@ -47,6 +47,10 @@ If the chosen folder isn't there (the drive is unplugged), Outrein says where
 models are expected. It does not download into the default folder. Plug the
 drive back in, choose another folder, or go back to the default.
 
+A folder that already has models keeps them: the same file isn't copied twice,
+and a different file with the same name stops the move before it starts. When you
+remove the old copies, only files the new folder also has are deleted.
+
 ## Models
 
 The first run (`docs/first-run.md`) and Settings › Models suggest a model for this Mac's memory (from `src-tauri/llama/recommended.json`, where every model has passed a test on this engine; see

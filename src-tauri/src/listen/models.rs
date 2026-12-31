@@ -101,6 +101,7 @@ impl Kind {
         progress: impl FnMut(Progress),
     ) -> Result<(), String> {
         let folder = self.folder(data_dir);
+        let _change = crate::modelslocation::begin_change(data_dir)?;
         crate::modelslocation::ensure_dir(data_dir, &folder)?;
         Download {
             http: hub,

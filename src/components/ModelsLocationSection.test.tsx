@@ -36,6 +36,13 @@ describe("models location", () => {
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
   });
 
+  it("shows a move that was started before Settings was opened", () => {
+    render(<ModelsLocationSection fixture={{ ...base, moving: true }} />);
+    expect(screen.getByRole("progressbar", { name: "Moving models" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Choose folder…" }).hasAttribute("disabled")).toBe(true);
+  });
+
   it("says when the chosen folder isn't available, without hiding the path", () => {
     render(
       <ModelsLocationSection

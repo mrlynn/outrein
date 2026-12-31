@@ -48,14 +48,18 @@ export function ModelsLocationSection({ fixture, progressFixture, onModelsChange
   }, [refresh]);
 
   // When a chosen drive is missing, look again so plugging it back in recovers.
+  // The same when a move started before this was opened.
   useEffect(() => {
-    if (fixture || !status || status.available) return;
+    if (fixture || !status || (status.available && (busy || !status.moving))) return;
     const id = window.setInterval(() => void refresh(), 3000);
     return () => window.clearInterval(id);
-  }, [fixture, status, refresh]);
+  }, [fixture, status, busy, refresh]);
 
   const onMoveEvent = (e: ModelsMoveEvent) => {
-    if (e.event === "progress") setProgress(e.data);
+    if (e.event === "progress") {
+      setWaiting(null);
+      setProgress(e.data);
+    }
     if (e.event === "waiting") setWaiting(e.data.message);
     if (e.event === "finished") {
       setProgress(null);
@@ -111,7 +115,8 @@ export function ModelsLocationSection({ fixture, progressFixture, onModelsChange
   };
 
   if (!status) return null;
-  const moving = busy || !!progress || !!progressFixture;
+  const moving = busy || !!progress || status.moving;
+  const elsewhere = status.moving && !busy;
 
   return (
     <Box component="section" aria-label="Models location" sx={card}>
@@ -182,36 +187,29 @@ export function ModelsLocationSection({ fixture, progressFixture, onModelsChange
         </Box>
       )}
 
-      {(progress || waiting) && (
+      {(progress || waiting || elsewhere) && (
         <Stack spacing={0.75} sx={{ mb: 1.5 }}>
-          {waiting && (
-            <Typography variant="body2" role="status">
-              {waiting}
-            </Typography>
-          )}
-          {progress && (
-            <>
-              <Typography variant="body2" role="status">
-                Moving {progress.label} · {formatBytes(progress.done)} of {formatBytes(progress.total)}
-              </Typography>
-              <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-                <LinearProgress
-                  variant="determinate"
-                  value={progress.total ? Math.min(100, (progress.done / progress.total) * 100) : 0}
-                  aria-label="Moving models"
-                  sx={{ flex: 1 }}
-                />
-                <Button
-                  size="small"
-                  onClick={() => {
-                    if (!fixture) void api.modelsLocationCancel();
-                  }}
-                >
-                  Stop
-                </Button>
-              </Stack>
-            </>
-          )}
+          <Typography variant="body2" role="status">
+            {progress
+              ? `Moving ${progress.label} · ${formatBytes(progress.done)} of ${formatBytes(progress.total)}`
+              : (waiting ?? "Moving models. This can take a while.")}
+          </Typography>
+          <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+            <LinearProgress
+              variant={progress ? "determinate" : "indeterminate"}
+              value={progress ? (progress.total ? Math.min(100, (progress.done / progress.total) * 100) : 0) : undefined}
+              aria-label="Moving models"
+              sx={{ flex: 1 }}
+            />
+            <Button
+              size="small"
+              onClick={() => {
+                if (!fixture) void api.modelsLocationCancel();
+              }}
+            >
+              Stop
+            </Button>
+          </Stack>
         </Stack>
       )}
 
@@ -227,7 +225,14 @@ export function ModelsLocationSection({ fixture, progressFixture, onModelsChange
               disabled={moving}
               onClick={() => {
                 if (fixture) return;
-                void api.modelsLocationRemoveOld().then(setStatus).catch((e: unknown) => setError(String(e)));
+                setError(null);
+                void api
+                  .modelsLocationRemoveOld()
+                  .then(setStatus)
+                  .catch((e: unknown) => {
+                    setError(String(e));
+                    void refresh();
+                  });
               }}
             >
               Remove old copies
