@@ -2052,11 +2052,14 @@ mod tests {
 
     #[tokio::test]
     async fn complete_finish_with_clean_eof_still_dispatches_calls() {
-        for tail in [
-            "",
-            " \t\r",
-            "data: {\"choices\":[],\"usage\":{\"completion_tokens\":5}}\n\n",
-            "data: [DONE]\n\n",
+        for (tail, expected_tokens) in [
+            ("", None),
+            (" \t\r", None),
+            (
+                "data: {\"choices\":[],\"usage\":{\"completion_tokens\":5}}\n\n",
+                Some(5),
+            ),
+            ("data: [DONE]\n\n", None),
         ] {
             let body = format!(
                 "data: {}\n\n{tail}",
@@ -2067,6 +2070,7 @@ mod tests {
             let url = serve_raw_stream(body.into_bytes()).await;
             let mut calls = Vec::new();
             let mut completed = false;
+            let mut stats = crate::ollama::TurnStats::default();
             OpenAiCompat::new(url, None)
                 .chat_stream(
                     "m",
@@ -2075,6 +2079,7 @@ mod tests {
                     &GenParams::default(),
                     &AtomicBool::new(false),
                     |chunk| {
+                        stats.observe(&chunk);
                         completed |= chunk.done;
                         if let Some(m) = chunk.message {
                             calls.extend(m.tool_calls.unwrap_or_default());
@@ -2086,6 +2091,7 @@ mod tests {
                 .unwrap();
             assert!(completed);
             assert_eq!(calls.len(), 1);
+            assert_eq!(stats.eval_count, expected_tokens);
         }
     }
 }
