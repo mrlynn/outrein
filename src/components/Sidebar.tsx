@@ -21,9 +21,9 @@ import ChevronIcon from "@mui/icons-material/ChevronRightRounded";
 import ConnectIcon from "@mui/icons-material/CableOutlined";
 import SleepIcon from "@mui/icons-material/NightsStayOutlined";
 import RecipesIcon from "@mui/icons-material/AutoStoriesOutlined";
-import ActivityIcon from "@mui/icons-material/ChecklistRounded";
 import WaveIcon from "@mui/icons-material/GraphicEqRounded";
 import LibraryIcon from "@mui/icons-material/LocalLibraryOutlined";
+import { RoostIcon } from "../art/RoostIcon";
 import { api, modelName, type Conversation, type Profile, type Project, type SearchHit } from "../api";
 import { sourceMark } from "../import/types";
 import { ListeningCard } from "./Listening";
@@ -278,7 +278,7 @@ interface Props {
   connectActive?: boolean;
   /** A finished call is open, so Meetings is where the person is. */
   meetingOpen?: boolean;
-  /** Unseen finished items plus anything waiting, for the Activity row. */
+  /** Unseen finished items plus anything waiting, for the Roost row. */
   activityBadge?: number;
   /** Memory changes waiting in Morning review. */
   journalBadge?: number;
@@ -646,7 +646,7 @@ export function Sidebar({
   // Library opens by itself on one of its screens, including a Lab screen
   // when Lab is on, and folds away after. Only opening it by hand keeps it open.
   const librarySection =
-    (!learnActive && (section === "explore" || section === "recipes" || section === "activity" || section === "meetings")) ||
+    (!learnActive && (section === "explore" || section === "recipes" || section === "meetings")) ||
     memoryActive ||
     connectActive ||
     meetingOpen ||
@@ -662,7 +662,7 @@ export function Sidebar({
     setLibraryKept(!libraryOpen);
     setLibraryFolded(libraryOpen);
   };
-  const libraryAttention = activityBadge > 0 || journalBadge > 0;
+  const libraryAttention = journalBadge > 0;
   const libraryLabel = !libraryOpen && libraryAttention ? "Library, something needs attention" : "Library";
   const memoryLabel = journalBadge ? `Memory, ${journalBadge} to review` : "Memory";
   // A hairline under the fixed nav once the list scrolls beneath it, so a
@@ -762,6 +762,14 @@ export function Sidebar({
           <Box sx={{ display: "flex", flexDirection: "column", gap: "1px" }}>
             <Box component="nav" aria-label="Library" sx={{ display: "flex", flexDirection: "column", gap: "1px" }}>
               <NavRow
+                label="Roost"
+                ariaLabel={activityBadge ? `Roost, ${activityBadge} to look at` : "Roost"}
+                Icon={RoostIcon}
+                dot={activityBadge > 0}
+                active={!learnActive && section === "activity"}
+                onClick={() => onSection("activity")}
+              />
+              <NavRow
                 label="Library"
                 ariaLabel={libraryLabel}
                 Icon={LibraryIcon}
@@ -791,15 +799,6 @@ export function Sidebar({
                     Icon={ExploreIcon}
                     active={!learnActive && section === "explore"}
                     onClick={() => onSection("explore")}
-                  />
-                  <NavRow
-                    nested
-                    label="Activity"
-                    ariaLabel={activityBadge ? `Activity, ${activityBadge} to look at` : "Activity"}
-                    Icon={ActivityIcon}
-                    dot={activityBadge > 0}
-                    active={section === "activity"}
-                    onClick={() => onSection("activity")}
                   />
                   {onOpenMemory && (
                     <NavRow

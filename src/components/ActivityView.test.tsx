@@ -91,7 +91,7 @@ describe("Activity", () => {
   });
 });
 
-describe("Activity badge", () => {
+describe("Roost badge", () => {
   it("shows a calm count for unseen finished and needs-you items", async () => {
     localStorage.removeItem(LIBRARY_OPEN_KEY);
     const searchRef = { current: null };
@@ -114,8 +114,7 @@ describe("Activity badge", () => {
         />
       </StaticFeatures>,
     );
-    expect(screen.getByRole("button", { name: "Library, something needs attention" })).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Library, something needs attention" }));
-    expect(screen.getByRole("button", { name: "Activity, 4 to look at" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Roost, 4 to look at" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Library" })).toBeTruthy();
   });
 });

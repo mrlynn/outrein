@@ -236,7 +236,7 @@ describe("Sidebar", () => {
       </StaticFeatures>,
     );
     await user.click(screen.getByRole("button", { name: "Library" }));
-    expect(screen.getByRole("button", { name: "Activity" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Roost" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Runs" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Model Lab" })).toBeNull();
     unmount();
@@ -374,7 +374,8 @@ describe("Sidebar", () => {
     expect(library.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("button", { name: "Recipes" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Models" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Activity" })).toBeNull();
+    // Roost says what needs you, so it isn't folded away.
+    expect(screen.getByRole("button", { name: "Roost" })).toBeTruthy();
   });
 
   it("opens and closes Library, and remembers the choice", async () => {
@@ -403,7 +404,7 @@ describe("Sidebar", () => {
     expect(library.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByRole("button", { name: "Recipes" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Models" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Activity" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Roost" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Memory" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Connect apps" })).toBeTruthy();
     expect(localStorage.getItem(LIBRARY_OPEN_KEY)).toBe("1");
@@ -477,15 +478,16 @@ describe("Sidebar", () => {
           status={status}
           section="chat"
           onSection={() => {}}
-          activityBadge={4}
+          onOpenMemory={() => {}}
+          journalBadge={4}
         />
       </StaticFeatures>,
     );
     expect(screen.getByRole("button", { name: "Library, something needs attention" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Activity, 4 to look at" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Memory, 4 to review" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Library, something needs attention" }));
     expect(screen.getByRole("button", { name: "Library" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Activity, 4 to look at" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Memory, 4 to review" })).toBeTruthy();
   });
 
   it("keeps Dream Journal off the top level", async () => {

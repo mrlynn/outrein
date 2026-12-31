@@ -757,6 +757,29 @@ export interface ActivityFeed {
   badge: number;
 }
 
+/** One piece of work on Roost, from any source (roost.rs). */
+export interface RoostWork {
+  id: string;
+  source: "outrein";
+  /** The assistant that did it; null is Pip. */
+  who: Pick<Profile, "id" | "name" | "icon" | "look"> | null;
+  kind: string;
+  title: string;
+  detail: string;
+  projectId: string | null;
+  projectName: string | null;
+  chatId: string | null;
+  stage: "working" | "waiting" | "finished" | "stopped" | "failed";
+  startedAt: number | null;
+  /** When it began to wait. */
+  since: number | null;
+  endedAt: number | null;
+  action: "allow" | "approve" | "resume" | "open" | string | null;
+  askId: string | null;
+  recipeRunId: string | null;
+  terminal: boolean;
+}
+
 export interface ActivityNow {
   jobs: Job[];
   /** Models Ollama holds in memory. */
@@ -4205,6 +4228,8 @@ export const api = {
   activityNow: () => invoke<ActivityNow>("activity_now"),
   activityStop: (id: string) => invoke<boolean>("activity_stop", { id }),
   activityFeed: () => invoke<ActivityFeed>("activity_feed"),
+  /** Today's work and what waits. `dayStart` is local midnight in Unix milliseconds. */
+  roostFeed: (dayStart: number) => invoke<RoostWork[]>("roost_feed", { dayStart }),
   activitySeen: () => invoke<void>("activity_seen"),
   activityClear: () => invoke<string[]>("activity_clear"),
   activityUndoClear: (ids: string[]) => invoke<void>("activity_undo_clear", { ids }),

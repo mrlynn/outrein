@@ -1,0 +1,1 @@
+- **Roost.** A new row in the sidebar shows what needs you, with the longest wait on top, and what each project and assistant did today. Allow, deny, approve or resume without leaving it. **All activity** opens the full list, with search, Stop and Retry, that used to be under Library.

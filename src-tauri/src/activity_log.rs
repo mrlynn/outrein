@@ -4,6 +4,8 @@
 //! one into `activity_log` while it runs, then records how it ended. A row
 //! still marked running when the app opens was cut off by a quit.
 
+use std::collections::HashMap;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
@@ -64,7 +66,7 @@ pub struct Record {
     pub terminal: bool,
 }
 
-fn kind_name(kind: Kind) -> String {
+pub(crate) fn kind_name(kind: Kind) -> String {
     serde_json::to_value(kind)
         .ok()
         .and_then(|v| v.as_str().map(str::to_string))
@@ -140,8 +142,9 @@ pub fn sync(conn: &Connection, live: &[View]) -> AppResult<Vec<Record>> {
         )?;
         conn.execute(
             "INSERT INTO activity_log (id, kind, title, detail, model, project_id, chat_id,
-                started_at, state, terminal)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                started_at, state, terminal, waiting_since)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
+                CASE WHEN ?9 = 'waiting' THEN ?11 END)
              ON CONFLICT(id) DO UPDATE SET
                 title = excluded.title,
                 detail = excluded.detail,
@@ -149,7 +152,9 @@ pub fn sync(conn: &Connection, live: &[View]) -> AppResult<Vec<Record>> {
                 project_id = excluded.project_id,
                 chat_id = excluded.chat_id,
                 state = excluded.state,
-                terminal = excluded.terminal
+                terminal = excluded.terminal,
+                waiting_since = CASE WHEN excluded.state = 'waiting'
+                    THEN COALESCE(activity_log.waiting_since, excluded.waiting_since) END
              WHERE activity_log.ended_at IS NULL",
             params![
                 job.id,
@@ -162,6 +167,7 @@ pub fn sync(conn: &Connection, live: &[View]) -> AppResult<Vec<Record>> {
                 started,
                 state_name(job.state),
                 job.terminal as i64,
+                now,
             ],
         )?;
     }
@@ -274,6 +280,30 @@ pub fn get(conn: &Connection, id: &str) -> AppResult<Option<Record>> {
         .optional()?)
 }
 
+/// When each job that is waiting for the person began to wait.
+pub fn waits(conn: &Connection) -> AppResult<HashMap<String, i64>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, waiting_since FROM activity_log
+         WHERE state = 'waiting' AND ended_at IS NULL AND waiting_since IS NOT NULL",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Items that finished at `from` (Unix milliseconds) or later, newest first,
+/// not including ones the person cleared.
+pub fn done_since(conn: &Connection, from: i64) -> AppResult<Vec<Record>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {COLS} FROM activity_log
+         WHERE ended_at >= ?1 AND cleared = 0
+         ORDER BY ended_at DESC, started_at DESC"
+    ))?;
+    let rows = stmt
+        .query_map(params![from], row)?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
 /// Finished items, newest first, not including ones the person cleared.
 pub fn list_done(conn: &Connection) -> AppResult<Vec<Record>> {
     let mut stmt = conn.prepare(&format!(
@@ -343,6 +373,8 @@ pub struct Need {
     /// `allow`, `approve`, `resume`, or `open`.
     pub action: String,
     pub ask_id: Option<String>,
+    /// When it began to wait, in Unix milliseconds, when that is known.
+    pub since: Option<i64>,
 }
 
 pub fn extra_needs(conn: &Connection, live: &[View]) -> AppResult<Vec<Need>> {
@@ -368,6 +400,7 @@ pub fn extra_needs(conn: &Connection, live: &[View]) -> AppResult<Vec<Need>> {
                 recipe_run_id: Some(run.id),
                 action: action.into(),
                 ask_id: None,
+                since: crate::activity::unix_ms(&run.updated_at),
             });
         }
     }
@@ -387,6 +420,7 @@ pub fn extra_needs(conn: &Connection, live: &[View]) -> AppResult<Vec<Need>> {
             recipe_run_id: None,
             action: "open".into(),
             ask_id: None,
+            since: None,
         });
     }
     Ok(out)
@@ -409,6 +443,7 @@ pub fn needs_from_live(live: &[View]) -> Vec<Need> {
             recipe_run_id: None,
             action: if j.ask_id.is_some() { "allow" } else { "open" }.into(),
             ask_id: j.ask_id.clone(),
+            since: None,
         })
         .collect()
 }
@@ -452,6 +487,29 @@ mod tests {
         assert_eq!(finished[0].outcome, "done");
         assert_eq!(finished[0].summary, "Run npm test");
         assert_eq!(list_done(&conn).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_wait_keeps_the_time_it_began_and_a_new_wait_starts_over() {
+        let conn = db::open_in_memory().unwrap();
+        let mut live = job("chat:c1", "Fix the upload");
+        sync(&conn, &[live.clone()]).unwrap();
+        assert!(waits(&conn).unwrap().is_empty());
+        live.state = State::Waiting;
+        sync(&conn, &[live.clone()]).unwrap();
+        assert!(waits(&conn).unwrap().contains_key("chat:c1"));
+        conn.execute("UPDATE activity_log SET waiting_since = 5", [])
+            .unwrap();
+        sync(&conn, &[live.clone()]).unwrap();
+        assert_eq!(waits(&conn).unwrap()["chat:c1"], 5);
+        live.state = State::Running;
+        sync(&conn, &[live.clone()]).unwrap();
+        assert!(waits(&conn).unwrap().is_empty());
+        live.state = State::Waiting;
+        sync(&conn, &[live]).unwrap();
+        assert!(waits(&conn).unwrap()["chat:c1"] > 5);
+        sync(&conn, &[]).unwrap();
+        assert!(waits(&conn).unwrap().is_empty());
     }
 
     #[test]
