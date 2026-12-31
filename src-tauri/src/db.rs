@@ -1080,6 +1080,9 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     "CREATE TABLE companion_chats (
         conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE
     );",
+    // v60: when a job began to wait for the person, so Roost can put the
+    // longest wait first (roost.rs). Empty while it isn't waiting.
+    "ALTER TABLE activity_log ADD COLUMN waiting_since INTEGER;",
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -2242,5 +2245,23 @@ mod tests {
         delete_conversation(&conn, &chat.id).unwrap();
         assert!(!is_companion_chat(&conn, &chat.id).unwrap());
         assert!(list_companion_chats(&conn, 20, 0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn activity_history_survives_the_upgrade_without_a_wait() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate_to(&conn, 59).unwrap();
+        conn.execute(
+            "INSERT INTO activity_log (id, kind, title, started_at, ended_at, state, outcome)
+             VALUES ('a', 'chat', 'Kept', 1, 2, 'done', 'done')",
+            [],
+        )
+        .unwrap();
+        migrate(&conn).unwrap();
+        assert_eq!(
+            crate::activity_log::list_done(&conn).unwrap()[0].title,
+            "Kept"
+        );
+        assert!(crate::activity_log::waits(&conn).unwrap().is_empty());
     }
 }

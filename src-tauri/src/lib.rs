@@ -120,6 +120,7 @@ mod releases;
 pub mod rename;
 mod repo_map;
 mod repro;
+mod roost;
 mod roster;
 mod router;
 mod rules;
@@ -3610,6 +3611,19 @@ async fn activity_feed(app: tauri::AppHandle) -> AppResult<ActivityFeed> {
             done,
             badge: waiting + unseen,
         })
+    })
+    .await
+}
+
+/// Today's work and what waits for the person, for the Roost screen.
+/// `day_start` is midnight where the person is, in Unix milliseconds.
+#[tauri::command]
+async fn roost_feed(app: tauri::AppHandle, day_start: i64) -> AppResult<Vec<roost::Work>> {
+    on_worker(app, move |state| {
+        let now = activity::now(state);
+        let conn = state.db.lock().unwrap();
+        activity_log::sync(&conn, &now.jobs)?;
+        roost::outrein(&conn, &now.jobs, day_start)
     })
     .await
 }
@@ -8745,6 +8759,7 @@ pub fn run() {
             activity_now,
             activity_stop,
             activity_feed,
+            roost_feed,
             activity_seen,
             activity_clear,
             activity_undo_clear,
@@ -9113,6 +9128,7 @@ mod tests {
         let src = include_str!("lib.rs");
         for name in [
             "activity_feed",
+            "roost_feed",
             "activity_seen",
             "list_recipes",
             "list_meetings",

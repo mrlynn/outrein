@@ -107,6 +107,8 @@ import { MeetingNotes } from "./components/MeetingNotes";
 import { MeetingsView } from "./components/MeetingsView";
 import { Sidebar, type Section } from "./components/Sidebar";
 import { RunningNow } from "./components/RunningNow";
+import { RoostView } from "./components/RoostView";
+import { ROOST_NOW, ROOST_WORK } from "./ui/roostFixture";
 import { ActivityView } from "./components/ActivityView";
 import { QuitConfirm } from "./components/QuitConfirm";
 import { ACTIVITY_FEED, QUIT_JOBS } from "./ui/activityFeedFixture";
@@ -2270,6 +2272,8 @@ type Screen =
   | "meetings-search"
   | "meetings-empty"
   | "activity"
+  | "roost"
+  | "roost-quiet"
   | "activity-failed"
   | "activity-quit"
   | "attach"
@@ -2629,6 +2633,8 @@ function screenFromHash(): Screen {
     case "meetings":
     case "meetings-search":
     case "meetings-empty":
+    case "roost":
+    case "roost-quiet":
     case "activity":
     case "activity-failed":
     case "activity-quit":
@@ -3058,6 +3064,8 @@ function sectionFor(screen: Screen): Section {
     case "meetings-search":
     case "meetings-empty":
       return "meetings";
+    case "roost":
+    case "roost-quiet":
     case "activity":
     case "activity-failed":
     case "activity-quit":
@@ -3894,7 +3902,7 @@ function PreviewScreens() {
           onOpenConnect={() => setScreen("connect")}
           connectActive={screen === "connect" || screen === "connect-on" || screen === "connect-code"}
           meetingOpen={screen === "listen-after" || screen === "listen-notes"}
-          activityBadge={screen === "activity" || screen === "activity-failed" ? ACTIVITY_FEED.badge : 0}
+          activityBadge={screen === "roost" ? 3 : screen === "activity" || screen === "activity-failed" ? ACTIVITY_FEED.badge : 0}
           journalBadge={screen === "journal-empty" ? 0 : 3}
           onChatDreams={() => {}}
           selectedId={CHAT_SCREENS.has(screen) ? "pc1" : null}
@@ -3917,7 +3925,7 @@ function PreviewScreens() {
           onLearn={() => setScreen("lessons")}
           learnActive={screen === "lessons" || screen === "lesson"}
           learnProgress={screen === "lessons" ? "1 of 6" : screen === "lesson" ? "0 of 6" : "1 of 6"}
-          onSection={(next) => setScreen(next === "explore" ? "explore" : next === "activity" ? "activity" : next)}
+          onSection={(next) => setScreen(next === "explore" ? "explore" : next === "activity" ? "roost" : next)}
         />
       </Box>
       <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
@@ -4262,6 +4270,18 @@ function PreviewScreens() {
             onDelete={() => {}}
             onWrite={() => {}}
             onTick={() => {}}
+          />
+        )}
+        {(screen === "roost" || screen === "roost-quiet") && (
+          <RoostView
+            key={screen}
+            fixture={screen === "roost" ? ROOST_WORK : []}
+            at={ROOST_NOW}
+            onOpen={() => setScreen("chat")}
+            onOpenProject={() => setScreen("chat")}
+            onOpenJob={() => setScreen("chat")}
+            onOpenNeed={() => setScreen("chat")}
+            onOpenDone={() => setScreen("chat")}
           />
         )}
         {(screen === "activity" || screen === "activity-failed") && (
@@ -4918,7 +4938,7 @@ function PreviewScreens() {
           />
         )}
         {(screen === "home" || runningScreen) && <HomeScreen />}
-        <RunningNow open={runningScreen} onClose={() => setScreen("home")} onOpen={() => setScreen("chat")} onOpenModels={() => setScreen("settings")} onOpenActivity={() => setScreen("activity")} status={PREVIEW_STATUS} />
+        <RunningNow open={runningScreen} onClose={() => setScreen("home")} onOpen={() => setScreen("chat")} onOpenModels={() => setScreen("settings")} onOpenActivity={() => setScreen("roost")} status={PREVIEW_STATUS} />
         {screen === "plates" && <PlatesScreen />}
         {(screen === "welcome" ||
           screen === "welcome-empty" ||
