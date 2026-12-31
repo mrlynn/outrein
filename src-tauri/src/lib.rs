@@ -3651,6 +3651,32 @@ async fn roost_feed(app: tauri::AppHandle, day_start: i64) -> AppResult<Vec<roos
     .await
 }
 
+/// The same work on cards, with the open issues of the person's repositories.
+#[tauri::command]
+async fn roost_board(app: tauri::AppHandle, day_start: i64) -> AppResult<roost::board::Board> {
+    on_worker(app, move |state| {
+        let now = activity::now(state);
+        let conn = state.db.lock().unwrap();
+        activity_log::sync(&conn, &now.jobs)?;
+        roost::tools::watched();
+        roost::board::watched();
+        let at = chrono::Utc::now().timestamp_millis();
+        let mut work = roost::outrein(&conn, &now.jobs, day_start)?;
+        work.extend(roost::others(&conn, &state.data_dir, day_start, at)?);
+        roost::board::board(&conn, work, day_start)
+    })
+    .await
+}
+
+/// Says that the person wants a card next, or takes that back.
+#[tauri::command]
+async fn roost_card_ready(app: tauri::AppHandle, card: String, ready: bool) -> AppResult<()> {
+    on_worker(app, move |state| {
+        roost::board::set_ready(&state.db.lock().unwrap(), &card, ready)
+    })
+    .await
+}
+
 fn outside_work(
     state: &AppState,
     conn: &Connection,
@@ -3808,6 +3834,31 @@ async fn watch_github(app: tauri::AppHandle) {
         }
         last = Some(std::time::Instant::now());
         roost::github::look().await;
+    }
+}
+
+/// Asks GitHub about issues while the person looks at the board.
+async fn watch_issues(app: tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    let mut last: Option<std::time::Instant> = None;
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        if !roost::board::on_screen() || last.is_some_and(|l| l.elapsed().as_secs() < 60) {
+            continue;
+        }
+        let folders = {
+            let conn = state.db.lock().unwrap();
+            match roost::github::is_on(&conn) {
+                Ok(true) => roost::board::folders(&conn).unwrap_or_default(),
+                _ => {
+                    // Turned on again, it is asked at once.
+                    last = None;
+                    continue;
+                }
+            }
+        };
+        last = Some(std::time::Instant::now());
+        roost::board::look(folders).await;
     }
 }
 
@@ -8560,6 +8611,7 @@ pub fn run() {
                 tauri::async_runtime::spawn(watch_tool(app.handle().clone(), tool));
             }
             tauri::async_runtime::spawn(watch_github(app.handle().clone()));
+            tauri::async_runtime::spawn(watch_issues(app.handle().clone()));
             app.manage(OpenedRecipeFiles(Mutex::new(Vec::new())));
             app.manage(updater::PendingUpdate::default());
             updater::start_background(app.handle().clone());
@@ -9068,6 +9120,8 @@ pub fn run() {
             activity_stop,
             activity_feed,
             roost_feed,
+            roost_board,
+            roost_card_ready,
             roost_tools,
             roost_set_tool,
             roost_notes_folder,
@@ -9441,6 +9495,7 @@ mod tests {
         for name in [
             "activity_feed",
             "roost_feed",
+            "roost_board",
             "activity_seen",
             "list_recipes",
             "list_meetings",

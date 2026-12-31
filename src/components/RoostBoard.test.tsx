@@ -1,0 +1,107 @@
+import { createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ROOST_BOARD, ROOST_NOW, ROOST_WORK } from "../ui/roostFixture";
+
+const calls = {
+  roostFeed: vi.fn(() => Promise.resolve([])),
+  roostBoard: vi.fn(),
+  roostCardReady: vi.fn((_card: string, _ready: boolean) => Promise.resolve()),
+  activitySeen: vi.fn(() => Promise.resolve()),
+  roostTools: vi.fn(() => Promise.resolve([])),
+  roostGoTo: vi.fn((_source: string, _session: string) => Promise.resolve()),
+  respondToolCall: vi.fn(() => Promise.resolve()),
+};
+const openUrl = vi.fn((_url: string) => Promise.resolve());
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: (url: string) => openUrl(url) }));
+vi.mock("../api", async (importOriginal) => {
+  const mod = await importOriginal<typeof import("../api")>();
+  return { ...mod, api: { ...mod.api, ...calls } };
+});
+const { RoostView } = await import("./RoostView");
+
+const handlers = () => ({ onOpen: vi.fn(), onOpenProject: vi.fn(), onOpenJob: vi.fn(), onOpenNeed: vi.fn(), onOpenDone: vi.fn() });
+const shown = () => render(<RoostView fixture={ROOST_WORK} board={ROOST_BOARD} at={ROOST_NOW} {...handlers()} />);
+const titles = (column: string) => within(screen.getByRole("region", { name: column })).queryAllByRole("listitem").map((c) => c.getAttribute("aria-label"));
+
+beforeEach(() => {
+  Object.values(calls).forEach((c) => c.mockClear());
+  calls.roostBoard.mockReset().mockResolvedValue(ROOST_BOARD);
+  openUrl.mockClear();
+  localStorage.clear();
+});
+
+describe("Roost's board", () => {
+  it("puts each card in its stage, with what needs you on top", () => {
+    shown();
+    expect(screen.getByRole("heading", { level: 1, name: "Three cards need you" })).toBeTruthy();
+    expect(screen.getByText(/^Start with New database layout\./)).toBeTruthy();
+    expect(titles("Ready")).toEqual(["Print labels for seed packets", "Page for old letters"]);
+    expect(titles("Working")).toEqual(["New database layout", "Spring letter", "Tidy the parser"]);
+    expect(screen.getByRole("img", { name: "You say merge. Something is at the gate" })).toBeTruthy();
+    expect(within(screen.getByRole("listitem", { name: "Bigger photos" })).getByRole("img", { name: "By Claude Code and Codex" })).toBeTruthy();
+  });
+
+  it("shows the work of several assistants at once", async () => {
+    shown();
+    const by = within(screen.getByRole("group", { name: "Show work by" }));
+    await userEvent.click(by.getByRole("button", { name: "Wren" }));
+    expect(titles("Working")).toEqual(["Spring letter"]);
+    await userEvent.click(by.getByRole("button", { name: "Codex" }));
+    expect(titles("Working")).toEqual(["Spring letter", "Tidy the parser"]);
+    expect(titles("Done")).toEqual(["Smaller fonts"]);
+    await userEvent.click(screen.getByRole("button", { name: "Show everyone" }));
+    expect(titles("Ideas")).toHaveLength(3);
+  });
+
+  it("moves an issue to Ready with its button or by dragging, and nothing else", async () => {
+    render(<RoostView {...handlers()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Board" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Move to Ready: Sowing calendar" }));
+    expect(calls.roostCardReady).toHaveBeenCalledWith("you/seeds#32", true);
+
+    const held = new Map<string, string>();
+    const dataTransfer = { setData: (k: string, v: string) => held.set(k, v), getData: (k: string) => held.get(k) ?? "", get types() { return [...held.keys()]; } };
+    const drop = (title: string, column: string) => {
+      const card = screen.getByRole("listitem", { name: title });
+      const to = screen.getByRole("region", { name: column });
+      fireEvent.dragStart(card, { dataTransfer });
+      const over = createEvent.dragOver(to, { dataTransfer });
+      fireEvent(to, over);
+      fireEvent.drop(to, { dataTransfer });
+      return over.defaultPrevented;
+    };
+    await waitFor(() => expect(titles("Ideas")).toContain("Sowing calendar"));
+    expect(drop("Print labels for seed packets", "Ideas")).toBe(true);
+    expect(calls.roostCardReady).toHaveBeenLastCalledWith("you/seeds#33", false);
+    expect(drop("Page for old letters", "Working")).toBe(false);
+    expect(drop("New database layout", "Ideas")).toBe(true);
+    expect(calls.roostCardReady).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers, goes to a session and opens a pull request from the card", async () => {
+    localStorage.setItem("oh.roostView", "board");
+    render(<RoostView {...handlers()} />);
+    const card = async (title: string) => within(await screen.findByRole("listitem", { name: title }));
+    await userEvent.click((await card("Spring letter")).getByRole("button", { name: "Allow" }));
+    expect(calls.respondToolCall).toHaveBeenCalledWith("call-2", "approve");
+    await userEvent.click((await card("New database layout")).getByRole("button", { name: "Go to it" }));
+    expect(calls.roostGoTo).toHaveBeenCalledWith("claude-code", "c1");
+    await userEvent.click((await card("Faster search")).getByRole("button", { name: "Open pull request" }));
+    expect(openUrl).toHaveBeenCalledWith("https://github.com/you/repo/pull/41");
+    // Today's list isn't asked for while the board is on screen.
+    expect(calls.roostFeed).not.toHaveBeenCalled();
+  });
+
+  it("says why there are no issues, and when it can't look", async () => {
+    localStorage.setItem("oh.roostView", "board");
+    calls.roostBoard.mockResolvedValue({ github: "off", cards: [] });
+    const { unmount } = render(<RoostView {...handlers()} />);
+    expect(await screen.findByText(/once you show GitHub/)).toBeTruthy();
+    unmount();
+    calls.roostBoard.mockRejectedValue(new Error("The database is locked."));
+    render(<RoostView {...handlers()} />);
+    expect((await screen.findByRole("alert")).textContent).toContain("The database is locked.");
+    expect(screen.queryByText("Nothing needs you")).toBeNull();
+  });
+});

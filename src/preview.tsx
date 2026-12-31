@@ -109,7 +109,7 @@ import { MeetingsView } from "./components/MeetingsView";
 import { Sidebar, type Section } from "./components/Sidebar";
 import { RunningNow } from "./components/RunningNow";
 import { RoostView } from "./components/RoostView";
-import { ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS, ROOST_TOOLS_MIXED, ROOST_TOOLS_NEW, ROOST_WORK } from "./ui/roostFixture";
+import { ROOST_BOARD, ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS, ROOST_TOOLS_MIXED, ROOST_TOOLS_NEW, ROOST_WORK } from "./ui/roostFixture";
 import { ActivityView } from "./components/ActivityView";
 import { QuitConfirm } from "./components/QuitConfirm";
 import { ACTIVITY_FEED, QUIT_JOBS } from "./ui/activityFeedFixture";
@@ -2277,6 +2277,7 @@ type Screen =
   | "meetings-empty"
   | "activity"
   | "roost"
+  | "roost-board"
   | "roost-quiet"
   | "roost-others"
   | "roost-connections"
@@ -2643,6 +2644,7 @@ function screenFromHash(): Screen {
     case "meetings-search":
     case "meetings-empty":
     case "roost":
+    case "roost-board":
     case "roost-quiet":
     case "roost-others":
     case "roost-connections":
@@ -3079,6 +3081,7 @@ function sectionFor(screen: Screen): Section {
     case "meetings-empty":
       return "meetings";
     case "roost":
+    case "roost-board":
     case "roost-quiet":
     case "roost-others":
     case "roost-connections":
@@ -4288,12 +4291,13 @@ function PreviewScreens() {
             onTick={() => {}}
           />
         )}
-        {(screen === "roost" || screen === "roost-quiet" || screen === "roost-others" || screen === "roost-connections") && (
+        {(screen === "roost" || screen === "roost-board" || screen === "roost-quiet" || screen === "roost-others" || screen === "roost-connections") && (
           <RoostView
             key={screen}
             fixture={screen === "roost" ? ROOST_WORK : screen === "roost-others" ? [...ROOST_WORK, ...ROOST_OUTSIDE] : []}
-            tools={screen === "roost" ? [] : screen === "roost-others" ? ROOST_TOOLS : screen === "roost-connections" ? ROOST_TOOLS_MIXED : ROOST_TOOLS_NEW}
+            tools={screen === "roost" || screen === "roost-board" ? [] : screen === "roost-others" ? ROOST_TOOLS : screen === "roost-connections" ? ROOST_TOOLS_MIXED : ROOST_TOOLS_NEW}
             openConnections={screen === "roost-connections"}
+            board={screen === "roost-board" ? ROOST_BOARD : undefined}
             at={ROOST_NOW}
             onOpen={() => setScreen("chat")}
             onOpenProject={() => setScreen("chat")}

@@ -15,11 +15,12 @@ const BASE = process.env.PREVIEW_URL ?? "http://localhost:5199";
 
 const browser = await chromium.launch();
 for (const scheme of ["light", "dark"]) {
-  for (const [name, screen, title, height] of [
+  for (const [name, screen, title, height, width = 1280] of [
     ["roost", "roost-others", "Six things need you", 1660],
     ["connections", "roost-connections", "Connections", 1250],
+    ["board", "roost-board", "Three cards need you", 900, 1440],
   ]) {
-    const page = await browser.newPage({ viewport: { width: 1280, height }, deviceScaleFactor: 2, colorScheme: scheme });
+    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2, colorScheme: scheme });
     await page.goto(`${BASE}/?preview=1&scheme=${scheme}#${screen}`);
     await page.getByRole("heading", { name: title }).waitFor({ timeout: 15000 });
     await page.waitForTimeout(900);

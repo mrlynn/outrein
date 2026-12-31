@@ -1103,6 +1103,10 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     CREATE INDEX idx_outside_work_open ON outside_work(source, session, ended_at);
     CREATE INDEX idx_outside_work_ended ON outside_work(ended_at);
     "#,
+    // v62: the cards on Roost's board that the person wants next
+    // (roost/board.rs). The card's id is `owner/name#12`, and nothing else from
+    // GitHub is kept.
+    "CREATE TABLE board_ready (card TEXT PRIMARY KEY, at INTEGER NOT NULL);",
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

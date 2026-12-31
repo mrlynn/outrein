@@ -1,0 +1,893 @@
+//! Roost's board: a card for each piece of work, in the stage it has reached.
+//!
+//! The open issues of the person's repositories are the cards. Pull requests
+//! (github.rs) and sessions of the assistants (outside.rs) are put on the card
+//! of the issue they are for, and get a card of their own when there is none.
+//! That moves a card by itself. Only "Ready" is the person's own choice, and
+//! that is all that is stored. Roost never changes anything on GitHub.
+
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use rusqlite::{Connection, params};
+use serde::Serialize;
+use serde_json::Value;
+
+use super::github::{self, Pull, address, time};
+use super::{Project, Stage, Work, belongs_to_origin, projects, repository};
+use crate::error::AppResult;
+use crate::gitops;
+
+/// More repositories than this make the question too big for GitHub.
+const REPOS: usize = 10;
+/// Repositories of sessions this old still count.
+const DAYS: i64 = 14;
+const STALE: Duration = Duration::from_secs(30 * 60);
+/// Outrein's own work that belongs on a board. Downloads and checks don't.
+const KINDS: [&str; 6] = ["chat", "recipe", "goal", "ratchet", "project", "assistant"];
+
+const ISSUE: &str = "fragment issue on Issue {
+  id url title number state stateReason closedAt
+  repository { nameWithOwner }
+  closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { id url title number state isDraft headRefName } }
+}";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Column {
+    Ideas,
+    Ready,
+    Working,
+    Checking,
+    Done,
+}
+
+/// The pull request of a card.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardPull {
+    pub number: i64,
+    pub link: String,
+    pub detail: String,
+    /// It can't go on without the person.
+    pub waiting: bool,
+    pub since: Option<i64>,
+}
+
+/// An assistant that a commit names as its author.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct By {
+    pub source: String,
+    pub app: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Card {
+    /// `owner/name#12`, or the id of the session.
+    pub id: String,
+    pub column: Column,
+    /// `issue`, `pullRequest` or `session`.
+    pub kind: String,
+    pub title: String,
+    pub number: Option<i64>,
+    pub link: Option<String>,
+    pub project_id: Option<String>,
+    pub project_name: Option<String>,
+    pub pulls: Vec<CardPull>,
+    /// The sessions at work on it now.
+    pub work: Vec<Work>,
+    pub by: Vec<By>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Board {
+    /// `off`, `asking`, `silent` when it didn't answer, or `on`.
+    pub github: String,
+    pub cards: Vec<Card>,
+}
+
+/// A pull request as an issue names it.
+#[derive(Debug, Clone, PartialEq)]
+struct Linked {
+    id: String,
+    number: i64,
+    link: String,
+    branch: String,
+    open: bool,
+    draft: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Issue {
+    number: i64,
+    link: String,
+    title: String,
+    /// `owner/name`.
+    repo: String,
+    closed: Option<i64>,
+    pulls: Vec<Linked>,
+}
+
+/// A pull request of the person's that was merged.
+#[derive(Debug, Clone, PartialEq)]
+struct Merged {
+    id: String,
+    number: i64,
+    link: String,
+    title: String,
+    repo: String,
+    at: i64,
+    authors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Answer {
+    issues: Vec<Issue>,
+    merged: Vec<Merged>,
+}
+
+/// When GitHub was last asked, and its last answer.
+type Last = (Option<Instant>, Option<(Instant, Answer)>);
+static LAST: Mutex<Last> = Mutex::new((None, None));
+static WATCHED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+pub fn watched() {
+    *WATCHED_AT.lock().unwrap() = Some(Instant::now());
+}
+
+pub fn on_screen() -> bool {
+    let at = *WATCHED_AT.lock().unwrap();
+    at.is_some_and(|t| t.elapsed() < Duration::from_secs(8))
+}
+
+pub fn forget() {
+    *LAST.lock().unwrap() = (None, None);
+}
+
+/// The folders whose repositories the board is about: those of the projects,
+/// and those the other tools worked in lately.
+pub fn folders(conn: &Connection) -> AppResult<Vec<String>> {
+    let mut out: Vec<String> = projects(conn)?.into_iter().map(|(_, _, at)| at).collect();
+    let after = chrono::Utc::now().timestamp_millis() - DAYS * 24 * 3_600_000;
+    let mut stmt = conn.prepare(
+        "SELECT folder FROM outside_work WHERE folder <> '' AND seen_at > ?1
+         GROUP BY folder ORDER BY max(seen_at) DESC",
+    )?;
+    for folder in stmt.query_map([after], |r| r.get(0))? {
+        out.push(folder?);
+    }
+    Ok(out)
+}
+
+/// `owner/name` of the GitHub repositories the folders were cloned from.
+fn repositories(folders: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for folder in folders {
+        let Some(name) = repository(folder)
+            .and_then(|(_, origin)| Some(origin.strip_prefix("github.com/")?.to_string()))
+        else {
+            continue;
+        };
+        if name.split('/').count() == 2 && !out.contains(&name) {
+            out.push(name);
+        }
+        if out.len() == REPOS {
+            break;
+        }
+    }
+    out
+}
+
+/// The query for these repositories, and its variables.
+fn question(repos: &[String], day: &str) -> Vec<(String, String)> {
+    let mut vars = String::from("$assigned: String!, $merged: String!");
+    let mut parts = String::new();
+    let mut fields = Vec::new();
+    for (i, repo) in repos.iter().enumerate() {
+        let (owner, name) = repo.split_once('/').unwrap_or((repo, ""));
+        vars += &format!(", $o{i}: String!, $n{i}: String!");
+        parts += &format!(
+            "r{i}: repository(owner: $o{i}, name: $n{i}) {{ viewerPermission
+               open: issues(first: 50, states: OPEN, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ nodes {{ ...issue }} }}
+               closed: issues(first: 20, states: CLOSED, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ nodes {{ ...issue }} }} }}\n"
+        );
+        fields.push((format!("o{i}"), owner.to_string()));
+        fields.push((format!("n{i}"), name.to_string()));
+    }
+    let query = format!(
+        "query({vars}) {{
+  {parts}  assigned: search(type: ISSUE, first: 30, query: $assigned) {{ nodes {{ ...issue }} }}
+  merged: search(type: ISSUE, first: 30, query: $merged) {{ nodes {{ ... on PullRequest {{
+    id url title number mergedAt repository {{ nameWithOwner }}
+    commits(last: 1) {{ nodes {{ commit {{ authors(first: 5) {{ nodes {{ name }} }} }} }} }}
+  }} }} }}
+}}
+{ISSUE}"
+    );
+    fields.push(("query".into(), query));
+    fields.push((
+        "assigned".into(),
+        "is:issue is:open archived:false assignee:@me sort:updated-desc".into(),
+    ));
+    fields.push((
+        "merged".into(),
+        format!("is:pr is:merged author:@me merged:>={day} sort:updated-desc"),
+    ));
+    fields
+}
+
+/// Asks GitHub. When it can't be reached, the last answer stays for a while.
+pub async fn look(folders: Vec<String>) {
+    let repos = tokio::task::spawn_blocking(move || repositories(&folders))
+        .await
+        .unwrap_or_default();
+    // Today where the person is can be yesterday in UTC.
+    let day = (chrono::Utc::now() - chrono::Duration::days(1))
+        .format("%Y-%m-%d")
+        .to_string();
+    let fields = question(&repos, &day);
+    let fields: Vec<(&str, String)> = fields
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.clone()))
+        .collect();
+    let answer = match gitops::gh_path() {
+        Some(gh) => github::ask(&gh, &fields).await.and_then(|v| parse(&v)),
+        None => None,
+    };
+    let mut last = LAST.lock().unwrap();
+    last.0 = Some(Instant::now());
+    if let Some(a) = answer {
+        last.1 = Some((Instant::now(), a));
+    }
+}
+
+fn parse(data: &Value) -> Option<Answer> {
+    let all = data.as_object()?;
+    // Without this one, the whole question failed.
+    data["merged"]["nodes"].as_array()?;
+    let mut issues: Vec<Issue> = Vec::new();
+    let mut add = |list: &Value| {
+        for i in list["nodes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(issue)
+        {
+            if !issues.iter().any(|o| o.link == i.link) {
+                issues.push(i);
+            }
+        }
+    };
+    add(&data["assigned"]);
+    for (_, repo) in all.iter().filter(|(k, _)| k.starts_with('r')) {
+        // The issues of a repository somebody else keeps aren't the person's work.
+        if matches!(
+            repo["viewerPermission"].as_str(),
+            Some("ADMIN" | "MAINTAIN" | "WRITE" | "TRIAGE")
+        ) {
+            add(&repo["open"]);
+            add(&repo["closed"]);
+        }
+    }
+    let merged = data["merged"]["nodes"].as_array().into_iter().flatten();
+    let merged = merged.filter_map(|n| {
+        let authors = n["commits"]["nodes"][0]["commit"]["authors"]["nodes"].as_array();
+        Some(Merged {
+            id: n["id"].as_str()?.into(),
+            number: n["number"].as_i64()?,
+            link: address(n)?,
+            title: n["title"].as_str()?.trim().into(),
+            repo: n["repository"]["nameWithOwner"].as_str()?.into(),
+            at: time(&n["mergedAt"])?,
+            authors: authors
+                .into_iter()
+                .flatten()
+                .filter_map(|a| Some(a["name"].as_str()?.into()))
+                .collect(),
+        })
+    });
+    let merged = merged.collect();
+    Some(Answer { issues, merged })
+}
+
+fn issue(n: &Value) -> Option<Issue> {
+    let closed = n["state"] == "CLOSED";
+    if closed && n["stateReason"] != "COMPLETED" {
+        return None;
+    }
+    let pulls = n["closedByPullRequestsReferences"]["nodes"].as_array();
+    let pulls = pulls.into_iter().flatten().filter_map(|p| {
+        Some(Linked {
+            id: p["id"].as_str()?.into(),
+            number: p["number"].as_i64()?,
+            link: address(p)?,
+            branch: p["headRefName"].as_str().unwrap_or_default().into(),
+            open: p["state"] == "OPEN",
+            draft: p["isDraft"] == true,
+        })
+    });
+    Some(Issue {
+        number: n["number"].as_i64()?,
+        link: address(n)?,
+        title: n["title"].as_str()?.trim().into(),
+        repo: n["repository"]["nameWithOwner"].as_str()?.into(),
+        closed: if closed {
+            Some(time(&n["closedAt"])?)
+        } else {
+            None
+        },
+        pulls: pulls.collect(),
+    })
+}
+
+/// The branch checked out in a folder, read from Git's own file so that it can
+/// be asked every few seconds.
+fn branch(folder: &str) -> Option<String> {
+    let git = Path::new(folder)
+        .ancestors()
+        .map(|d| d.join(".git"))
+        .find(|g| g.exists())?;
+    let dir = if git.is_file() {
+        // A worktree points to its own folder.
+        let text = std::fs::read_to_string(&git).ok()?;
+        let to = text.strip_prefix("gitdir:")?.trim();
+        git.parent()?.join(to)
+    } else {
+        git
+    };
+    let head = std::fs::read_to_string(dir.join("HEAD")).ok()?;
+    Some(head.trim().strip_prefix("ref: refs/heads/")?.to_string())
+}
+
+/// Whether a branch is named after an issue: `12-sort-seeds`, `me/12-sort`,
+/// `fix/issue-12`. A number anywhere else says too little.
+fn names(branch: &str, number: i64) -> bool {
+    let last = branch.rsplit('/').next().unwrap_or(branch);
+    let mut before = "";
+    for (i, part) in last.split(['-', '_', '.']).enumerate() {
+        let of_issue = matches!(before, "issue" | "issues" | "gh");
+        let digits = part.strip_prefix("issue").unwrap_or(part);
+        if (i == 0 || of_issue || digits != part) && digits.parse() == Ok(number) {
+            return true;
+        }
+        before = part;
+    }
+    false
+}
+
+/// Whether a title has `#12` in it.
+fn mentions(title: &str, number: i64) -> bool {
+    let tag = format!("#{number}");
+    title
+        .match_indices(&tag)
+        .any(|(at, _)| !title[at + tag.len()..].starts_with(|c: char| c.is_ascii_digit()))
+}
+
+/// The assistants among a commit's authors. Only a name they sign with counts.
+fn by(authors: &[String]) -> Vec<By> {
+    const SIGN: [(&str, &str, &str); 5] = [
+        ("claude", "claude-code", "Claude Code"),
+        ("codex", "codex", "Codex"),
+        ("cursor", "cursor", "Cursor"),
+        ("copilot", "copilot", "Copilot"),
+        ("grok", "grok-bot", "Grok Bot"),
+    ];
+    let mut out: Vec<By> = Vec::new();
+    for name in authors {
+        let first = name.split([' ', '[', '-']).next().unwrap_or_default();
+        let Some((_, source, app)) = SIGN.iter().find(|(n, _, _)| first.eq_ignore_ascii_case(n))
+        else {
+            continue;
+        };
+        if !out.iter().any(|b| b.source == *source) {
+            out.push(By {
+                source: (*source).into(),
+                app: (*app).into(),
+            });
+        }
+    }
+    out
+}
+
+pub fn set_ready(conn: &Connection, card: &str, ready: bool) -> AppResult<()> {
+    if ready {
+        let now = chrono::Utc::now().timestamp_millis();
+        conn.execute(
+            "INSERT OR IGNORE INTO board_ready (card, at) VALUES (?1, ?2)",
+            params![card, now],
+        )?;
+    } else {
+        conn.execute("DELETE FROM board_ready WHERE card = ?1", [card])?;
+    }
+    Ok(())
+}
+
+fn ready(conn: &Connection) -> AppResult<HashSet<String>> {
+    let mut stmt = conn.prepare("SELECT card FROM board_ready")?;
+    let rows = stmt.query_map([], |r| r.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// The board as it is now, from today's work and GitHub's last answer.
+pub fn board(conn: &Connection, work: Vec<Work>, day_start: i64) -> AppResult<Board> {
+    let on = github::is_on(conn)?;
+    let (asked, answer) = {
+        let last = LAST.lock().unwrap();
+        let fresh = last.1.as_ref().filter(|(at, _)| at.elapsed() < STALE);
+        (last.0.is_some(), fresh.map(|(_, a)| a.clone()))
+    };
+    let state = match (on, asked, &answer) {
+        (false, _, _) => "off",
+        (_, _, Some(_)) => "on",
+        (_, false, _) => "asking",
+        _ => "silent",
+    };
+    let answer = answer.filter(|_| on).unwrap_or_default();
+    let pulls = if on { github::last() } else { Vec::new() };
+    let work = work
+        .into_iter()
+        .filter(|w| matches!(w.stage, Stage::Working | Stage::Waiting))
+        .filter(|w| w.app.is_some() || KINDS.contains(&w.kind.as_str()))
+        .map(session)
+        .collect();
+    let projects = projects(conn)?;
+    Ok(Board {
+        github: state.into(),
+        cards: cards(&answer, &pulls, work, &ready(conn)?, day_start, &projects),
+    })
+}
+
+/// A session, with the repository and the branch it works on.
+struct Session {
+    work: Work,
+    repo: Option<String>,
+    branch: Option<String>,
+}
+
+fn session(work: Work) -> Session {
+    let folder = work.folder.clone().filter(|f| !f.is_empty());
+    Session {
+        repo: folder
+            .as_deref()
+            .and_then(repository)
+            .and_then(|(_, o)| Some(o.strip_prefix("github.com/")?.to_string())),
+        branch: folder.as_deref().and_then(branch),
+        work,
+    }
+}
+
+fn id_of(repo: &str, number: i64) -> String {
+    format!("{}#{number}", repo.to_lowercase())
+}
+
+fn cards(
+    answer: &Answer,
+    pulls: &[Pull],
+    sessions: Vec<Session>,
+    ready: &HashSet<String>,
+    day_start: i64,
+    projects: &[Project],
+) -> Vec<Card> {
+    let place = |repo: &str| match belongs_to_origin(&format!("github.com/{repo}"), projects) {
+        Some((id, name, _)) => (Some(id.clone()), Some(name.clone())),
+        None => (None, repo.rsplit('/').next().map(Into::into)),
+    };
+    let card = |repo: &str, number: i64, kind: &str, title: &str, link: &str, column: Column| {
+        let (project_id, project_name) = place(repo);
+        Card {
+            id: id_of(repo, number),
+            column,
+            kind: kind.into(),
+            title: title.into(),
+            number: Some(number),
+            link: Some(link.into()),
+            project_id,
+            project_name,
+            pulls: Vec::new(),
+            work: Vec::new(),
+            by: Vec::new(),
+        }
+    };
+    let line = |p: &Pull| CardPull {
+        number: p.number,
+        link: p.url.clone(),
+        detail: p.detail.clone(),
+        waiting: p.stage == Stage::Waiting,
+        since: p.since,
+    };
+    // Each card with its repository and the branches of its pull requests.
+    let mut all: Vec<(Card, String, Vec<String>)> = Vec::new();
+    let mut placed: HashSet<&str> = HashSet::new();
+    for i in &answer.issues {
+        if i.closed.is_some_and(|at| at < day_start) {
+            continue;
+        }
+        let mut c = card(&i.repo, i.number, "issue", &i.title, &i.link, Column::Ideas);
+        let done = i.closed.is_some();
+        let mut open = Vec::new();
+        for l in &i.pulls {
+            if let Some(m) = answer.merged.iter().find(|m| done && m.id == l.id) {
+                c.by.extend(by(&m.authors));
+            }
+            if done {
+                placed.insert(&l.id);
+            }
+            if done || !l.open {
+                continue;
+            }
+            placed.insert(&l.id);
+            open.push(l);
+            // One of somebody else's is known only by what the issue says.
+            match pulls.iter().find(|p| p.id == l.id) {
+                Some(p) => {
+                    c.pulls.push(line(p));
+                    c.by.extend(by(&p.authors));
+                }
+                None => c.pulls.push(CardPull {
+                    number: l.number,
+                    link: l.link.clone(),
+                    detail: if l.draft {
+                        "It is a draft"
+                    } else {
+                        "It is open"
+                    }
+                    .into(),
+                    waiting: false,
+                    since: None,
+                }),
+            }
+        }
+        c.column = if done {
+            Column::Done
+        } else if open.iter().any(|l| !l.draft) {
+            Column::Checking
+        } else if !open.is_empty() {
+            Column::Working
+        } else if ready.contains(&c.id) {
+            Column::Ready
+        } else {
+            Column::Ideas
+        };
+        let branches = open.iter().map(|l| l.branch.clone()).collect();
+        all.push((c, i.repo.to_lowercase(), branches));
+    }
+    for p in pulls.iter().filter(|p| !placed.contains(p.id.as_str())) {
+        let column = if p.draft {
+            Column::Working
+        } else {
+            Column::Checking
+        };
+        let mut c = card(&p.repo, p.number, "pullRequest", &p.title, &p.url, column);
+        c.pulls.push(line(p));
+        c.by = by(&p.authors);
+        all.push((c, p.repo.to_lowercase(), vec![p.branch.clone()]));
+    }
+    for m in answer.merged.iter().filter(|m| m.at >= day_start) {
+        // Just merged, it may still be in the other list for a moment.
+        let id = id_of(&m.repo, m.number);
+        all.retain(|(c, _, _)| c.id != id);
+        if placed.contains(m.id.as_str()) {
+            continue;
+        }
+        let mut c = card(
+            &m.repo,
+            m.number,
+            "pullRequest",
+            &m.title,
+            &m.link,
+            Column::Done,
+        );
+        c.by = by(&m.authors);
+        all.push((c, m.repo.to_lowercase(), Vec::new()));
+    }
+    let mut loose = Vec::new();
+    for s in sessions {
+        let for_it = |(c, repo, branches): &&mut (Card, String, Vec<String>)| {
+            let here = match &s.repo {
+                Some(r) => r == repo,
+                // Outrein's own work says only which project it is for.
+                None => c.project_id.is_some() && c.project_id == s.work.project_id,
+            };
+            let number = c.number.unwrap_or(0);
+            here && c.column != Column::Done
+                && (s.branch.as_ref().is_some_and(|b| {
+                    branches.contains(b) || (c.kind == "issue" && names(b, number))
+                }) || mentions(&s.work.title, number))
+        };
+        if let Some((c, _, _)) = all.iter_mut().find(for_it) {
+            if c.column != Column::Checking {
+                c.column = Column::Working;
+            }
+            c.work.push(s.work);
+        } else {
+            loose.push(Card {
+                id: s.work.id.clone(),
+                column: Column::Working,
+                kind: "session".into(),
+                title: s.work.title.clone(),
+                number: None,
+                link: None,
+                project_id: s.work.project_id.clone(),
+                project_name: s.work.project_name.clone(),
+                pulls: Vec::new(),
+                work: vec![s.work],
+                by: Vec::new(),
+            });
+        }
+    }
+    let mut out: Vec<Card> = all.into_iter().map(|(c, _, _)| c).collect();
+    out.extend(loose);
+    for c in &mut out {
+        let mut seen = HashSet::new();
+        c.by.retain(|b| seen.insert(b.source.clone()));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::blank;
+    use super::super::notes::tests::Temp;
+    use super::*;
+    use crate::db;
+    use serde_json::json;
+
+    fn node(number: i64, more: Value) -> Value {
+        let mut n = json!({
+            "id": format!("I{number}"), "url": format!("https://github.com/Me/Garden/issues/{number}"),
+            "title": format!("Issue {number}"), "number": number, "state": "OPEN",
+            "repository": { "nameWithOwner": "Me/Garden" },
+            "closedByPullRequestsReferences": { "nodes": [] },
+        });
+        n.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        n
+    }
+
+    fn linked(number: i64, state: &str, draft: bool) -> Value {
+        json!({ "closedByPullRequestsReferences": { "nodes": [{
+            "id": format!("P{number}"), "url": format!("https://github.com/Me/Garden/pull/{number}"),
+            "number": number, "state": state, "isDraft": draft, "headRefName": format!("work-{number}"),
+        }] } })
+    }
+
+    fn answer(open: Value, merged: Value) -> Answer {
+        parse(&json!({
+            "r0": { "viewerPermission": "ADMIN", "open": { "nodes": open }, "closed": { "nodes": [] } },
+            "assigned": { "nodes": [] }, "merged": { "nodes": merged },
+        }))
+        .unwrap()
+    }
+
+    fn pull(number: i64, draft: bool) -> Pull {
+        Pull {
+            id: format!("P{number}"),
+            url: format!("https://github.com/Me/Garden/pull/{number}"),
+            title: format!("Pull {number}"),
+            repo: "Me/Garden".into(),
+            number,
+            branch: format!("work-{number}"),
+            draft,
+            authors: vec!["Dana".into(), "Claude Opus 5".into()],
+            stage: Stage::Waiting,
+            detail: "It is ready for a review".into(),
+            since: Some(5),
+        }
+    }
+
+    fn at_work(title: &str, branch: Option<&str>) -> Session {
+        Session {
+            work: blank(title.into(), "outside".into(), title.into(), Stage::Working),
+            repo: Some("me/garden".into()),
+            branch: branch.map(Into::into),
+        }
+    }
+
+    fn of(cards: &[Card], id: &str) -> Card {
+        let found = cards.iter().find(|c| c.id == id);
+        found.unwrap_or_else(|| panic!("no card {id}")).clone()
+    }
+
+    #[test]
+    fn a_card_moves_with_what_happens_to_it() {
+        let a = answer(
+            json!([
+                node(1, json!({})),
+                node(2, json!({})),
+                node(3, linked(30, "OPEN", true)),
+                node(4, linked(40, "OPEN", false)),
+                node(5, linked(50, "MERGED", false)),
+                node(6, json!({})),
+                node(
+                    7,
+                    json!({ "state": "CLOSED", "stateReason": "COMPLETED", "closedAt": "2026-01-02T10:00:00Z" })
+                ),
+                node(
+                    8,
+                    json!({ "state": "CLOSED", "stateReason": "COMPLETED", "closedAt": "2026-01-01T10:00:00Z" })
+                ),
+                node(
+                    9,
+                    json!({ "state": "CLOSED", "stateReason": "NOT_PLANNED", "closedAt": "2026-01-02T10:00:00Z" })
+                ),
+            ]),
+            json!([]),
+        );
+        let day = time(&json!("2026-01-02T00:00:00Z")).unwrap();
+        let ready = HashSet::from(["me/garden#2".to_string(), "me/garden#4".to_string()]);
+        let all = cards(
+            &a,
+            &[pull(40, false)],
+            vec![at_work("Session in garden", Some("fix/issue-6"))],
+            &ready,
+            day,
+            &[],
+        );
+        let columns: Vec<(Option<i64>, Column)> =
+            all.iter().map(|c| (c.number, c.column)).collect();
+        assert_eq!(
+            columns,
+            [
+                (Some(1), Column::Ideas),
+                (Some(2), Column::Ready),
+                (Some(3), Column::Working),
+                (Some(4), Column::Checking),
+                (Some(5), Column::Ideas),
+                (Some(6), Column::Working),
+                (Some(7), Column::Done),
+            ]
+        );
+        let four = of(&all, "me/garden#4");
+        assert!(four.pulls[0].waiting);
+        assert_eq!(four.by[0].app, "Claude Code");
+        assert_eq!(four.project_name.as_deref(), Some("Garden"));
+        assert_eq!(of(&all, "me/garden#6").work.len(), 1);
+    }
+
+    #[test]
+    fn work_without_an_issue_gets_a_card_of_its_own() {
+        let merged = json!([{ "id": "P9", "url": "https://github.com/Me/Garden/pull/9", "number": 9, "title": "Old",
+            "mergedAt": "2026-01-02T10:00:00Z", "repository": { "nameWithOwner": "Me/Garden" } }]);
+        let a = answer(json!([]), merged);
+        // GitHub's two lists can be a minute apart.
+        let pulls = [pull(8, false), pull(9, false), pull(10, true)];
+        let sessions = vec![
+            at_work("On eight", Some("work-8")),
+            at_work("Something else", Some("main")),
+        ];
+        let all = cards(&a, &pulls, sessions, &HashSet::new(), 0, &[]);
+        assert_eq!(all.len(), 4);
+        // A session that fixes an open pull request doesn't take it back.
+        let eight = of(&all, "me/garden#8");
+        assert_eq!((eight.column, eight.work.len()), (Column::Checking, 1));
+        assert_eq!(of(&all, "me/garden#9").column, Column::Done);
+        assert_eq!(of(&all, "me/garden#10").column, Column::Working);
+        let loose = of(&all, "Something else");
+        assert_eq!(
+            (loose.kind.as_str(), loose.column),
+            ("session", Column::Working)
+        );
+    }
+
+    #[test]
+    fn issues_of_other_peoples_repositories_are_left_out() {
+        let data = json!({
+            "r0": { "viewerPermission": "READ", "open": { "nodes": [node(1, json!({}))] }, "closed": { "nodes": [] } },
+            "r1": null,
+            "assigned": { "nodes": [node(2, json!({})), node(3, json!({ "url": "javascript:alert(1)" }))] },
+            "merged": { "nodes": [] },
+        });
+        let numbers: Vec<i64> = parse(&data)
+            .unwrap()
+            .issues
+            .iter()
+            .map(|i| i.number)
+            .collect();
+        assert_eq!(numbers, [2]);
+        assert!(parse(&json!({ "merged": null })).is_none());
+    }
+
+    #[test]
+    fn only_a_clear_name_ties_a_branch_or_a_title_to_an_issue() {
+        for b in ["12-sort", "me/12-sort", "fix/issue-12", "issue12", "gh-12"] {
+            assert!(names(b, 12), "{b}");
+        }
+        for b in ["fix-12-beds", "main", "120-sort", "12/sort", "v2.12"] {
+            assert!(!names(b, 12), "{b}");
+        }
+        assert!(mentions("Fix #12, then rest", 12));
+        assert!(!mentions("Fix #123", 12));
+        assert!(by(&["Claudette".into(), "Dana".into()]).is_empty());
+    }
+
+    #[test]
+    fn the_branch_is_read_from_a_folder_inside_and_from_a_worktree() {
+        let t = Temp::new();
+        let main = t.0.join("garden");
+        std::fs::create_dir_all(main.join("src")).unwrap();
+        let git = |args: &[&str]| {
+            let mut run = std::process::Command::new("git");
+            run.arg("-C").arg(&main).args(args);
+            assert!(run.output().unwrap().status.success());
+        };
+        git(&["init", "-q", "-b", "trunk"]);
+        git(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "a",
+        ]);
+        git(&["worktree", "add", "-q", "../side", "-b", "me/12-sort"]);
+        let of = |p: &Path| branch(&p.to_string_lossy());
+        assert_eq!(of(&main.join("src")).as_deref(), Some("trunk"));
+        assert_eq!(of(&t.0.join("side")).as_deref(), Some("me/12-sort"));
+    }
+
+    #[test]
+    fn an_older_database_gets_the_ready_cards_and_keeps_its_work() {
+        let conn = Connection::open_in_memory().unwrap();
+        db::migrate_to(&conn, 61).unwrap();
+        conn.execute(
+            "INSERT INTO projects (id, name, created_at, updated_at) VALUES ('p', 'Old', '', '')",
+            [],
+        )
+        .unwrap();
+        assert!(set_ready(&conn, "me/garden#1", true).is_err());
+        db::migrate(&conn).unwrap();
+        set_ready(&conn, "me/garden#1", true).unwrap();
+        set_ready(&conn, "me/garden#1", true).unwrap();
+        set_ready(&conn, "me/garden#2", true).unwrap();
+        set_ready(&conn, "me/garden#2", false).unwrap();
+        assert_eq!(
+            ready(&conn).unwrap(),
+            HashSet::from(["me/garden#1".to_string()])
+        );
+        let kept: i64 = conn
+            .query_row("SELECT count(*) FROM projects", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(kept, 1);
+    }
+
+    #[test]
+    fn without_github_the_board_still_has_the_sessions() {
+        let conn = db::open_in_memory().unwrap();
+        let work = |kind: &str, stage| blank(kind.into(), kind.into(), kind.into(), stage);
+        let b = board(
+            &conn,
+            vec![
+                work("chat", Stage::Working),
+                work("download", Stage::Working),
+                work("goal", Stage::Finished),
+            ],
+            0,
+        )
+        .unwrap();
+        assert_eq!(b.github, "off");
+        let titles: Vec<&str> = b.cards.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, ["chat"]);
+    }
+
+    /// Writes the question out, so that it can be checked against GitHub's schema.
+    #[test]
+    fn the_question_names_each_repository_once() {
+        let fields = question(&["me/garden".into(), "me/site".into()], "2026-01-01");
+        let query = &fields.iter().find(|(k, _)| k == "query").unwrap().1;
+        assert_eq!(query.matches("viewerPermission").count(), 2);
+        assert!(!query.contains("garden"));
+        assert!(fields.contains(&("n1".into(), "site".into())));
+        if let Ok(to) = std::env::var("OUTREIN_WRITE_QUESTION") {
+            std::fs::write(to, query).unwrap();
+        }
+    }
+}

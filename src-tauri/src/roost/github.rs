@@ -30,9 +30,9 @@ const QUERY: &str = "query($mine: String!, $asked: String!) {
   asked: search(type: ISSUE, first: 30, query: $asked) { nodes { ...pr } }
 }
 fragment pr on PullRequest {
-  id url title number isDraft createdAt mergeable reviewDecision
+  id url title number isDraft headRefName createdAt mergeable reviewDecision
   repository { nameWithOwner }
-  commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state contexts(last: 60) { nodes {
+  commits(last: 1) { nodes { commit { committedDate authors(first: 5) { nodes { name } } statusCheckRollup { state contexts(last: 60) { nodes {
     __typename
     ... on CheckRun { name conclusion completedAt }
     ... on StatusContext { context state createdAt }
@@ -42,16 +42,28 @@ fragment pr on PullRequest {
 
 /// One pull request, and what it needs.
 #[derive(Debug, Clone, PartialEq)]
-struct Pull {
-    id: String,
-    url: String,
-    title: String,
+pub(super) struct Pull {
+    pub id: String,
+    pub url: String,
+    pub title: String,
     /// `owner/name`.
-    repo: String,
-    stage: Stage,
-    detail: String,
+    pub repo: String,
+    pub number: i64,
+    pub branch: String,
+    pub draft: bool,
+    /// Who its newest commit says wrote it.
+    pub authors: Vec<String>,
+    pub stage: Stage,
+    pub detail: String,
     /// When it began to need the person, or when its checks began.
-    since: Option<i64>,
+    pub since: Option<i64>,
+}
+
+impl Pull {
+    /// A draft that is fine: nobody has to do anything, so only the board shows it.
+    fn quiet(&self) -> bool {
+        self.draft && self.since.is_none()
+    }
 }
 
 static LAST: Mutex<Option<(Instant, Vec<Pull>)>> = Mutex::new(None);
@@ -63,6 +75,7 @@ pub fn is_on(conn: &Connection) -> AppResult<bool> {
 pub fn choose(conn: &Connection, on: bool) -> AppResult<()> {
     if !on {
         *LAST.lock().unwrap() = None;
+        super::board::forget();
     }
     db::set_setting(conn, SETTING, if on { "on" } else { "off" })
 }
@@ -103,28 +116,39 @@ pub async fn look() {
     };
     let after = (chrono::Utc::now() - chrono::Duration::days(DAYS)).format("%Y-%m-%d");
     let base = format!("is:pr is:open archived:false updated:>={after} sort:updated-desc");
-    let ask = tokio::process::Command::new(gh)
-        .args(["api", "graphql", "--hostname", "github.com"])
-        .args(["-f", &format!("query={QUERY}")])
-        .args(["-f", &format!("mine={base} author:@me")])
-        .args(["-f", &format!("asked={base} review-requested:@me")])
-        .env("GH_PROMPT_DISABLED", "1")
-        .stdin(Stdio::null())
-        .kill_on_drop(true)
-        .output();
-    let Ok(Ok(out)) = tokio::time::timeout(Duration::from_secs(30), ask).await else {
-        return;
-    };
-    // One organization that refuses makes `gh` fail, and the rest still stands.
-    if let Some(all) = serde_json::from_slice(&out.stdout)
-        .ok()
-        .and_then(|v: Value| parse(&v["data"]))
-    {
+    let fields = [
+        ("query", QUERY.to_string()),
+        ("mine", format!("{base} author:@me")),
+        ("asked", format!("{base} review-requested:@me")),
+    ];
+    if let Some(all) = ask(&gh, &fields).await.and_then(|v| parse(&v)) {
         *LAST.lock().unwrap() = Some((Instant::now(), all));
     }
 }
 
-fn time(v: &Value) -> Option<i64> {
+/// What GitHub answers to a query and its variables.
+pub(super) async fn ask(gh: &std::path::Path, fields: &[(&str, String)]) -> Option<Value> {
+    let ask = tokio::process::Command::new(gh)
+        .args(["api", "graphql", "--hostname", "github.com"])
+        .args(
+            fields
+                .iter()
+                .flat_map(|(name, value)| ["-f".to_string(), format!("{name}={value}")]),
+        )
+        .env("GH_PROMPT_DISABLED", "1")
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    let out = tokio::time::timeout(Duration::from_secs(30), ask)
+        .await
+        .ok()?
+        .ok()?;
+    // One organization that refuses makes `gh` fail, and the rest still stands.
+    let answer: Value = serde_json::from_slice(&out.stdout).ok()?;
+    answer.get("data").cloned()
+}
+
+pub(super) fn time(v: &Value) -> Option<i64> {
     let at = chrono::DateTime::parse_from_rfc3339(v.as_str()?).ok()?;
     Some(at.timestamp_millis())
 }
@@ -132,7 +156,10 @@ fn time(v: &Value) -> Option<i64> {
 fn parse(data: &Value) -> Option<Vec<Pull>> {
     let nodes = |list: &str| data[list]["nodes"].as_array().cloned();
     let (mine, asked) = (nodes("mine")?, nodes("asked")?);
-    let mut out: Vec<Pull> = mine.iter().filter_map(|n| pull(n, false)).collect();
+    let mut out: Vec<Pull> = mine
+        .iter()
+        .filter_map(|n| pull(n, false).or_else(|| draft(n)))
+        .collect();
     for p in asked.iter().filter_map(|n| pull(n, true)) {
         if !out.iter().any(|o| o.id == p.id) {
             out.push(p);
@@ -206,22 +233,44 @@ fn pull(n: &Value, asked: bool) -> Option<Pull> {
             }
         }
     };
-    let url = n["url"].as_str()?;
-    if !url.starts_with("https://github.com/") {
-        return None;
-    }
+    made(n, stage, detail, since)
+}
+
+/// A draft that needs nothing yet.
+fn draft(n: &Value) -> Option<Pull> {
+    (n["isDraft"] == true)
+        .then(|| made(n, Stage::Working, "It is a draft".into(), None))
+        .flatten()
+}
+
+fn made(n: &Value, stage: Stage, detail: String, since: Option<i64>) -> Option<Pull> {
+    let authors = n["commits"]["nodes"][0]["commit"]["authors"]["nodes"].as_array();
     Some(Pull {
         id: n["id"].as_str()?.into(),
-        url: url.into(),
+        url: address(n)?,
         title: n["title"].as_str()?.trim().into(),
         repo: n["repository"]["nameWithOwner"].as_str()?.into(),
+        number: n["number"].as_i64().unwrap_or(0),
+        branch: n["headRefName"].as_str().unwrap_or_default().into(),
+        draft: n["isDraft"] == true,
+        authors: authors
+            .into_iter()
+            .flatten()
+            .filter_map(|a| Some(a["name"].as_str()?.into()))
+            .collect(),
         stage,
         detail,
         since,
     })
 }
 
-fn work(p: &Pull, projects: &[Project]) -> Work {
+/// Where it is on GitHub. Any other address is refused.
+pub(super) fn address(n: &Value) -> Option<String> {
+    let url = n["url"].as_str()?;
+    url.starts_with("https://github.com/").then(|| url.into())
+}
+
+pub(super) fn work(p: &Pull, projects: &[Project]) -> Work {
     let place = belongs_to_origin(&format!("github.com/{}", p.repo), projects);
     let name = p.repo.rsplit('/').next().unwrap_or(&p.repo);
     Work {
@@ -245,15 +294,21 @@ fn work(p: &Pull, projects: &[Project]) -> Work {
 
 /// The pull requests from the last answer, while it is fresh enough.
 pub fn pulls(conn: &Connection) -> AppResult<Vec<Work>> {
-    let all = match LAST.lock().unwrap().as_ref() {
-        Some((at, all)) if at.elapsed() < STALE => all.clone(),
-        _ => return Ok(Vec::new()),
-    };
     if !is_on(conn)? {
         return Ok(Vec::new());
     }
     let projects = projects(conn)?;
-    Ok(all.iter().map(|p| work(p, &projects)).collect())
+    let all = last();
+    let loud = all.iter().filter(|p| !p.quiet());
+    Ok(loud.map(|p| work(p, &projects)).collect())
+}
+
+/// Every open one, quiet drafts too.
+pub(super) fn last() -> Vec<Pull> {
+    match LAST.lock().unwrap().as_ref() {
+        Some((at, all)) if at.elapsed() < STALE => all.clone(),
+        _ => Vec::new(),
+    }
 }
 
 #[cfg(test)]

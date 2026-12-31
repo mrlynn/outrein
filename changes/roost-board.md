@@ -1,0 +1,1 @@
+- **A board in Roost.** Switch Roost from **Today** to **Board** to see your work on cards, from Ideas to Done. Your open GitHub issues become cards, and a card moves by itself when an assistant starts on it, opens a pull request or finishes. Pick several assistants to see only their work. Cards that need you turn amber.

@@ -4,19 +4,49 @@
 
 It shows Outrein's own work, Claude Code's and Codex's sessions and your pull requests on GitHub when you turn them on, and any tool that leaves [notes](#notes-from-other-tools).
 
-Preview: `?preview=1#roost`, `?preview=1#roost-others`, `?preview=1#roost-connections`, `?preview=1#roost-quiet`.
+Preview: `?preview=1#roost`, `?preview=1#roost-board`, `?preview=1#roost-others`, `?preview=1#roost-connections`, `?preview=1#roost-quiet`.
 
-## The screen
+## Today
 
 - **The headline** counts what needs you, and the line under it says where to start. No model writes it.
 - **The branch.** Outrein always has a perch. Each of your assistants with work today has one too. Click a perch to see only that one, and click it again to see everything.
 - **Needs you.** The longest wait is on top. Pull requests come after everything else, because no assistant stands still for them. **Allow** and **Deny** are there when the question can be answered in place. A recipe offers **Approve** or **Resume**. **Open** goes to the chat or page. A few things have no start time, such as the Dream Journal, and sit last.
 - **Projects today.** A lane for each assistant in each project, from the first work today until now. Green is finished, amber is working, and the striped part is time spent waiting for you. Failed and stopped work have marks of their own. Click a stretch to open it. Another tool's work goes to the project whose folder or repository it is in. If there is none, it goes under its own folder's name. The rest is under **Other work**. Dashed work hasn't been heard from: the tool stopped answering, so Roost doesn't claim to know how it ended.
 - **All activity** opens the full list, with search, **Stop**, **Retry** and older days. See [Activity](activity.md).
-
+- **Today** and **Board** switch between this page and the [board](#board). Roost opens on the one you used last.
 - **Connections** says where all of it comes from. See [below](#connections).
 
 Clearing finished work under All activity takes it off Roost too.
+
+## Board
+
+The same work on cards, in the stage it has reached:
+
+| Column | What is in it |
+| --- | --- |
+| **Ideas** | Open issues. |
+| **Ready** | Open issues that you want next. Drag a card there, or use its arrow. |
+| **Working** | An assistant is at work on it, or its pull request is a draft. |
+| **Checking** | Its pull request is open. |
+| **Done** | The issue was closed as completed, or the pull request merged, today. |
+
+Cards move by themselves, except between **Ideas** and **Ready**. Roost never changes anything on GitHub, and nothing starts when you move a card. The two gates mark where work waits for your yes: before it starts, and before it merges.
+
+A card that needs you turns amber and goes to the top of its column. You can answer there, as on Today. Pick one or more assistants above the board to see only the cards they are on.
+
+**Which issues.** With [GitHub](#github) shown, the board has the open issues of repositories that you can write to: those of your projects' folders, and those Claude Code, Codex or another tool worked in during the last 14 days. It takes the 50 that changed last in each, for up to 10 repositories, and issues assigned to you anywhere. Your open pull requests without an issue get cards too, and so does work that belongs to neither. Without GitHub, the board has only what the assistants are doing now.
+
+**How a card finds its work.** A pull request belongs to the issue that GitHub says it closes. A session belongs to an issue or a pull request in the same repository when one of these is true:
+
+- it is on the branch of the pull request
+- its branch is named after the issue, such as `12-sort-seeds` or `fix/issue-12`
+- its title has the number in it, as `#12`
+
+Everything else would be a guess, so such a session gets a card of its own. When it ends without a pull request, the card goes back to where it was.
+
+**Who is on it.** The assistants at work now, and those that the newest commit of the pull request names as an author: Claude, Codex, Cursor, Copilot or Grok.
+
+While the board is on screen, it asks GitHub about issues once a minute. The answers stay in memory. Only the numbers of the cards under **Ready** are stored.
 
 ## Connections
 
@@ -59,7 +89,7 @@ A few things to know:
 
 ## GitHub
 
-When the [`gh`](https://cli.github.com) command is on this Mac and signed in to github.com, Roost asks once whether to show pull requests. Without it, Roost says nothing about GitHub. Outrein never sees the sign-in: it asks `gh`, and only reads.
+When the [`gh`](https://cli.github.com) command is on this Mac and signed in to github.com, Roost asks once whether to show pull requests and issues. Without it, Roost says nothing about GitHub. Outrein never sees the sign-in: it asks `gh`, and only reads.
 
 Under **Needs you** are open pull requests that changed in the last 14 days and are yours, when:
 
@@ -69,7 +99,9 @@ Under **Needs you** are open pull requests that changed in the last 14 days and 
 
 Pull requests from others are there when they ask for your review. One of yours whose checks are running is shown as working. Other drafts aren't shown.
 
-A pull request goes to the project whose folder has the same repository, or under the repository's name. Roost doesn't say which assistant wrote it, because GitHub doesn't know. It asks every minute while Roost is on screen, and every 5 minutes otherwise. The answers stay in memory and are never stored.
+Issues are on the [board](#board) only.
+
+A pull request goes to the project whose folder has the same repository, or under the repository's name. Today doesn't say which assistant wrote it. It asks every minute while Roost is on screen, and every 5 minutes otherwise. The answers stay in memory and are never stored.
 
 ## Notes from other tools
 
@@ -110,4 +142,8 @@ The file is at most 16 KB. Roost reads the 200 newest. Work that is silent for 3
 
 Outrein's part comes from the live jobs and `activity_log`. The time a job began to wait is kept in `activity_log.waiting_since` (migration 60). A wait that was already answered isn't drawn, because only the wait going on now is kept.
 
-Other tools' part is in `outside_work` (migration 61), one row for each stretch of work (`src-tauri/src/roost/outside.rs`). `tools.rs` finds the tools and adds the plugins. `claude.rs` puts Claude Code's list and notes together. The note starts a wait and the list ends it, because Claude Code runs no hook when you say no. When the list can't be read for a minute, its open work turns to not heard from. `codex.rs` does the same for Codex, where the notes say everything and the list only fills in. `github.rs` keeps the last answer from GitHub in memory. `reporters.rs` knows the tools that only leave notes, and which of them are turned off (the setting `roost_notes_off`).
+Other tools' part is in `outside_work` (migration 61), one row for each stretch of work (`src-tauri/src/roost/outside.rs`). `tools.rs` finds the tools and adds the plugins. `claude.rs` puts Claude Code's list and notes together. The note starts a wait and the list ends it, because Claude Code runs no hook when you say no. When the list can't be read for a minute, its open work turns to not heard from. `codex.rs` does the same for Codex, where the notes say everything and the list only fills in. `github.rs` keeps the last answer from GitHub in memory.
+
+`roost_board` puts the same work on cards (`src-tauri/src/roost/board.rs`), with the issues it asks GitHub for. `cards` decides the column and what belongs together. The cards under Ready are in `board_ready` (migration 62). `src/ui/roostBoard.ts` works out what each card says.
+
+`reporters.rs` knows the tools that only leave notes, and which of them are turned off (the setting `roost_notes_off`).
