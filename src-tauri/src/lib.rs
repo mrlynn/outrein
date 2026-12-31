@@ -3657,15 +3657,23 @@ fn outside_work(
     day_start: i64,
 ) -> AppResult<Vec<roost::Work>> {
     let now = chrono::Utc::now().timestamp_millis();
-    roost::others(conn, &state.data_dir, day_start, now)
+    let mut work = roost::others(conn, &state.data_dir, day_start, now)?;
+    work.extend(roost::github::pulls(conn)?);
+    Ok(work)
 }
 
 /// Which other assistants are on this Mac, and which of them Roost shows.
 #[tauri::command]
 async fn roost_tools(app: tauri::AppHandle) -> AppResult<Vec<roost::tools::Status>> {
     on_worker(app, |state| {
+        let signed_in = roost::github::signed_in();
         let conn = state.db.lock().unwrap();
-        roost::tools::ALL.iter().map(|t| t.status(&conn)).collect()
+        let mut all = Vec::new();
+        for tool in roost::tools::ALL {
+            all.push(tool.status(&conn)?);
+        }
+        all.push(roost::github::status(&conn, signed_in)?);
+        Ok(all)
     })
     .await
 }
@@ -3674,9 +3682,16 @@ async fn roost_tools(app: tauri::AppHandle) -> AppResult<Vec<roost::tools::Statu
 /// The choice is kept even when the tool refuses the plugin.
 #[tauri::command]
 async fn roost_set_tool(app: tauri::AppHandle, id: String, on: bool) -> AppResult<()> {
+    let state = app.state::<AppState>();
+    if id == roost::github::ID {
+        roost::github::choose(&state.db.lock().unwrap(), on)?;
+        if on {
+            roost::github::look().await;
+        }
+        return Ok(());
+    }
     let tool = roost::tools::Tool::from_id(&id)
         .ok_or_else(|| AppError::Other(format!("Roost doesn't know {id}.")))?;
-    let state = app.state::<AppState>();
     let had = {
         let conn = state.db.lock().unwrap();
         tool.choose(&conn, on)?;
@@ -3757,6 +3772,26 @@ async fn watch_tool(app: tauri::AppHandle, tool: roost::tools::Tool) {
         if let Err(e) = kept {
             eprintln!("roost: {e}");
         }
+    }
+}
+
+/// Asks GitHub about pull requests while the person has that turned on.
+async fn watch_github(app: tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    let mut last: Option<std::time::Instant> = None;
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        let on = roost::github::is_on(&state.db.lock().unwrap()).unwrap_or(false);
+        let every = if roost::tools::on_screen() {
+            60
+        } else {
+            5 * 60
+        };
+        if !on || last.is_some_and(|l| l.elapsed().as_secs() < every) {
+            continue;
+        }
+        last = Some(std::time::Instant::now());
+        roost::github::look().await;
     }
 }
 
@@ -8508,6 +8543,7 @@ pub fn run() {
             for tool in roost::tools::ALL {
                 tauri::async_runtime::spawn(watch_tool(app.handle().clone(), tool));
             }
+            tauri::async_runtime::spawn(watch_github(app.handle().clone()));
             app.manage(OpenedRecipeFiles(Mutex::new(Vec::new())));
             app.manage(updater::PendingUpdate::default());
             updater::start_background(app.handle().clone());

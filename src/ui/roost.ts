@@ -44,9 +44,15 @@ export function birds(work: RoostWork[]): Bird[] {
   return out.map((o) => o.bird);
 }
 
-/** What waits for the person, longest first. A wait nobody timed goes last. */
+/**
+ * What waits for the person, longest first. A wait nobody timed goes after
+ * those, and pull requests go last, since nothing stands still for them.
+ */
 export function needs(work: RoostWork[]): RoostWork[] {
-  return work.filter((w) => w.stage === "waiting").sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity) || 0);
+  const last = (w: RoostWork) => (w.kind === "pullRequest" ? 1 : 0);
+  return work
+    .filter((w) => w.stage === "waiting")
+    .sort((a, b) => last(a) - last(b) || (a.since ?? Infinity) - (b.since ?? Infinity) || 0);
 }
 
 export const waited = (w: RoostWork, now = Date.now()) => (w.since === null ? "" : duration(w.since, now));
@@ -58,6 +64,7 @@ export function headline(work: RoostWork[]): string {
   return n === 1 ? "One thing needs you" : n ? `${WORDS[n] ?? n} things need you` : "Nothing needs you";
 }
 
+const doing = (w: RoostWork) => (w.kind === "pullRequest" ? "checking" : "working on");
 const inProject = (w: RoostWork) => (w.projectName ? `${w.title}, in ${w.projectName}` : w.title);
 
 /** The sentences under the headline: where to start, and what goes on without you. */
@@ -71,7 +78,7 @@ export function summary(work: RoostWork[], now = Date.now()): string {
     const time = waited(first, now).toLowerCase();
     out.push(`Start with ${inProject(first)}.${time ? ` It has waited ${time}.` : ""}`);
   }
-  if (working.length === 1) out.push(`${birdName(working[0])} is working on ${inProject(working[0])}.`);
+  if (working.length === 1) out.push(`${birdName(working[0])} is ${doing(working[0])} ${inProject(working[0])}.`);
   else if (working.length) out.push(`${working.length} jobs are going by themselves.`);
   if (!first && !working.length) {
     if (work.length && !ended) out.push("Nothing is known to be going on.");
@@ -173,7 +180,7 @@ export function projectDays(work: RoostWork[], now = Date.now()): ProjectDay[] {
     const line = wait
       ? `${wait.title} waits for you.`
       : going
-        ? `${birdName(going)} is working on ${going.title}.`
+        ? `${birdName(going)} is ${doing(going)} ${going.title}.`
         : `Last: ${last?.title ?? ""}`;
     return {
       day: { id: mine[0].projectName ? mine[0].projectId : null, name: id ? mine[0].projectName! : "Other work", line, waiting: !!wait, lanes: lanes(mine, from, to) },

@@ -1,0 +1,1 @@
+- **Pull requests in Roost.** If you use the `gh` command, Roost can show your open pull requests on GitHub that need you, under their project: a failed check, a review, or one that is ready. It uses the sign-in you already have, and only reads.

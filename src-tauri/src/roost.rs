@@ -4,10 +4,11 @@
 //! doesn't have to know where it came from. Outrein's own work comes from the
 //! live jobs (activity.rs) and the finished ones (activity_log.rs), and this
 //! adds who did it and for which project. Other tools' work comes from
-//! outside.rs, which claude.rs, codex.rs and the notes (notes.rs) fill.
+//! outside.rs, which claude.rs, codex.rs and the notes (notes.rs) fill. Pull requests come from github.rs.
 
 pub mod claude;
 pub mod codex;
+pub mod github;
 pub mod notes;
 pub mod outside;
 pub mod tools;
@@ -72,13 +73,15 @@ pub struct Work {
     pub since: Option<i64>,
     pub ended_at: Option<i64>,
     /// How a wait is answered here: `allow`, `approve`, `resume` or `open`.
-    /// `goTo` when it is answered in the app it comes from.
+    /// `goTo` when it is answered in the app it comes from, `link` on the web.
     pub action: Option<String>,
     pub ask_id: Option<String>,
     pub recipe_run_id: Option<String>,
     pub terminal: bool,
     /// The other tool's id for it, to go there.
     pub session: Option<String>,
+    /// Where it is on the web.
+    pub link: Option<String>,
 }
 
 /// Who and which project a chat belongs to.
@@ -182,6 +185,7 @@ fn blank(id: String, kind: String, title: String, stage: Stage) -> Work {
         recipe_run_id: None,
         terminal: false,
         session: None,
+        link: None,
     }
 }
 
@@ -286,12 +290,29 @@ fn same_address(url: &str) -> String {
     rest.replacen(':', "/", 1).to_lowercase()
 }
 
+/// Its id, name and folder.
+type Project = (String, String, String);
+
+/// The projects that have a folder.
+fn projects(conn: &Connection) -> AppResult<Vec<Project>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, name, workspace FROM projects WHERE workspace IS NOT NULL AND workspace <> ''",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// The project whose folder has a repository from the same address.
+fn belongs_to_origin<'a>(origin: &str, projects: &'a [Project]) -> Option<&'a Project> {
+    let origin = origin.to_lowercase();
+    projects
+        .iter()
+        .find(|(_, _, at)| repository(at).is_some_and(|(_, o)| o == origin))
+}
+
 /// The project a folder belongs to: the one whose folder holds it, or one
 /// with the same repository. Without a project, the repository's own name.
-fn belongs(
-    folder: &str,
-    projects: &[(String, String, String)],
-) -> (Option<String>, Option<String>) {
+fn belongs(folder: &str, projects: &[Project]) -> (Option<String>, Option<String>) {
     if folder.is_empty() || dirs::home_dir().is_some_and(|h| h == Path::new(folder)) {
         return (None, None);
     }
@@ -301,10 +322,10 @@ fn belongs(
         .max_by_key(|(_, _, at)| at.len());
     let repo = inside.is_none().then(|| repository(folder)).flatten();
     let same = || {
-        let (_, origin) = repo.as_ref()?;
+        let (top, origin) = repo.as_ref()?;
         projects
             .iter()
-            .find(|(_, _, at)| repository(at).is_some_and(|(_, o)| o == *origin))
+            .find(|(_, _, at)| repository(at).is_some_and(|(t, o)| t == *top || o == *origin))
     };
     if let Some((id, name, _)) = inside.or_else(same) {
         return (Some(id.clone()), Some(name.clone()));
@@ -330,12 +351,7 @@ pub fn others(
             off.push(tool.id());
         }
     }
-    let mut stmt = conn.prepare(
-        "SELECT id, name, workspace FROM projects WHERE workspace IS NOT NULL AND workspace <> ''",
-    )?;
-    let projects: Vec<(String, String, String)> = stmt
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-        .collect::<Result<_, _>>()?;
+    let projects = projects(conn)?;
     let mut places = HashMap::new();
     let mut out = Vec::new();
     for r in outside::rows(conn, day_start, now)? {
