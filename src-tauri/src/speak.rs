@@ -318,6 +318,7 @@ pub async fn duck(app: &AppHandle, on: bool) {
 
 static DUCKED: AtomicBool = AtomicBool::new(false);
 
+#[cfg(target_os = "macos")]
 pub fn ducked() -> bool {
     DUCKED.load(Ordering::Relaxed)
 }
