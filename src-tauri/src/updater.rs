@@ -246,7 +246,8 @@ pub fn current_busy(state: &AppState) -> Busy {
         !state.running.lock().unwrap().is_empty() || crate::kittest::state().running.is_some();
     let download = crate::llamaengine::get()
         .map(|engine| engine.downloading.load(std::sync::atomic::Ordering::SeqCst))
-        .unwrap_or(false);
+        .unwrap_or(false)
+        || crate::modelslocation::moving(&state.data_dir);
     let ratchet = crate::ratchet::run_active(&state.data_dir);
     Busy {
         agent,

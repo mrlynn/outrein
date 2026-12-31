@@ -6,9 +6,9 @@
 //! file name) and expect it to be downloaded once and handed to llama.cpp with
 //! `--ple`. Without it the model can't load.
 //!
-//! The tables Outrein knows live in `<app data>/llm/tables/`, out of the
-//! router's models folder: it would take one for a model. A preset file tells
-//! the router which model gets which table.
+//! The tables Outrein knows live in `llm/tables/` under the models location,
+//! out of the router's models folder: it would take one for a model. A preset
+//! file tells the router which model gets which table.
 
 use std::path::{Path, PathBuf};
 

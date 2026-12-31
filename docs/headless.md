@@ -80,7 +80,7 @@ Elsewhere art never touches stdout's JSON. `outrein --help` shows the logo above
 
 Colour is the brand green, 24-bit when `COLORTERM` says so and 256-colour otherwise. `NO_COLOR` (any non-empty value) turns it off, and `CLICOLOR_FORCE` or `FORCE_COLOR` turn it on without a terminal. The block-glyph logo needs a UTF-8 locale (`LANG`, `LC_CTYPE` or `LC_ALL`); without one, or with `OUTREIN_ASCII=1`, the plain-ASCII outline takes its place. The art lives in `src-tauri/src/art/*.txt`.
 
-Global options: `--jsonl`, `--pretty`, and `--data-dir DIR` (or `OUTREIN_DATA_DIR`) to use another data folder, for example a throwaway one in CI.
+Global options: `--jsonl`, `--pretty`, and `--data-dir DIR` (or `OUTREIN_DATA_DIR`) to use another data folder, for example a throwaway one in CI. That moves the whole store, database included. To keep models on another disk while the database stays put, use **Settings › Models › Models location**; the `outrein` command reads the same setting.
 
 ## Sleep Phase 0
 

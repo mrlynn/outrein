@@ -13,6 +13,8 @@ The app carries [llama.cpp](/docs/glossary#llama-cpp)'s `llama-server`, so it ru
 
 Its models are named `engine::` plus the file name, such as `engine::Qwen3-8B-Q4_K_M`. You can switch the engine off in **Settings › Models** if you only want your own servers.
 
+**Models location** on the same Settings page shows where Outrein keeps the models it stores. You can choose another folder, such as an external disk, and move the files there. Ollama, LM Studio and other servers keep their own folders. If the chosen folder isn't available, Outrein says where models are expected and does not download into the default.
+
 ## How Outrein finds servers
 
 Besides the engine, three servers are built in, each at its usual address. Outrein asks each one for its models and quietly skips any that isn't running, so you can leave them all on.

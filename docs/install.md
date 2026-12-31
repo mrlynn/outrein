@@ -123,6 +123,8 @@ That is the whole step. You only do it once.
 
 The first time Outrein opens, it looks at this Mac's chip, memory and free disk, and offers one model that fits. If Ollama, LM Studio, OMLX or another OpenAI-compatible server is already running with models, **Use what you already have** sits beside that download. Then you land in a chat. See [first-run.md](first-run.md).
 
+The database stays in `~/Library/Application Support/com.outrein.app`. To keep Outrein's own models on another disk, use **Settings › Models › Models location**. See [built-in-engine.md](built-in-engine.md).
+
 ## Later: signing and notarization
 
 When an Apple Developer ID is available, signed and notarized builds will skip the Gatekeeper step above. That needs:

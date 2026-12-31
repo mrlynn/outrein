@@ -84,6 +84,7 @@ mod mentions;
 mod menu;
 mod menubar;
 mod modelhub;
+mod modelslocation;
 mod modelstore;
 mod news;
 mod nextstep;
@@ -236,6 +237,7 @@ impl AppState {
         llamaengine::init(&dir);
         rename::rename_db(&dir)?;
         let conn = db::open(&dir.join(rename::DB_FILE))?;
+        modelslocation::load(&dir, &conn)?;
         let _ = recipes::install_builtins(&conn);
         let _ = profiles::install_starters(&conn);
         // A command in a terminal shares this store with the app. Recovering
@@ -2571,10 +2573,14 @@ async fn install_image_model(
         return Err(AppError::Other(reason));
     }
     state.engine_cancel.store(false, Ordering::Relaxed);
+    let _change = modelslocation::begin_change(&state.data_dir).map_err(AppError::Other)?;
     let root = state.image_engine.root().to_path_buf();
+    let weights = modelslocation::home_for(&state.data_dir).join("engine");
+    modelslocation::ensure_dir(&state.data_dir, &weights.join("models"))
+        .map_err(AppError::Other)?;
     // Check the disk before downloading anything, engine included.
     if !imagemodels::is_installed(&root, &model.id)
-        && let Some(free) = disk::available(&root)
+        && let Some(free) = disk::available(&weights)
     {
         let need = imagemodels::setup_need(
             imageengine::is_installed(&root),
@@ -2618,7 +2624,7 @@ async fn install_image_model(
             hub: imagemodels::HUB,
             engine_root: &root,
             cancel: &state.engine_cancel,
-            free: disk::available(&root),
+            free: disk::available(&weights),
         };
         download
             .run(&model, |p| {
@@ -2699,6 +2705,13 @@ async fn remove_image_engine(state: State<'_, AppState>) -> AppResult<imagegen::
     if root.exists() {
         std::fs::remove_dir_all(&root)
             .map_err(|e| AppError::Other(format!("could not remove {}: {e}", root.display())))?;
+    }
+    let weights = modelslocation::home_for(&state.data_dir)
+        .join("engine")
+        .join("models");
+    if weights.exists() && weights != root.join("models") {
+        std::fs::remove_dir_all(&weights)
+            .map_err(|e| AppError::Other(format!("could not remove {}: {e}", weights.display())))?;
     }
     let conn = state.db.lock().unwrap();
     let mut settings = imagegen::load(&conn)?;
@@ -5514,7 +5527,8 @@ fn engine_status() -> AppResult<llamaengine::EngineStatus> {
 
 /// Adds a GGUF file the person picked, then restarts the router so it sees it.
 #[tauri::command]
-async fn engine_add_model(path: String) -> AppResult<String> {
+async fn engine_add_model(state: State<'_, AppState>, path: String) -> AppResult<String> {
+    let _change = modelslocation::begin_change(&state.data_dir).map_err(AppError::Other)?;
     let engine = llama()?;
     let name = engine
         .add_file(std::path::Path::new(&path))
@@ -5565,14 +5579,15 @@ async fn engine_download(
     use std::sync::atomic::Ordering;
     let engine = llama()?;
     llamamodels::validate(&request).map_err(AppError::Other)?;
+    let _change = modelslocation::begin_change(&state.data_dir).map_err(AppError::Other)?;
+    let models = download_folder(engine, &request);
+    modelslocation::ensure_dir(&state.data_dir, &models).map_err(AppError::Other)?;
     if engine.downloading.swap(true, Ordering::SeqCst) {
         return Err(AppError::Other(
             "Another model is downloading; wait for it or stop it first.".into(),
         ));
     }
     engine.cancel.store(false, Ordering::SeqCst);
-    let models = download_folder(engine, &request);
-    let _ = std::fs::create_dir_all(&models);
     let dl = llamamodels::Download {
         http: &state.http,
         hub: llamamodels::HUB,
@@ -5643,6 +5658,114 @@ fn engine_partial_bytes(request: llamamodels::GgufRequest) -> AppResult<u64> {
 }
 
 #[tauri::command]
+fn models_location_status(state: State<'_, AppState>) -> AppResult<modelslocation::LocationStatus> {
+    let conn = state.db.lock().unwrap();
+    Ok(modelslocation::status(&state.data_dir, &conn))
+}
+
+#[tauri::command]
+fn models_location_preview(
+    state: State<'_, AppState>,
+    path: Option<String>,
+) -> AppResult<modelslocation::MovePreview> {
+    let dest = path.as_deref().map(std::path::Path::new);
+    Ok(modelslocation::preview(&state.data_dir, dest))
+}
+
+/// Copies models if needed, then switches. `path` None means the default folder.
+#[tauri::command]
+async fn models_location_apply(
+    state: State<'_, AppState>,
+    path: Option<String>,
+    on_event: Channel<modelslocation::MoveEvent>,
+) -> AppResult<modelslocation::LocationStatus> {
+    let dest = path.as_ref().map(std::path::PathBuf::from);
+    if let Some(ref dest) = dest
+        && !dest.is_dir()
+    {
+        return Err(AppError::Other(modelslocation::unavailable_message(dest)));
+    }
+    modelslocation::clear_cancel();
+    wait_until_idle(&state, &on_event).await?;
+    let held = modelslocation::begin_move(&state.data_dir)?;
+    if let Some(engine) = llamaengine::get() {
+        engine.stop().await;
+    }
+    speak::natural::stop_engine().await;
+    state.image_engine.stop().await;
+    // Copying multi-GB files must not hold the app's database lock.
+    let db_path = state.data_dir.join(rename::DB_FILE);
+    let dest_for_move = dest.clone();
+    let channel = on_event.clone();
+    let moved = tauri::async_runtime::spawn_blocking(move || {
+        let conn = db::open(&db_path)?;
+        // `held` goes with the move, so the engines can start once it is over.
+        modelslocation::move_to(&held, &conn, dest_for_move.as_deref(), |event| {
+            let _ = channel.send(event);
+        })
+    })
+    .await
+    .map_err(|e| AppError::Other(e.to_string()))?;
+    if let Some(engine) = llamaengine::get()
+        && modelslocation::available(&state.data_dir)
+        && !engine.models().is_empty()
+    {
+        let _ = engine.ensure_running().await;
+    }
+    moved?;
+    let conn = state.db.lock().unwrap();
+    Ok(modelslocation::status(&state.data_dir, &conn))
+}
+
+#[tauri::command]
+fn models_location_cancel() {
+    modelslocation::cancel_move();
+}
+
+#[tauri::command]
+fn models_location_remove_old(
+    state: State<'_, AppState>,
+) -> AppResult<modelslocation::LocationStatus> {
+    let conn = state.db.lock().unwrap();
+    modelslocation::remove_pending(&state.data_dir, &conn)?;
+    Ok(modelslocation::status(&state.data_dir, &conn))
+}
+
+#[tauri::command]
+fn models_location_keep_old(
+    state: State<'_, AppState>,
+) -> AppResult<modelslocation::LocationStatus> {
+    let conn = state.db.lock().unwrap();
+    modelslocation::keep_pending(&conn)?;
+    Ok(modelslocation::status(&state.data_dir, &conn))
+}
+
+async fn wait_until_idle(
+    state: &AppState,
+    on_event: &Channel<modelslocation::MoveEvent>,
+) -> AppResult<()> {
+    let mut told = false;
+    loop {
+        let busy = !state.running.lock().unwrap().is_empty();
+        if !busy {
+            return Ok(());
+        }
+        if modelslocation::cancelled() {
+            return Err(AppError::Other(
+                "The move was stopped. The models are still in the old folder.".into(),
+            ));
+        }
+        if !told {
+            let _ = on_event.send(modelslocation::MoveEvent::Waiting {
+                message: "Waiting for the current chat to finish before moving models.".into(),
+            });
+            told = true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    }
+}
+
+#[tauri::command]
 async fn engine_restart() -> AppResult<()> {
     llama()?.restart().await.map_err(AppError::Other)
 }
@@ -5667,6 +5790,7 @@ async fn scan_local_models(state: State<'_, AppState>) -> AppResult<localmodels:
 /// Returns the engine's name for it.
 #[tauri::command]
 async fn adopt_local_model(state: State<'_, AppState>, id: String) -> AppResult<String> {
+    let _change = modelslocation::begin_change(&state.data_dir).map_err(AppError::Other)?;
     let engine = llama()?;
     let places = model_places(&state)?;
     let before = engine.models().len();
@@ -5715,22 +5839,26 @@ struct MachineView {
 }
 
 #[tauri::command]
-async fn machine_facts() -> MachineView {
+async fn machine_facts(state: State<'_, AppState>) -> AppResult<MachineView> {
     let facts = repro::current_machine();
-    MachineView {
+    Ok(MachineView {
         chip: facts.chip,
         memory_bytes: facts.memory_bytes,
         os_version: facts.os_version,
-        free_bytes: llamaengine::get().and_then(|e| disk::available(&e.models_dir())),
-    }
+        free_bytes: modelslocation::available(&state.data_dir)
+            .then(|| llamaengine::get().and_then(|e| disk::available(&e.models_dir())))
+            .flatten(),
+    })
 }
 
 /// One model that fits this Mac, with a short list of others.
 #[tauri::command]
-async fn first_run_plan() -> firstrun::Plan {
+async fn first_run_plan(state: State<'_, AppState>) -> AppResult<firstrun::Plan> {
     let facts = repro::current_machine();
-    let free = llamaengine::get().and_then(|e| disk::available(&e.models_dir()));
-    firstrun::plan(&facts.chip, facts.memory_bytes, free)
+    let free = modelslocation::available(&state.data_dir)
+        .then(|| llamaengine::get().and_then(|e| disk::available(&e.models_dir())))
+        .flatten();
+    Ok(firstrun::plan(&facts.chip, facts.memory_bytes, free))
 }
 
 /// Local servers that are already running and have at least one chat model.
@@ -8674,6 +8802,12 @@ pub fn run() {
             engine_download,
             engine_cancel_download,
             engine_partial_bytes,
+            models_location_status,
+            models_location_preview,
+            models_location_apply,
+            models_location_cancel,
+            models_location_remove_old,
+            models_location_keep_old,
             scan_local_models,
             adopt_local_model,
             set_model_folder,
