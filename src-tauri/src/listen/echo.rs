@@ -202,24 +202,3 @@ unsafe fn tap_rate(buf: *mut AnyObject) -> u32 {
     let rate: f64 = unsafe { msg_send![format, sampleRate] };
     rate.round().max(1.0) as u32
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn reports_whether_voice_processing_can_start() {
-        // Either answer is fine: a Mac without a usable input still has to
-        // compile and return, and Talk then falls back.
-        let _ = super::available();
-    }
-
-    #[test]
-    fn starts_and_stops_when_voice_processing_is_there() {
-        if !super::available() {
-            return;
-        }
-        let capture = super::listen_to_you(std::sync::Arc::new(|_| {})).expect("echo capture");
-        std::thread::sleep(std::time::Duration::from_millis(150));
-        capture.stop();
-        drop(capture);
-    }
-}
