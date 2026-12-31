@@ -790,7 +790,10 @@ impl OpenAiCompat {
             buf.extend_from_slice(&bytes?);
             while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
                 let line: Vec<u8> = buf.drain(..=pos).collect();
-                let line = String::from_utf8_lossy(&line);
+                // Never repair wire bytes inside text or tool arguments: a
+                // replacement character could turn corruption into a valid call.
+                let line = std::str::from_utf8(&line)
+                    .map_err(|e| AppError::Other(format!("invalid UTF-8 in server stream: {e}")))?;
                 let Some(data) = line.trim().strip_prefix("data:") else {
                     continue;
                 };
@@ -1875,5 +1878,117 @@ mod tests {
                 assert_eq!(stats.eval_count, used);
             }
         }
+    }
+    // Use raw bytes: a String fixture would hide the malformed wire encoding.
+    async fn serve_raw_stream(body: Vec<u8>) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut req = [0u8; 16384];
+            assert!(sock.read(&mut req).await.unwrap() > 0);
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            sock.write_all(header.as_bytes()).await.unwrap();
+            sock.write_all(&body).await.unwrap();
+        });
+        format!("http://{addr}/v1")
+    }
+
+    #[tokio::test]
+    async fn malformed_utf8_aborts_stream_and_withholds_all_pending_calls() {
+        for invalid in [vec![0xff], vec![0xc3], vec![0xe2, 0x28, 0xa1]] {
+            for in_tool in [true, false] {
+                let prefix = format!(
+                    "data: {}\n\ndata: {}\n\n",
+                    json!({"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":3}}),
+                    json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"first","function":{"name":"write_file","arguments":"{\"path\":\"first.txt\",\"content\":\"valid\"}"}}]}}]})
+                );
+                let mut body = prefix.into_bytes();
+                let corrupt = if in_tool {
+                    json!({"choices":[{"delta":{"tool_calls":[{"index":1,"id":"second","function":{"name":"write_file","arguments":"{\"path\":\"second.txt\",\"content\":\"WIRE_MARKER\"}"}}]},"finish_reason":"tool_calls"}]})
+                } else {
+                    json!({"choices":[{"delta":{"content":"WIRE_MARKER"},"finish_reason":"tool_calls"}]})
+                };
+                let line = format!("data: {corrupt}\n\ndata: [DONE]\n\n");
+                let (before, after) = line.split_once("WIRE_MARKER").unwrap();
+                body.extend_from_slice(before.as_bytes());
+                body.extend_from_slice(&invalid);
+                body.extend_from_slice(after.as_bytes());
+                let url = serve_raw_stream(body).await;
+                let mut calls = Vec::new();
+                let mut text = String::new();
+                let mut completed = false;
+                let mut stats = crate::ollama::TurnStats::default();
+                let result = OpenAiCompat::new(url, None)
+                    .chat_stream(
+                        "m",
+                        &[],
+                        None,
+                        &GenParams::default(),
+                        &AtomicBool::new(false),
+                        |chunk| {
+                            stats.observe(&chunk);
+                            completed |= chunk.done;
+                            if let Some(m) = chunk.message {
+                                calls.extend(m.tool_calls.unwrap_or_default());
+                                text.push_str(&m.content);
+                            }
+                            Ok(())
+                        },
+                    )
+                    .await;
+                assert!(
+                    result.is_err(),
+                    "malformed encoding must not become executable JSON"
+                );
+                assert!(result.unwrap_err().to_string().contains("UTF-8"));
+                assert!(
+                    calls.is_empty(),
+                    "even earlier valid calls must stay withheld"
+                );
+                assert!(text.is_empty(), "do not publish silently repaired text");
+                assert!(!completed);
+                assert_eq!(stats.prompt_eval_count, Some(12));
+                assert_eq!(stats.eval_count, Some(3));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn valid_unicode_and_literal_replacement_character_are_preserved() {
+        let expected = "café 日本語 🐧 �";
+        let arguments = json!({"path":"unicode.txt","content":expected}).to_string();
+        let body = format!(
+            "data: {}\n\ndata: [DONE]\n\n",
+            json!({"choices":[{"delta":{
+            "content":expected,"tool_calls":[{"index":0,"id":"unicode","function":{"name":"write_file","arguments":arguments}}]
+        },"finish_reason":"tool_calls"}]})
+        );
+        let url = serve_raw_stream(body.into_bytes()).await;
+        let mut calls = Vec::new();
+        let mut text = String::new();
+        OpenAiCompat::new(url, None)
+            .chat_stream(
+                "m",
+                &[],
+                None,
+                &GenParams::default(),
+                &AtomicBool::new(false),
+                |chunk| {
+                    if let Some(m) = chunk.message {
+                        text.push_str(&m.content);
+                        calls.extend(m.tool_calls.unwrap_or_default());
+                    }
+                    Ok(())
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(text, expected);
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].function.arguments["content"], expected);
     }
 }
