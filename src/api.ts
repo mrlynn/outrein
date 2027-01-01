@@ -925,6 +925,7 @@ export interface RoostBoard {
   projects: { id: string; name: string }[];
   /** The assistants that can be started from a card. */
   canStart: RoostStarter[];
+  capabilities: import("./roost/contracts").AgentCapabilities[];
 }
 
 /** A copy of a project that a start made, and that is still there. */
@@ -938,6 +939,8 @@ export interface RoostCopy {
 
 /** What starting an assistant on a card would do (roost/start.rs). */
 export interface RoostPlan {
+  assignment?: { candidates: string[]; versions: string[]; source: string };
+  capability?: import("./roost/contracts").AgentCapabilities;
   card: string;
   tool: RoostStarter;
   job: RoostStartJob;

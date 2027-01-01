@@ -146,6 +146,7 @@ export const ROOST_BOARD: RoostBoard = {
     { card: "you/seeds#33", job: "build", who: ["codex"] },
     { card: "you/seeds#33", job: "test", who: ["claude-code"] },
   ],
+  capabilities: CREW.map((h) => ({ version: 1, agentId: h.key, adapterId: h.key.startsWith("outrein") ? "outrein" : h.key, enabled: h.key !== "codex", availability: "available", startJobs: h.key === "claude-code" || h.key === "codex" ? ["build", "test", "review", "fix"] : [], observe: true, openSession: true, stopOwned: h.key === "claude-code" || h.key === "codex", resumeOwned: false, evidence: ["importedReports"], usage: false, model: null })),
   canStart: ["claude-code"],
   projects: [
     { id: GARDEN.projectId, name: GARDEN.projectName },
@@ -171,6 +172,7 @@ export const ROOST_BOARD: RoostBoard = {
 export const ROOST_BOARD_BOTH: RoostBoard = {
   ...ROOST_BOARD,
   canStart: ["claude-code", "codex"],
+  capabilities: ROOST_BOARD.capabilities.map((c) => ({ ...c, enabled: true })),
   choices: [...ROOST_BOARD.choices, { card: "roost-3", job: "build", who: ["codex"] }],
 };
 

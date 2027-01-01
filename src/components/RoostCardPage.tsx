@@ -5,7 +5,7 @@ import type { RoostBoard, RoostCard, RoostJob, RoostPull } from "../api";
 import { GardenGate } from "../art/GardenGate";
 import { cssVar, layout, radius, typeScale } from "../design/tokens";
 import { duration } from "../ui/activityFeed";
-import { STARTER, starter, canStart, chosen, place, proof, pushed, task, waits, way, type Step } from "../ui/roostBoard";
+import { STARTER, startLabel, assignmentDetail, canStart, chosen, place, proof, pushed, task, waits, way, type Step } from "../ui/roostBoard";
 import { RemoveCopy } from "./RoostCopies";
 import { RoostCardDialog, type Draft } from "./RoostCardDialog";
 import { CardActions, CardLine, CrewPicker, Faces, ProofMark, verdict, type CardDoes } from "./RoostCardParts";
@@ -30,6 +30,7 @@ function JobRow({ card, board, job, name, who, onChoose, onCopy, onStart }: { ca
       <Box sx={{ flex: "1 1 180px", minWidth: 0 }}>
         <Typography sx={{ fontSize: typeScale.body, lineHeight: 1.4 }}>{hands.map((h) => h.name).join(", ") || "Nobody yet"}</Typography>
         <Typography sx={NOTE}>{own ? "Chosen for this card" : hands.length ? "As for every card" : job !== "build" && !text ? "Once there is a pull request" : "Anyone can take it"}</Typography>
+        <Typography sx={NOTE}>{assignmentDetail(board, card, job)}</Typography>
       </Box>
       <Box sx={{ display: "flex", gap: 0.5 }}>
         <CrewPicker label={who} crew={board.crew} picked={hands} onPick={onChoose}>
@@ -46,8 +47,8 @@ function JobRow({ card, board, job, name, who, onChoose, onCopy, onStart }: { ca
           </Button>
         )}
         {onStart && (
-          <Button size="small" aria-label={`Start ${STARTER[starter(board, card, job)]} to ${job} it`} onClick={onStart}>
-            Start {STARTER[starter(board, card, job)]}
+          <Button size="small" aria-label={`${startLabel(board, card, job)} to ${job} it`} onClick={onStart}>
+            {startLabel(board, card, job)}
           </Button>
         )}
       </Box>
@@ -226,10 +227,10 @@ export function RoostCardPage({ card, board, problem, onReady, onChoose, own, on
                 <JobRow key={j.job} {...j} card={card} board={board} onChoose={(who) => onChoose(j.job, who)} onCopy={copy} onStart={j.job !== "build" && canStart(board, card, j.job) ? () => onStart(j.job) : undefined} />
               ))}
             </Box>
-            <Typography sx={{ ...NOTE, mt: 1 }}>Choosing somebody starts nothing. Start {board.canStart.map((t) => STARTER[t]).join(" or ") || STARTER["claude-code"]} here, or copy the task and paste it to them.</Typography>
+            <Typography sx={{ ...NOTE, mt: 1 }}>Choosing somebody starts nothing and does not change GitHub assignees. Start a supported agent here, or copy the task and paste it to them.</Typography>
             {canStart(board, card) && (
               <Button variant="contained" onClick={() => onStart("build")} sx={{ mt: 1.5 }}>
-                Start {STARTER[starter(board, card, "build")]}
+                {startLabel(board, card, "build")}
               </Button>
             )}
             {card.started && !card.started.running && (

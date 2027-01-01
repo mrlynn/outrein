@@ -150,6 +150,7 @@ pub struct Board {
     pub projects: Vec<Place>,
     /// The assistants that can be started from a card.
     pub can_start: Vec<String>,
+    pub capabilities: Vec<tools::Capability>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -566,10 +567,35 @@ pub fn choose(conn: &Connection, card: &str, job: &str, who: &[String]) -> AppRe
         return Err(AppError::Other(format!("The board has no job {job}.")));
     }
     if who.is_empty() {
-        conn.execute(
+        let removed = conn.execute(
             "DELETE FROM board_crew WHERE card = ?1 AND job = ?2",
             params![card, job],
         )?;
+        // A durable override may have no legacy row. Clear still means inherit.
+        if removed == 0 {
+            let task = if card.is_empty() {
+                None
+            } else {
+                super::store::legacy_task(conn, card)?
+            };
+            let scope = if let Some(t) = &task {
+                super::store::AssignmentScope::Task(&t.id)
+            } else {
+                super::store::AssignmentScope::Global
+            };
+            if (card.is_empty() || task.is_some())
+                && let Some(a) = super::store::assignment(conn, &scope, job)?
+            {
+                super::store::assign(
+                    conn,
+                    &scope,
+                    job,
+                    a.version,
+                    &super::store::Selection::Inherit,
+                    chrono::Utc::now().timestamp_millis(),
+                )?;
+            }
+        }
     } else {
         conn.execute(
             "INSERT OR REPLACE INTO board_crew (card, job, who) VALUES (?1, ?2, ?3)",
@@ -678,11 +704,49 @@ pub fn board(
         &projects,
     );
     start::mark(&mut cards, started);
+    let crew = crew(conn, data_dir)?;
+    let mut choices = choices(conn)?;
+    // Project durable WP02 overrides, including explicit empty selections.
+    // Unreadable assignments remain visible and cannot fall back to a provider.
+    for card in std::iter::once("").chain(cards.iter().map(|c| c.id.as_str())) {
+        for job in ["build", "test", "review"] {
+            let result = super::assignment::for_card(conn, card, job);
+            let (who, own) = match result {
+                Ok(r) => (r.candidates, r.source == "task" || card.is_empty()),
+                Err(_) => (vec!["unreadable-assignment".into()], true),
+            };
+            choices.retain(|c| c.card != card || c.job != job);
+            if own {
+                choices.push(Choice {
+                    card: card.into(),
+                    job: job.into(),
+                    who,
+                });
+            }
+        }
+    }
+    // Keep disabled/deleted selections descriptive without reintroducing them
+    // into the picker of currently selectable sources.
+    let mut assigned = crew.clone();
+    for choice in &choices {
+        for key in &choice.who {
+            if !assigned.iter().any(|h| h.key == *key) {
+                assigned.push(Hand {
+                    key: key.clone(),
+                    name: key.clone(),
+                    who: None,
+                    app: Some(key.clone()),
+                });
+            }
+        }
+    }
+    let capabilities = tools::capabilities(conn, &assigned)?;
     Ok(Board {
         github: state.into(),
         cards,
-        crew: crew(conn, data_dir)?,
-        choices: choices(conn)?,
+        crew,
+        capabilities,
+        choices,
         projects: places(conn)?,
         can_start: starters(conn)?,
     })

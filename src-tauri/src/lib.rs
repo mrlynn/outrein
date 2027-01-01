@@ -3694,7 +3694,7 @@ async fn roost_start_plan(
     card: String,
     job: String,
     tool: String,
-) -> AppResult<roost::start::Plan> {
+) -> AppResult<roost::assignment::Prepared> {
     on_worker(app, move |state| start_plan(state, &card, &job, &tool)).await
 }
 
@@ -3703,14 +3703,20 @@ fn start_plan(
     card: &str,
     job: &str,
     tool: &str,
-) -> AppResult<roost::start::Plan> {
+) -> AppResult<roost::assignment::Prepared> {
     let tool = roost::tools::Tool::from_id(tool)
         .ok_or_else(|| AppError::Other("Roost can't start that assistant.".into()))?;
     let day = chrono::Utc::now().timestamp_millis();
     let board = board_now(state, day)?;
     let found = board.cards.iter().find(|c| c.id == card);
     let found = found.ok_or_else(|| AppError::Other("That card is gone.".into()))?;
-    roost::start::plan(&state.db.lock().unwrap(), found, job, tool)
+    roost::assignment::prepare(
+        &state.db.lock().unwrap(),
+        found,
+        job,
+        tool,
+        &board.capabilities,
+    )
 }
 
 /// Starts an assistant on a card. `plan` is what the person just saw, and when
@@ -3719,7 +3725,7 @@ fn start_plan(
 async fn roost_start(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
-    plan: roost::start::Plan,
+    plan: roost::assignment::Prepared,
 ) -> AppResult<()> {
     use roost::start;
     if window.label() != "main" {
@@ -3729,11 +3735,12 @@ async fn roost_start(
     let list = start::list().await?;
     let now = chrono::Utc::now().timestamp_millis();
     let plan = on_worker(app.clone(), move |state| {
-        if start_plan(state, &plan.card, &plan.job, &plan.tool)? != plan {
+        if start_plan(state, &plan.plan.card, &plan.plan.job, &plan.plan.tool)? != plan {
             return Err(AppError::Other(
                 "The card changed. Look at what would start now, and press Start again.".into(),
             ));
         }
+        let plan = plan.plan;
         let conn = state.db.lock().unwrap();
         start::room(&start::all(&conn)?, &plan.card, &list, now)?;
         Ok(plan)

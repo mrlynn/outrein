@@ -248,7 +248,11 @@ describe("Roost's board", () => {
     localStorage.setItem("oh.roostView", "board");
     render(<RoostView {...handlers()} />);
     await user.click(await screen.findByRole("button", { name: "Share a garden plan by link" }));
-    await user.click(screen.getByRole("button", { name: "Start Claude Code" }));
+    await user.click(screen.getByRole("button", { name: "Choose an agent to start" }));
+    const selection = within(await screen.findByRole("dialog", { name: "Choose an agent to start" }));
+    expect(calls.roostStartPlan).not.toHaveBeenCalled();
+    expect(selection.getByRole("button", { name: "Start" })).toHaveProperty("disabled", true);
+    await user.click(selection.getByRole("button", { name: "Claude Code" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Start Claude Code?" }));
     expect((await dialog.findByRole("region", { name: "What it is told" })).textContent).toBe(ROOST_PLAN.text);
     expect(calls.roostStart).not.toHaveBeenCalled();
@@ -267,11 +271,14 @@ describe("Roost's board", () => {
   it("starts the assistant you chose, and shows the other one's words before it can start", async () => {
     const user = userEvent.setup();
     localStorage.setItem("oh.roostView", "board");
-    calls.roostBoard.mockResolvedValue(ROOST_BOARD_BOTH);
+    calls.roostBoard.mockResolvedValue({ ...ROOST_BOARD_BOTH, choices: ROOST_BOARD.choices });
     calls.roostStartPlan.mockResolvedValueOnce(ROOST_PLAN_CODEX);
     render(<RoostView {...handlers()} />);
     await user.click(await screen.findByRole("button", { name: "Share a garden plan by link" }));
-    await user.click(screen.getByRole("button", { name: "Start Codex" }));
+    await user.click(screen.getByRole("button", { name: "Choose an agent to start" }));
+    const selection = within(await screen.findByRole("dialog", { name: "Choose an agent to start" }));
+    expect(calls.roostStartPlan).not.toHaveBeenCalled();
+    await user.click(selection.getByRole("button", { name: "Codex" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Start Codex?" }));
     expect(calls.roostStartPlan).toHaveBeenLastCalledWith("roost-3", "build", "codex");
     await dialog.findByRole("region", { name: "What it is told" });
@@ -298,7 +305,7 @@ describe("Roost's board", () => {
     calls.roostBoard.mockResolvedValue({ ...ROOST_BOARD, cards });
     render(<RoostView {...handlers()} />);
     await screen.findByRole("listitem", { name: "New database layout" });
-    expect(screen.getAllByRole("button", { name: /^Start Claude Code/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Start Claude Code: Page for old letters"]);
+    expect(screen.getAllByRole("button", { name: /^Choose an agent to start/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Choose an agent to start: Page for old letters"]);
     expect(screen.getAllByRole("button", { name: "Stop" })).toHaveLength(1);
     await user.click(within(screen.getByRole("listitem", { name: "New database layout" })).getByRole("button", { name: "Stop" }));
     expect(calls.roostStop).toHaveBeenCalledWith("60f79f07");
@@ -308,13 +315,15 @@ describe("Roost's board", () => {
     const user = userEvent.setup();
     localStorage.setItem("oh.roostView", "board");
     const other = (c: (typeof ROOST_BOARD.cards)[number]) => ({ ...c, pulls: c.pulls.map((p) => ({ ...p, mine: false })) });
-    calls.roostBoard.mockResolvedValue({ ...ROOST_BOARD, cards: ROOST_BOARD.cards.map((c) => (c.id === "you/site#88" ? other(c) : c)) });
+    calls.roostBoard.mockResolvedValue({ ...ROOST_BOARD, choices: [...ROOST_BOARD.choices, { card: "you/seeds#28", job: "test", who: ["claude-code"] }], cards: ROOST_BOARD.cards.map((c) => (c.id === "you/site#88" ? other(c) : c)) });
     render(<RoostView {...handlers()} />);
     await user.click(await screen.findByRole("button", { name: "Bigger photos" }));
     expect(screen.queryByRole("button", { name: /^Start Claude Code/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Back to the board" }));
     await user.click(screen.getByRole("button", { name: "Faster search" }));
-    expect(screen.getAllByRole("button", { name: /^Start Claude Code/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Start Claude Code to test it", "Start Claude Code to review it"]);
+    expect(screen.getAllByRole("button", { name: /^Start Claude Code/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Start Claude Code to test it"]);
+    expect(within(screen.getByRole("listitem", { name: "Reviews" })).getByText(/observe only/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Start.*to review it/ })).toBeNull();
     const plan = { ...ROOST_PLAN, card: "you/seeds#28", job: "test" as const };
     calls.roostStartPlan.mockResolvedValueOnce(plan);
     await user.click(screen.getByRole("button", { name: "Start Claude Code to test it" }));
@@ -335,6 +344,9 @@ describe("Roost's board", () => {
     const plan = { ...ROOST_PLAN, card: "you/seeds#28", job: "fix" as const };
     calls.roostStartPlan.mockResolvedValueOnce(plan);
     await user.click(screen.getByRole("button", { name: "Send it back: Faster search" }));
+    const selection = within(await screen.findByRole("dialog", { name: "Choose an agent to start" }));
+    expect(calls.roostStartPlan).not.toHaveBeenCalled();
+    await user.click(selection.getByRole("button", { name: "Claude Code" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Start Claude Code to fix it?" }));
     expect(calls.roostStartPlan).toHaveBeenLastCalledWith("you/seeds#28", "fix", "claude-code");
     expect(calls.roostStart).not.toHaveBeenCalled();
@@ -438,7 +450,7 @@ describe("Roost's board", () => {
 
   it("says why there are no issues, and when it can't look", async () => {
     localStorage.setItem("oh.roostView", "board");
-    calls.roostBoard.mockResolvedValue({ github: "off", cards: [], crew: [], choices: [], projects: [], canStart: [] });
+    calls.roostBoard.mockResolvedValue({ github: "off", cards: [], crew: [], choices: [], projects: [], canStart: [], capabilities: [] });
     const { unmount } = render(<RoostView {...handlers()} />);
     expect(await screen.findByText(/once you show GitHub/)).toBeTruthy();
     unmount();
@@ -447,4 +459,19 @@ describe("Roost's board", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("The database is locked.");
     expect(screen.queryByText("Nothing needs you")).toBeNull();
   });
+});
+
+it("keeps an observe-only assignment and offers Copy without preparing another provider", async () => {
+  const user = userEvent.setup();
+  localStorage.setItem("oh.roostView", "board");
+  calls.roostBoard.mockResolvedValue({ ...ROOST_BOARD_BOTH, choices: [{ card: "roost-3", job: "build", who: ["grok-bot"] }] });
+  render(<RoostView {...handlers()} />);
+  await user.click(await screen.findByRole("button", { name: "Share a garden plan by link" }));
+  const build = within(screen.getByRole("listitem", { name: "Builds" }));
+  expect(build.getByText("Grok Bot")).toBeTruthy();
+  expect(build.getByText(/observe only/)).toBeTruthy();
+  expect(build.getByRole("button", { name: "Copy the task to build it" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Start |^Choose an agent to start/ })).toBeNull();
+  expect(calls.roostStartPlan).not.toHaveBeenCalled();
+  expect(calls.roostStart).not.toHaveBeenCalled();
 });

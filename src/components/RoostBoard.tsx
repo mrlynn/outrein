@@ -8,7 +8,7 @@ import { api, type RoostBoard as Board, type RoostCard, type RoostJob, type Roos
 import { GardenGate } from "../art/GardenGate";
 import { cssVar, radius, typeScale } from "../design/tokens";
 import { canOpen, midnight } from "../ui/roost";
-import { COLUMNS, boardHeadline, boardSummary, canStart, chosen, STARTER, starter, crew, hands, inColumn, place, plan, waits, withHands, type Column } from "../ui/roostBoard";
+import { COLUMNS, boardHeadline, boardSummary, canStart, chosen, starter, startLabel, startOptions, crew, hands, inColumn, place, plan, waits, withHands, type Column } from "../ui/roostBoard";
 import { CardActions, CardLine, CardProof, CrewPicker, Faces, type CardDoes } from "./RoostCardParts";
 import { RoostCardDialog, type Draft } from "./RoostCardDialog";
 import { RoostCardPage } from "./RoostCardPage";
@@ -99,8 +99,8 @@ function CardView({ card, board, onPage, onReady, onStart, ...does }: CardDoes &
       {card.column === "checking" && card.pulls[0] && <CardProof pull={card.pulls[0]} />}
       <CardActions card={card} {...does} />
       {onStart && card.column === "ready" && (
-        <Button size="small" aria-label={`Start ${STARTER[starter(board, card, "build")]}: ${card.title}`} onClick={onStart} sx={{ alignSelf: "flex-start", ml: -1, px: 1 }}>
-          Start {STARTER[starter(board, card, "build")]}
+        <Button size="small" aria-label={`${startLabel(board, card, "build")}: ${card.title}`} onClick={onStart} sx={{ alignSelf: "flex-start", ml: -1, px: 1 }}>
+          {startLabel(board, card, "build")}
         </Button>
       )}
     </Box>
@@ -275,8 +275,10 @@ export function RoostBoard({ fixture, openCard = null, plan, at, active, views, 
     <RoostStart
       card={begun}
       job={starting!.job}
-      tools={board!.canStart}
+      key={JSON.stringify([begun.id, starting!.job, board!.choices, board!.capabilities])}
+      tools={startOptions(board!, begun, starting!.job)}
       first={starter(board!, begun, starting!.job)}
+      suggested={starting!.job === "fix" ? startOptions(board!, begun, "fix").filter((id) => chosen(board!, begun.id, "build").hands.some((h) => h.key === id)) : []}
       fixture={fixture && plan}
       onStarted={() => {
         setStarting(null);

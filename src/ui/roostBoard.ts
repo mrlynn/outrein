@@ -24,13 +24,12 @@ export function hands(card: RoostCard): Hand[] {
 
 /** Who the person wants for a job on a card. `own` when it was chosen for this card alone. */
 export function chosen(board: RoostBoard, card: string, job: RoostJob): { hands: Hand[]; own: boolean } {
-  const of = (id: string) => {
-    const keys = board.choices.find((c) => c.card === id && c.job === job)?.who ?? [];
-    // One that was deleted or turned off since isn't there any more.
-    return board.crew.filter((h) => keys.includes(h.key));
+  const choice = board.choices.find((c) => c.card === card && c.job === job)
+    ?? board.choices.find((c) => c.card === "" && c.job === job);
+  return {
+    hands: (choice?.who ?? []).map((key) => board.crew.find((h) => h.key === key) ?? { key, name: key === "unreadable-assignment" ? "Unreadable assignment — choose again" : key, who: null, app: key }),
+    own: !!card && choice?.card === card,
   };
-  const mine = card ? of(card) : [];
-  return mine.length ? { hands: mine, own: true } : { hands: of(""), own: false };
 }
 
 /** Those on a card, and those chosen for this card alone. The filter goes by them. */
@@ -158,15 +157,39 @@ const bad = (pull: RoostPull) => (["test", "review"] as const).flatMap((j) => pr
 /** What an assistant that can be started is called. */
 export const STARTER: Record<RoostStarter, string> = { "claude-code": "Claude Code", codex: "Codex" };
 
-/** Who would start: the one chosen for the job, or else the first that can. A fix is work for who builds. */
-export function starter(board: RoostBoard, card: RoostCard, job: RoostStartJob): RoostStarter {
+/** Eligible assigned agents; a missing assignment requires an explicit choice. */
+export function startOptions(board: RoostBoard, card: RoostCard, job: RoostStartJob): RoostStarter[] {
   const wanted = chosen(board, card.id, job === "fix" ? "build" : job).hands.map((h) => h.key);
-  return board.canStart.find((t) => wanted.includes(t)) ?? board.canStart[0] ?? "claude-code";
+  return board.canStart.filter((id) => (job === "fix" || !wanted.length || wanted.includes(id)) && board.capabilities?.some((c) => c.version === 1 && c.agentId === id && c.enabled && c.availability === "available" && c.startJobs.includes(job)));
+}
+
+/** Multiple assigned candidates require a choice, even if only one is available. */
+export function starter(board: RoostBoard, card: RoostCard, job: RoostStartJob): RoostStarter | null {
+  if (job === "fix") return null;
+  const wanted = chosen(board, card.id, job).hands;
+  return wanted.length === 1 ? startOptions(board, card, job).find((id) => id === wanted[0].key) ?? null : null;
+}
+
+export function startLabel(board: RoostBoard, card: RoostCard, job: RoostStartJob): string {
+  const id = starter(board, card, job);
+  return id ? `Start ${STARTER[id]}` : "Choose an agent to start";
+}
+
+export function assignmentDetail(board: RoostBoard, card: RoostCard, job: RoostJob): string {
+  const people = chosen(board, card.id, job).hands;
+  return people.map((h) => {
+    const c = board.capabilities?.find((c) => c.agentId === h.key);
+    if (!c || c.version !== 1) return `${h.name}: capability unavailable; copy the task.`;
+    if (!c.enabled) return `${h.name}: disabled in Connections.`;
+    if (!c.startJobs.includes(job)) return `${h.name}${c.model ? ` · ${c.model}` : ""}: ${c.adapterId === "outrein" ? "native board launch is not available yet" : "observe only"}; copy the task.`;
+    if (c.availability !== "available") return `${h.name}: command unavailable; existing work remains visible.`;
+    return `${h.name}: can start here; model uses the provider's configured default.`;
+  }).join(" ");
 }
 
 /** Whether an assistant can be started on it. What else is missing, the Start screen says. */
 export function canStart(board: RoostBoard, card: RoostCard, job: RoostStartJob = "build"): boolean {
-  if (!board.canStart.length || card.work.length) return false;
+  if (!startOptions(board, card, job).length || card.work.length) return false;
   // What Roost started before can go on, also once its branch was pushed.
   const again = !!pushed(card) && card.branches.every((b) => b.name === card.started?.branch);
   if (job === "build") return card.mine && (again || card.column === "ideas" || card.column === "ready");
