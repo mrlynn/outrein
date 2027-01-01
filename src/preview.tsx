@@ -3899,6 +3899,7 @@ function HomeScreen() {
 }
 
 /** The preview matches the app: Lab and learning stay off unless the URL says `lab=1`. `lab=0` also keeps them off. */
+const PreviewInitiative = lazyPreview(() => import("./roost/initiativePreview"));
 const PreviewAbout = lazyPreview(() => import("./components/AboutOutrein"));
 const PreviewPipRig = lazyPreview(() => import("./art/pip/PipRigPreview").then((m) => ({ default: m.PipRigPreview })));
 
@@ -3916,6 +3917,7 @@ export function PreviewApp() {
 }
 
 function previewBody() {
+  if (window.location.hash === "#roost-initiative") return <PreviewBoundary fallback={null}><PreviewInitiative /></PreviewBoundary>;
   if (window.location.hash === "#about") return <PreviewBoundary fallback={null}><PreviewAbout close={() => window.location.replace("?preview=1")} /></PreviewBoundary>;
   if (window.location.hash === "#pip-rig") return <PreviewBoundary fallback={null}><PreviewPipRig /></PreviewBoundary>;
   primePreviewReleases();
