@@ -819,3 +819,75 @@ fn tempfile_dir() -> std::path::PathBuf {
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
+
+#[tokio::test]
+async fn what_needs_me_is_answered_by_roost_and_a_model_can_go_on() {
+    let (url, seen) = fake_ollama_with(
+        vec![reply(&["The gate."]), reply(&["The gate."])],
+        Some(installed(&["m"])),
+    )
+    .await;
+    let t = crate::roost::notes::tests::Temp::new();
+    let mut state = state_for(&url);
+    state.data_dir = t.0.clone();
+    let now = chrono::Utc::now().timestamp_millis();
+    let note = json!({
+        "version": 1, "from": "robin", "app": "Robin", "id": "j1", "title": "Paint the gate",
+        "state": "waiting", "needs": "Which green?", "started": now, "time": now,
+    });
+    let dir = crate::roost::notes::dir(&state.data_dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("robin.j1.json"), note.to_string()).unwrap();
+
+    with(&state, async |app| {
+        for (id, save) in [(1, true), (3, false)] {
+            let ask =
+                json!({ "id": id, "type": "ask", "text": "Pip, what needs me?", "save": save });
+            let (text, done) = app.ask(ask).await;
+            assert!(text.starts_with("One thing needs you, from Robin."));
+            assert!(text.contains("“Paint the gate”") && !text.contains("green"));
+            assert_eq!((&done["type"], &done["model"]), (&json!("done"), &Value::Null));
+            assert_eq!(done["saved"], save);
+            let on = json!({ "id": id + 1, "type": "ask", "text": "Which one?", "save": save, "chat": done["chat"] });
+            assert_eq!(app.ask(on).await.1["type"], "done");
+        }
+    })
+    .await;
+
+    // No model heard the question itself, and both follow-ups knew the work.
+    let sent = chat_requests(&seen);
+    assert_eq!(sent.len(), 2);
+    for request in &sent {
+        assert!(request["messages"].to_string().contains("Paint the gate"));
+    }
+    // The chat's own words leave the name to the step.
+    let kept = chats(&state);
+    assert_eq!(kept.len(), 1);
+    let messages = db::list_messages(&state.db.lock().unwrap(), &kept[0].id).unwrap();
+    let step = crate::roost::ask::STEP;
+    for m in &messages {
+        let is_step = m.role == "tool" && m.tool_name.as_deref() == Some(step);
+        assert_eq!(
+            m.content.contains("Paint the gate"),
+            is_step,
+            "{}",
+            m.content
+        );
+        assert!(!m.content.contains("green"));
+    }
+    assert!(messages[3].content.starts_with("One thing") && messages[3].model.is_none());
+}
+
+#[tokio::test]
+async fn an_app_without_outrein_does_not_claim_that_nothing_waits() {
+    let (url, seen) = fake_ollama_with(vec![], Some(installed(&["m"]))).await;
+    let state = state_for(&url);
+    with(&state, async |app| {
+        let hello = json!({ "id": 1, "type": "hello", "version": VERSION, "standalone": true });
+        app.ask(hello).await;
+        let ask = json!({ "id": 2, "type": "ask", "text": "What needs me?", "save": false });
+        assert_eq!(app.ask(ask).await.0, aside::BLIND);
+    })
+    .await;
+    assert!(chat_requests(&seen).is_empty());
+}
