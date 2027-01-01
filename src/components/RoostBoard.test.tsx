@@ -2,7 +2,7 @@ import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@t
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoostCard } from "../api";
-import { ROOST_ASK, ROOST_BOARD, ROOST_BOARD_BOTH, ROOST_BOARD_PUSHED, ROOST_PLAN_CODEX, ROOST_COPIES, ROOST_PLAN, ROOST_NOW, ROOST_WORK } from "../ui/roostFixture";
+import { ROOST_ASK, ROOST_BOARD, ROOST_BOARD_BOTH, ROOST_BOARD_PUSHED, ROOST_BOARD_ASKS, ROOST_PLAN_CODEX, ROOST_COPIES, ROOST_PLAN, ROOST_NOW, ROOST_WORK } from "../ui/roostFixture";
 import { canStart, newPull } from "../ui/roostBoard";
 
 const calls = {
@@ -422,6 +422,24 @@ describe("Roost's board", () => {
     const text = await navigator.clipboard.readText();
     expect(text).toContain("`claude/36-warn-when-seeds-get-old` of you/seeds");
     expect(text).toContain("Closes #36");
+  });
+
+  it("shows the question an assistant in the cloud waits with, and gives it to nobody else", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("oh.roostView", "board");
+    calls.roostBoard.mockResolvedValue(ROOST_BOARD_ASKS);
+    render(<RoostView {...handlers()} />);
+    const card = within(await screen.findByRole("listitem", { name: "Warn when seeds get old" }));
+    expect(screen.getByRole("heading", { name: "Four cards need you" })).toBeTruthy();
+    expect(card.getByText(/^Claude waits for your answer/)).toBeTruthy();
+    expect(card.getByText(/Should it warn a year before/)).toBeTruthy();
+    await user.click(card.getByRole("button", { name: "See the question" }));
+    expect(openUrl).toHaveBeenCalledWith("https://github.com/you/repo/pull/44#issuecomment-1");
+    await user.click(card.getByRole("button", { name: "Warn when seeds get old" }));
+    await user.click(screen.getByRole("button", { name: "Copy the task to build it" }));
+    const text = await navigator.clipboard.readText();
+    expect(text).not.toContain("a year before");
+    expect(text).toContain("<!-- roost:status waiting YOUR-NAME -->");
   });
 
   it("goes on with a card whose branch Roost's own session pushed, and keeps the note out of the link", () => {

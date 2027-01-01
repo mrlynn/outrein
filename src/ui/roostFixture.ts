@@ -92,7 +92,7 @@ const card = (c: Partial<RoostCard> & Pick<RoostCard, "id" | "column" | "title">
 };
 const CLAUDE = { source: "claude-code", app: "Claude Code" };
 const CODEX = { source: "codex", app: "Codex" };
-const change = (number: number, detail: string, since: number | null = null, more: Partial<RoostPull> = {}): RoostPull => ({ number, mine: true, link: `https://github.com/you/repo/pull/${number}`, detail, waiting: since !== null, since, commit: "4c1d2e3f5a6b", proofs: [], rounds: 0, look: [], ...more });
+const change = (number: number, detail: string, since: number | null = null, more: Partial<RoostPull> = {}): RoostPull => ({ number, mine: true, link: `https://github.com/you/repo/pull/${number}`, detail, waiting: since !== null, since, commit: "4c1d2e3f5a6b", proofs: [], rounds: 0, look: [], asks: null, ...more });
 const found = (id: string) => [...ROOST_WORK, ...ROOST_OUTSIDE].find((w) => w.id === id)!;
 
 const app = (key: string, name: string): RoostHand => ({ key, name, who: null, app: name });
@@ -179,6 +179,22 @@ export const ROOST_BOARD_PUSHED: RoostBoard = {
   ...ROOST_BOARD,
   cards: [
     card({ id: "you/seeds#36", column: "working", title: "Warn when seeds get old", ...GARDEN, branches: [{ repo: "you/seeds", base: "main", name: "claude/36-warn-when-seeds-get-old", at: at(13, 50) }], by: [CLAUDE] }),
+    ...ROOST_BOARD.cards,
+  ],
+};
+
+/** An assistant in the cloud waits for an answer, which its pull request says. */
+export const ROOST_BOARD_ASKS: RoostBoard = {
+  ...ROOST_BOARD,
+  cards: [
+    card({
+      id: "you/seeds#36",
+      column: "working",
+      title: "Warn when seeds get old",
+      ...GARDEN,
+      pulls: [change(44, "Claude waits for your answer", at(13, 50), { asks: { text: "Should it warn a year before the date on the packet, or on the day itself?", link: "https://github.com/you/repo/pull/44#issuecomment-1" } })],
+      by: [CLAUDE],
+    }),
     ...ROOST_BOARD.cards,
   ],
 };

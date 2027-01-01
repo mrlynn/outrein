@@ -23,6 +23,7 @@ pub mod proof;
 pub mod reporters;
 pub mod server;
 pub mod start;
+pub mod status;
 pub mod store;
 pub mod tools;
 

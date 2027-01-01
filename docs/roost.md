@@ -50,7 +50,7 @@ Your card is done when its pull request merges and no other one for it is open. 
 
 **Which issues.** With [GitHub](#github) shown, the board has the open issues of repositories that you can write to: those of your projects' folders, and those Claude Code, Codex or another tool worked in during the last 14 days. It takes the 50 that changed last in each, for up to 10 repositories, and issues assigned to you anywhere. Your open pull requests without an issue get cards too, and so does work that belongs to neither. Without GitHub, the board has only what the assistants are doing now.
 
-**How a card finds its work.** A pull request belongs to the issue that GitHub says it closes. A session belongs to an issue or a pull request in the same repository when one of these is true:
+**How a card finds its work.** A pull request belongs to the issue that GitHub says it closes. One of yours that closes nothing belongs to the issue its branch is named after. A session belongs to an issue or a pull request in the same repository when one of these is true:
 
 - it is on the branch of the pull request
 - its branch is named after the issue, such as `12-sort-seeds` or `fix/issue-12`
@@ -146,6 +146,25 @@ The card then shows both results, and its page what was tried. The rules:
 A result is what an assistant says, not a guarantee. You still say merge, on GitHub.
 
 This works for your own open pull requests. Roost reads the comments through `gh`, looks only for these lines, and keeps the results in memory.
+
+### A question from the cloud
+
+An assistant in the cloud can't be seen from your Mac while it waits for you. It can say so with a comment on its pull request. **Copy the task** asks for that. The first line is hidden on GitHub:
+
+```
+<!-- roost:status waiting claude -->
+Should old labels be kept when the printer changes?
+```
+
+The card turns amber and shows the question, and **See the question** opens the comment. Answer in the assistant's own app, because Roost can't answer for you there. The rules:
+
+- It counts only from somebody who has a role in the repository, like a result. The name is what the writer says.
+- The wait ends with the next commit, or with a newer status such as `<!-- roost:status working claude -->`.
+- It comes before failed checks, because the assistant stands still.
+- The words are shown as plain text, up to 240 characters, and only on the board. Notifications, Pip's list and the tasks for other assistants say only that it waits.
+- Everybody can read comments on a public repository.
+
+This works for your own open pull requests. An assistant that has none yet, or may not comment, can't tell Roost that it waits. Its own app does.
 
 While the board is on screen, it asks GitHub about issues once a minute. The answers stay in memory. Your own cards, the numbers of the cards under **Ready**, whom you chose and which sessions Roost started are stored on this Mac.
 

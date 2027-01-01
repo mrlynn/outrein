@@ -44,6 +44,7 @@ export function Faces({ hands, label, size = 24 }: { hands: RoostHand[]; label: 
 /** What a card waits for or is doing, and how long already. */
 export function CardLine({ card, now }: { card: RoostCard; now: number }) {
   const wait = waits(card);
+  const said = wait?.asks?.text;
   const working = card.work.filter((w) => w.stage === "working");
   const steps = working.filter((w) => w.step);
   const quiet = card.work.find((w) => w.stage === "unheard");
@@ -60,7 +61,7 @@ export function CardLine({ card, now }: { card: RoostCard; now: number }) {
       </Box>
     );
   }
-  if (!line && !steps.length) return null;
+  if (!line && !steps.length && !said) return null;
   return (
     <Box sx={{ fontSize: typeScale.small, lineHeight: 1.4, overflowWrap: "anywhere", "& p": { m: 0 } }}>
       {line && (
@@ -76,6 +77,7 @@ export function CardLine({ card, now }: { card: RoostCard; now: number }) {
           )}
         </Box>
       )}
+      {said && <Box component="p" sx={{ color: cssVar.label }}>“{said}”</Box>}
       {steps.map((w) => (
         <p key={w.id}>
           {card.work.length > 1 && `${birdName(w)}: `}
@@ -121,7 +123,8 @@ export function CardProof({ pull }: { pull: RoostPull }) {
 export function CardActions({ card, busy, onOpen, onAnswer, onLink, onStop, onFix, canFix }: { card: RoostCard } & Omit<CardDoes, "now">) {
   const wait = waits(card);
   const session = wait?.work ?? card.work.find((w) => w.stage === "working");
-  const pull = card.pulls.find((p) => p.waiting) ?? card.pulls[0];
+  const asks = wait?.asks;
+  const pull = card.pulls.find((p) => p.asks && p.asks === asks) ?? card.pulls.find((p) => p.waiting) ?? card.pulls[0];
   const yes = wait?.work ? yesWord(wait.work) : null;
   const ask = wait?.work?.ask ?? null;
   const branch = pushed(card);
@@ -160,8 +163,8 @@ export function CardActions({ card, busy, onOpen, onAnswer, onLink, onStop, onFi
           </Button>
         )}
         {pull && card.column !== "done" && (
-          <Button size="small" onClick={() => onLink(pull.link)}>
-            {session ? "Pull request" : "Open pull request"}
+          <Button size="small" onClick={() => onLink(asks?.link ?? pull.link)}>
+            {asks ? "See the question" : session ? "Pull request" : "Open pull request"}
           </Button>
         )}
       </Box>

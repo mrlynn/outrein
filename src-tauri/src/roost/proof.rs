@@ -43,16 +43,20 @@ pub fn proofs(n: &Value) -> Vec<Proof> {
     let list = |name: &str| n[name]["nodes"].as_array().into_iter().flatten();
     let mut out: Vec<Proof> = list("comments")
         .chain(list("reviews"))
-        .filter(|c| {
-            matches!(
-                c["authorAssociation"].as_str(),
-                Some("OWNER" | "MEMBER" | "COLLABORATOR")
-            )
-        })
+        .filter(|c| trusted(c))
         .filter_map(|c| proof(c, head))
         .collect();
     out.sort_by_key(|p| p.at);
     out
+}
+
+/// Whether somebody with a role in the repository wrote it. Anyone can comment
+/// on a public one.
+pub(super) fn trusted(c: &Value) -> bool {
+    matches!(
+        c["authorAssociation"].as_str(),
+        Some("OWNER" | "MEMBER" | "COLLABORATOR")
+    )
 }
 
 fn proof(c: &Value, head: &str) -> Option<Proof> {

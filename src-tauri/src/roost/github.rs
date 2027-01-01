@@ -13,6 +13,7 @@ use rusqlite::Connection;
 use serde_json::Value;
 
 use super::proof::{self, Proof};
+use super::status::{self, Asks};
 use super::tools::Status;
 use super::{Project, Stage, Work, alerts, belongs_to_origin, blank, projects};
 use crate::error::AppResult;
@@ -67,6 +68,8 @@ pub(super) struct Pull {
     pub proofs: Vec<Proof>,
     /// What deserves a look before it is merged.
     pub look: Vec<String>,
+    /// The question an assistant waits with.
+    pub asks: Option<Asks>,
     pub stage: Stage,
     pub detail: String,
     /// When it began to need the person, or when its checks began.
@@ -203,6 +206,16 @@ fn pull(n: &Value, asked: bool) -> Option<Pull> {
         .max()
         .max(pushed);
     let draft = n["isDraft"] == true;
+    // An assistant stands still, so its question comes before anything else.
+    // The words stay out of `detail`, which goes to lists and to other assistants.
+    if !asked && let Some(a) = status::asks(n, pushed) {
+        let detail = format!("{} waits for your answer", a.by);
+        let since = Some(a.at);
+        return Some(Pull {
+            asks: Some(a),
+            ..made(n, Stage::Waiting, detail, since)?
+        });
+    }
     let (stage, detail, since) = if asked {
         let at = time(&n["timelineItems"]["nodes"][0]["createdAt"]).or(pushed);
         (Stage::Waiting, "It asks for your review".into(), at)
@@ -294,6 +307,7 @@ fn made(n: &Value, stage: Stage, detail: String, since: Option<i64>) -> Option<P
         commit: n["headRefOid"].as_str().unwrap_or_default().into(),
         proofs: proof::proofs(n),
         look: proof::look(n),
+        asks: None,
         stage,
         detail,
         since,
@@ -430,6 +444,28 @@ mod tests {
             "It is approved and ready to merge"
         );
         assert!(with("fail", approved()).detail.starts_with("Testing found"));
+    }
+
+    #[test]
+    fn a_question_comes_first_and_its_words_stay_on_the_board() {
+        let mut n = node(
+            "1",
+            json!({ "isDraft": true, "commits": checks("FAILURE", json!([])) }),
+        );
+        n["comments"] = json!({ "nodes": [{ "body": "<!-- roost:status waiting claude -->\nKeep the SECRET labels?",
+            "authorAssociation": "OWNER", "createdAt": "2026-01-01T12:00:00Z", "url": "https://github.com/Me/Garden/pull/1#c" }] });
+        let p = pull(&n, false).unwrap();
+        assert!(!p.quiet());
+        assert_eq!(p.since, time(&json!("2026-01-01T12:00:00Z")));
+        assert_eq!(p.asks.as_ref().unwrap().text, "Keep the SECRET labels?");
+        let w = work(&p, &[]);
+        assert_eq!(
+            (w.stage, w.detail.as_str()),
+            (Stage::Waiting, "Claude waits for your answer")
+        );
+        assert!(!format!("{w:?}").contains("SECRET"));
+        // Somebody else's pull request still asks for the review.
+        assert_eq!(says(&n, true).unwrap().1, "It asks for your review");
     }
 
     #[test]
