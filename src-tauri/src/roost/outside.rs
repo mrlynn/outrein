@@ -169,7 +169,13 @@ fn running(pid: u32) -> bool {
 /// Tools that say everything in notes. A note is believed until it has been
 /// too quiet, or its process is gone.
 pub fn from_notes(conn: &Connection, data_dir: &Path, all: &mut [Note]) -> AppResult<()> {
-    for n in all.iter_mut().filter(|n| n.from != notes::CLAUDE) {
+    // Codex itself is asked about those Roost started (codex.rs).
+    let started = super::start::all(conn)?;
+    let asked = |n: &Note| started.iter().any(|s| s.made(&n.from, &n.id));
+    for n in all
+        .iter_mut()
+        .filter(|n| n.from != notes::CLAUDE && !asked(n))
+    {
         let going = matches!(n.state, notes::State::Working | notes::State::Waiting);
         let gone = going && n.pid.is_some_and(|p| !running(p));
         if gone && !n.needs.is_empty() {

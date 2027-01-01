@@ -8,7 +8,7 @@ import { api, type RoostBoard as Board, type RoostCard, type RoostJob, type Roos
 import { GardenGate } from "../art/GardenGate";
 import { cssVar, radius, typeScale } from "../design/tokens";
 import { canOpen, midnight } from "../ui/roost";
-import { COLUMNS, boardHeadline, boardSummary, canStart, chosen, crew, hands, inColumn, place, plan, waits, withHands, type Column } from "../ui/roostBoard";
+import { COLUMNS, boardHeadline, boardSummary, canStart, chosen, STARTER, starter, crew, hands, inColumn, place, plan, waits, withHands, type Column } from "../ui/roostBoard";
 import { CardActions, CardLine, CardProof, CrewPicker, Faces, type CardDoes } from "./RoostCardParts";
 import { RoostCardDialog, type Draft } from "./RoostCardDialog";
 import { RoostCardPage } from "./RoostCardPage";
@@ -99,8 +99,8 @@ function CardView({ card, board, onPage, onReady, onStart, ...does }: CardDoes &
       {card.column === "checking" && card.pulls[0] && <CardProof pull={card.pulls[0]} />}
       <CardActions card={card} {...does} />
       {onStart && card.column === "ready" && (
-        <Button size="small" aria-label={`Start Claude Code: ${card.title}`} onClick={onStart} sx={{ alignSelf: "flex-start", ml: -1, px: 1 }}>
-          Start Claude Code
+        <Button size="small" aria-label={`Start ${STARTER[starter(board, card, "build")]}: ${card.title}`} onClick={onStart} sx={{ alignSelf: "flex-start", ml: -1, px: 1 }}>
+          Start {STARTER[starter(board, card, "build")]}
         </Button>
       )}
     </Box>
@@ -275,6 +275,8 @@ export function RoostBoard({ fixture, openCard = null, plan, at, active, views, 
     <RoostStart
       card={begun}
       job={starting!.job}
+      tools={board!.canStart}
+      first={starter(board!, begun, starting!.job)}
       fixture={fixture && plan}
       onStarted={() => {
         setStarting(null);
@@ -308,7 +310,7 @@ export function RoostBoard({ fixture, openCard = null, plan, at, active, views, 
               : undefined
           }
           onStart={(job) => setStarting({ card: opened.id, job })}
-          onSession={opened.started ? () => void change(() => api.roostGoTo("claude-code", opened.started!.session)) : undefined}
+          onSession={opened.started ? () => void change(() => api.roostGoTo(opened.started!.tool, opened.started!.session)) : undefined}
           onGone={() => void look()}
           onBack={() => setPage(null)}
         />

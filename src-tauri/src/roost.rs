@@ -16,6 +16,7 @@ pub mod outside;
 pub mod own;
 pub mod proof;
 pub mod reporters;
+pub mod server;
 pub mod start;
 pub mod tools;
 
@@ -359,6 +360,7 @@ pub fn others(
     let projects = projects(conn)?;
     let mut places = HashMap::new();
     let mut out = Vec::new();
+    let started = start::all(conn)?;
     for r in outside::rows(conn, day_start, now)? {
         if off.contains(&r.source) {
             continue;
@@ -381,7 +383,10 @@ pub fn others(
             .filter(|n| !n.needs.is_empty())
             .map(|n| n.needs.clone());
         // Claude Code's list knows its processes. The others say so in a note.
-        let window = r.source == notes::CLAUDE || note.is_some_and(|n| n.pid.is_some());
+        // What Roost started gets a window when it is opened.
+        let window = r.source == notes::CLAUDE
+            || note.is_some_and(|n| n.pid.is_some())
+            || started.iter().any(|s| s.made(&r.source, &r.session));
         let title = match Path::new(&r.folder).file_name() {
             _ if !r.title.is_empty() => r.title,
             Some(folder) => format!("Session in {}", folder.to_string_lossy()),

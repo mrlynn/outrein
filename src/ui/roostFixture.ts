@@ -112,6 +112,7 @@ export const ROOST_COPIES: RoostCopy[] = [
 
 export const ROOST_PLAN: RoostPlan = {
   card: "roost-3",
+  tool: "claude-code",
   job: "build",
   commit: "",
   name: "roost-3 Share a garden plan by link",
@@ -121,6 +122,8 @@ export const ROOST_PLAN: RoostPlan = {
   base: "origin/main",
   copy: null,
 };
+
+export const ROOST_PLAN_CODEX: RoostPlan = { ...ROOST_PLAN, tool: "codex", branch: `${ROOST_PLAN.branch}-codex` };
 
 /** The same day as cards. */
 export const ROOST_BOARD: RoostBoard = {
@@ -133,7 +136,7 @@ export const ROOST_BOARD: RoostBoard = {
     { card: "you/seeds#33", job: "build", who: ["codex"] },
     { card: "you/seeds#33", job: "test", who: ["claude-code"] },
   ],
-  canStart: true,
+  canStart: ["claude-code"],
   projects: [
     { id: GARDEN.projectId, name: GARDEN.projectName },
     { id: SITE.projectId, name: SITE.projectName },
@@ -152,4 +155,11 @@ export const ROOST_BOARD: RoostBoard = {
     card({ id: "you/seeds#25", column: "done", title: "Search ignores accents", ...GARDEN, by: [CLAUDE] }),
     card({ id: "you/site#85", column: "done", kind: "pullRequest", title: "Smaller fonts", ...SITE, by: [CODEX] }),
   ],
+};
+
+/** The same board, with Codex chosen to build the card that isn't begun. */
+export const ROOST_BOARD_BOTH: RoostBoard = {
+  ...ROOST_BOARD,
+  canStart: ["claude-code", "codex"],
+  choices: [...ROOST_BOARD.choices, { card: "roost-3", job: "build", who: ["codex"] }],
 };

@@ -1,0 +1,1 @@
+- **Start Codex from a card.** Roost's board can now start Codex as well as Claude Code, to build, test, review or fix. Codex works by itself in a separate copy of the project, with its commands locked in there and without the internet, and asks you before it commits, pushes or installs anything.

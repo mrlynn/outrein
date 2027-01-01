@@ -78,7 +78,7 @@ fn title(s: &Session) -> String {
     }
 }
 
-fn asks(s: &Session) -> &'static str {
+pub(super) fn asks(s: &Session) -> &'static str {
     match s.waiting_for.as_str() {
         "permission prompt" => "It asks for your permission",
         "input needed" => "It has a question for you",

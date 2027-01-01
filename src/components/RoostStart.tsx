@@ -1,15 +1,53 @@
 import { useEffect, useState } from "react";
-import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
-import { api, type RoostCard, type RoostPlan, type RoostStartJob } from "../api";
+import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import { api, type RoostCard, type RoostPlan, type RoostStartJob, type RoostStarter } from "../api";
 import { cssVar, radius, typeScale } from "../design/tokens";
+import { STARTER } from "../ui/roostBoard";
 import { ErrorState } from "./design";
 
 const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2 } as const;
-const TITLE = { build: "Start Claude Code?", test: "Start Claude Code to test it?", review: "Start Claude Code to review it?", fix: "Start Claude Code to fix it?" } as const;
+const FOR = { build: "", test: " to test it", review: " to review it", fix: " to fix it" } as const;
 const plain = (e: unknown) => String(e).replace(/^Error: /, "");
 
+/** What each may do by itself. These are the person's decisions (roost/start.rs). */
+function Limits({ tool, job }: { tool: RoostStarter; job: RoostStartJob }) {
+  const makes = job === "build" || job === "fix";
+  if (tool === "codex") {
+    return (
+      <>
+        <li>It changes files and runs commands by itself. Codex locks those commands in: they can write only in the copy and where temporary files go, and have no internet.</li>
+        <li>
+          It asks you before it goes further, such as to install something{makes ? ", commit" : ""} or {{ build: "open a pull request", fix: "push to the pull request", test: "comment on the pull request", review: "comment on the pull request" }[job]}.
+          {!makes && " The comment comes from your GitHub account."}
+        </li>
+        <li>It can read your other files too. Commands and connected tools you always allow in Codex run without asking, also outside the copy.</li>
+      </>
+    );
+  }
+  return (
+    <>
+      {makes ? (
+        <li>It changes files there by itself, and asks you before it runs a command, {job === "fix" ? "pushes to the pull request or comments there" : "pushes or opens a pull request"}.</li>
+      ) : (
+        <li>It can write files there by itself, and asks you before it runs a command or comments on the pull request. The comment comes from your GitHub account.</li>
+      )}
+      <li>Commands you already allow in Claude Code, and simple ones that make or move files there, run without asking.</li>
+    </>
+  );
+}
+
 /** Shows exactly what would start, and starts it only after a yes. */
-export function RoostStart({ card, job, fixture, onStarted, onClose }: { card: RoostCard; job: RoostStartJob; fixture?: RoostPlan; onStarted: () => void; onClose: () => void }) {
+export function RoostStart({ card, job, tools, first, fixture, onStarted, onClose }: {
+  card: RoostCard;
+  job: RoostStartJob;
+  /** Who can start, and who is asked about first. */
+  tools: RoostStarter[];
+  first: RoostStarter;
+  fixture?: RoostPlan;
+  onStarted: () => void;
+  onClose: () => void;
+}) {
+  const [tool, setTool] = useState(first);
   const [plan, setPlan] = useState<RoostPlan | null>(fixture ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -17,11 +55,13 @@ export function RoostStart({ card, job, fixture, onStarted, onClose }: { card: R
   useEffect(() => {
     if (fixture) return;
     let here = true;
-    api.roostStartPlan(card.id, job).then((p) => here && setPlan(p), (e) => here && setError(plain(e)));
+    setPlan(null);
+    setError(null);
+    api.roostStartPlan(card.id, job, tool).then((p) => here && setPlan(p), (e) => here && setError(plain(e)));
     return () => {
       here = false;
     };
-  }, [card.id, job, fixture]);
+  }, [card.id, job, tool, fixture]);
 
   const start = async () => {
     if (!plan || fixture) return;
@@ -36,7 +76,7 @@ export function RoostStart({ card, job, fixture, onStarted, onClose }: { card: R
     }
     // What changed is shown before another yes.
     try {
-      setPlan(await api.roostStartPlan(card.id, job));
+      setPlan(await api.roostStartPlan(card.id, job, tool));
     } catch {
       setPlan(null);
     }
@@ -46,22 +86,26 @@ export function RoostStart({ card, job, fixture, onStarted, onClose }: { card: R
   return (
     <Dialog open onClose={() => !busy && onClose()} maxWidth="sm" fullWidth aria-labelledby="start-title">
       <DialogTitle id="start-title" sx={{ fontSize: typeScale.title2, fontWeight: 600, pb: 1.25 }}>
-        {TITLE[job]}
+        Start {STARTER[tool]}{FOR[job]}?
       </DialogTitle>
       <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        {tools.length > 1 && (
+          <ToggleButtonGroup exclusive size="small" value={tool} disabled={busy} aria-label="Who starts" onChange={(_, to: RoostStarter | null) => to && setTool(to)}>
+            {tools.map((t) => (
+              <ToggleButton key={t} value={t} sx={{ px: 2 }}>
+                {STARTER[t]}
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
+        )}
         {error && <ErrorState>{error}</ErrorState>}
         {!plan && !error && <Typography sx={NOTE}>Looking at the project…</Typography>}
         {plan && (
           <>
             <Box component="ul" sx={{ m: 0, pl: 2.5, fontSize: typeScale.body, lineHeight: 1.5, "& li + li": { mt: 0.5 } }}>
               <li>{plan.copy ? "It goes on in the copy from before. Your own folder stays as it is." : "It works in a separate copy of the project. Your own folder stays as it is."}</li>
-              {job === "build" || job === "fix" ? (
-                <li>It changes files there by itself, and asks you before it runs a command, {job === "fix" ? "pushes to the pull request or comments there" : "pushes or opens a pull request"}.</li>
-              ) : (
-                <li>It can write files there by itself, and asks you before it runs a command or comments on the pull request. The comment comes from your GitHub account.</li>
-              )}
-              <li>Commands you already allow in Claude Code, and simple ones that make or move files there, run without asking.</li>
-              <li>It uses your Claude plan, and goes on when you quit Outrein. You can stop it here at any time.</li>
+              <Limits tool={tool} job={job} />
+              <li>It uses your {tool === "codex" ? "Codex" : "Claude"} plan, and goes on when you quit Outrein. You can stop it here at any time.</li>
             </Box>
             <Box component="dl" sx={{ m: 0, display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 14px", fontSize: typeScale.small, "& dt": { color: cssVar.label2 }, "& dd": { m: 0, overflowWrap: "anywhere" } }}>
               <dt>Project</dt>
@@ -83,7 +127,7 @@ export function RoostStart({ card, job, fixture, onStarted, onClose }: { card: R
           Cancel
         </Button>
         <Button variant="contained" disabled={!plan || busy} onClick={() => void start()}>
-          {busy ? "Starting…" : "Start Claude Code"}
+          {busy ? "Starting…" : `Start ${STARTER[tool]}`}
         </Button>
       </DialogActions>
     </Dialog>

@@ -1,12 +1,17 @@
-//! Starts Claude Code on a card, to build it, to test or review its pull
-//! request or to fix what was found there, when the person presses Start in the window.
+//! Starts Claude Code or Codex on a card, to build it, to test or review its
+//! pull request or to fix what was found there, when the person presses Start in
+//! the window.
 //!
 //! The rules, in short: only for a card the person wrote or an issue they
-//! wrote, and for the rest only a pull request they opened; only with the text they just saw; in a copy of the project on a
-//! branch of its own; never with its permission checks off; at most two at
-//! once. Nothing else may call this: no note, no schedule, no link, no phone.
-//! What Claude Code asks is answered in Claude Code. Roost can stop what it
-//! started, and nothing else, and keeps the files.
+//! wrote, and for the rest only a pull request they opened; only with the text
+//! they just saw; in a copy of the project on a branch of its own; never with
+//! its permission checks off; at most two at once. Nothing else may call this:
+//! no note, no schedule, no link, no phone. What it asks is answered in Claude
+//! Code or in Codex. Roost can stop what it started, and nothing else, and
+//! keeps the files.
+//!
+//! Claude Code asks before it runs a command. Codex has no such setting, so it
+//! runs commands by itself, locked in its copy (server.rs).
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -17,8 +22,9 @@ use serde::{Deserialize, Serialize};
 
 use super::board::{Card, CardPull, Column};
 use super::claude::{self, Session};
-use super::notes::CLAUDE;
+use super::notes::CODEX;
 use super::proof;
+use super::server;
 use super::tools::Tool;
 use super::{Work, projects};
 use crate::error::{AppError, AppResult};
@@ -33,7 +39,7 @@ const NEW: i64 = 60_000;
 const MODE: &str = "acceptEdits";
 /// What the started tool may know of Outrein's surroundings. Keys that Outrein
 /// was started with stay out.
-const ENV: [&str; 16] = [
+const ENV: [&str; 17] = [
     "HOME",
     "USER",
     "LOGNAME",
@@ -45,6 +51,7 @@ const ENV: [&str; 16] = [
     "TERM",
     "SSH_AUTH_SOCK",
     "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME",
     "HTTP_PROXY",
     "HTTPS_PROXY",
     "NO_PROXY",
@@ -64,13 +71,15 @@ fn no<T>(why: impl Into<String>) -> AppResult<T> {
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
     pub card: String,
+    /// Who starts: `claude-code` or `codex`.
+    pub tool: String,
     /// `build`, `test`, `review` or `fix`.
     pub job: String,
     /// The commit to look at or to fix. Empty for building.
     pub commit: String,
     /// The name of the session.
     pub name: String,
-    /// All of what Claude Code is told.
+    /// All of what it is told.
     pub text: String,
     /// The project it is about.
     pub folder: String,
@@ -87,10 +96,11 @@ pub struct Plan {
 pub struct Started {
     #[serde(skip)]
     pub card: String,
+    pub tool: String,
     pub job: String,
     #[serde(skip)]
     commit: String,
-    /// The short id that Claude Code's commands take.
+    /// The short id that Claude Code's commands take, or Codex's thread.
     pub session: String,
     pub folder: String,
     pub branch: String,
@@ -107,6 +117,20 @@ impl Started {
         !self.session.is_empty() && session.starts_with(&self.session)
     }
 
+    /// Whether this is that session of that tool.
+    pub fn made(&self, source: &str, session: &str) -> bool {
+        self.tool == source && self.is(session)
+    }
+
+    /// Its thread, when it is Codex's.
+    pub fn codex(&self) -> Option<&str> {
+        (self.tool == CODEX && !self.session.is_empty()).then_some(self.session.as_str())
+    }
+
+    fn name(&self) -> &'static str {
+        Tool::from_id(&self.tool).map_or("An assistant", Tool::name)
+    }
+
     fn live(&self, list: &[Session], now: i64) -> bool {
         !self.stopped
             && !self.session.is_empty()
@@ -120,7 +144,7 @@ impl Started {
 /// Every start that left a copy, the newest first.
 pub fn all(conn: &Connection) -> AppResult<Vec<Started>> {
     let mut stmt = conn.prepare(
-        "SELECT card, session, folder, branch, at, stopped, job, commit_id FROM board_starts
+        "SELECT card, session, folder, branch, at, stopped, job, commit_id, tool FROM board_starts
          ORDER BY at DESC",
     )?;
     let rows = stmt.query_map([], |r| {
@@ -134,6 +158,7 @@ pub fn all(conn: &Connection) -> AppResult<Vec<Started>> {
             stopped: r.get(5)?,
             job: r.get(6)?,
             commit: r.get(7)?,
+            tool: r.get(8)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -141,8 +166,9 @@ pub fn all(conn: &Connection) -> AppResult<Vec<Started>> {
 
 /// The card that Roost started this work for.
 pub fn card_of<'a>(started: &'a [Started], work: &Work) -> Option<&'a str> {
-    let id = work.session.as_deref().filter(|_| work.source == CLAUDE)?;
-    started.iter().find(|s| s.is(id)).map(|s| s.card.as_str())
+    let id = work.session.as_deref()?;
+    let mut of = started.iter().filter(|s| s.made(&work.source, id));
+    of.next().map(|s| s.card.as_str())
 }
 
 /// Puts what was started on its card: what is at work, or else the newest.
@@ -152,7 +178,7 @@ pub fn mark(cards: &mut [Card], started: Vec<Started>) {
             s.running = c
                 .work
                 .iter()
-                .any(|w| w.source == CLAUDE && w.session.as_deref().is_some_and(|id| s.is(id)));
+                .any(|w| w.session.as_deref().is_some_and(|id| s.made(&w.source, id)));
             // The newest comes first.
             if s.running || c.started.is_none() {
                 c.started = Some(s);
@@ -177,18 +203,21 @@ fn words(text: &str) -> String {
 }
 
 /// What starting this card would do, or why it can't be started.
-pub fn plan(conn: &Connection, card: &Card, job: &str) -> AppResult<Plan> {
+pub fn plan(conn: &Connection, card: &Card, job: &str, tool: Tool) -> AppResult<Plan> {
+    let who = tool.name();
     if !matches!(job, "build" | "test" | "review" | "fix") {
         return no(format!("The board has no job {job}."));
     }
-    if !Tool::Claude.is_on(conn)? {
-        return no("Show Claude Code under Connections first, so that you can follow its work.");
+    if !tool.is_on(conn)? {
+        return no(format!(
+            "Show {who} under Connections first, so that you can follow its work."
+        ));
     }
     // A pull request without an issue is a card of its own.
     if !card.mine && !(job != "build" && card.kind == "pullRequest") {
-        return no(
-            "Roost starts work only on your own cards and on issues you wrote. Anyone can write an issue, and Claude Code would follow it.",
-        );
+        return no(format!(
+            "Roost starts work only on your own cards and on issues you wrote. Anyone can write an issue, and {who} would follow it."
+        ));
     }
     let free = job != "build" || matches!(card.column, Column::Ideas | Column::Ready);
     if !free || !card.work.is_empty() {
@@ -201,9 +230,9 @@ pub fn plan(conn: &Connection, card: &Card, job: &str) -> AppResult<Plan> {
             return no("There is no open pull request to look at yet.");
         };
         if !p.mine {
-            return no(
-                "Roost starts work only on pull requests you opened. Claude Code would run what is in it.",
-            );
+            return no(format!(
+                "Roost starts work only on pull requests you opened. {who} would run what is in it."
+            ));
         }
         if p.commit.is_empty() {
             return no("GitHub hasn't said yet which commit is the newest. Try again in a minute.");
@@ -227,7 +256,7 @@ pub fn plan(conn: &Connection, card: &Card, job: &str) -> AppResult<Plan> {
         );
     };
     if let Some(p) = pull {
-        return check(conn, card, p, job, root);
+        return check(conn, card, p, job, tool, root);
     }
     let base = ["origin/HEAD", "HEAD"]
         .into_iter()
@@ -261,9 +290,9 @@ pub fn plan(conn: &Connection, card: &Card, job: &str) -> AppResult<Plan> {
             format!(" with \"Closes #{number}\" in its description"),
         )
     };
-    let before = all(conn)?
-        .into_iter()
-        .find(|s| s.card == card.id && s.job == job && Path::new(&s.folder).is_dir());
+    let before = all(conn)?.into_iter().find(|s| {
+        s.card == card.id && s.tool == tool.id() && s.job == job && Path::new(&s.folder).is_dir()
+    });
     let again = if before.is_some() {
         " Work on this was begun here before, so look at what is there first."
     } else {
@@ -271,20 +300,40 @@ pub fn plan(conn: &Connection, card: &Card, job: &str) -> AppResult<Plan> {
     };
     Ok(Plan {
         card: card.id.clone(),
+        tool: tool.id().into(),
         job: job.into(),
         commit: String::new(),
         name,
         text: format!(
             "{task}\n\nYou are in a separate copy of the project, on a branch of its own. Stay in this folder and on this branch.{again}\n\nWhen it is ready, commit it, push this branch and open a pull request{end}. Don't merge it."
         ),
-        branch: before.as_ref().map_or_else(
-            || format!("{}{}", git::BRANCH_PREFIX, git::slug(&short)),
-            |s| s.branch.clone(),
-        ),
+        branch: before
+            .as_ref()
+            .map_or_else(|| branch(&short, tool), |s| s.branch.clone()),
         folder: root,
         base: git::name_of(base, Path::new(&at)),
         copy: before.map(|s| s.folder),
     })
+}
+
+/// The branch to make. Two assistants never share a copy, so Codex's branches
+/// say that they are. Words go until that fits, since a longer name is cut.
+fn branch(short: &str, tool: Tool) -> String {
+    let mut name = git::slug(short);
+    if tool == Tool::Codex {
+        loop {
+            let full = format!("{name}-codex");
+            if git::slug(&full) == full {
+                name = full;
+                break;
+            }
+            match name.rsplit_once('-') {
+                Some((rest, _)) => name = rest.into(),
+                None => break,
+            }
+        }
+    }
+    format!("{}{name}", git::BRANCH_PREFIX)
 }
 
 /// What fixing is about: the results that found something, and where it goes.
@@ -298,7 +347,7 @@ fn fix(pull: &CardPull, about: &str, short: &str, again: &str) -> AppResult<Stri
             "This pull request comes from another copy of the repository on GitHub, so Roost can't say where to push. Copy the task instead.",
         );
     }
-    // It becomes part of a command that Claude Code is told to run.
+    // It becomes part of a command that the assistant is told to run.
     let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_' | '.');
     if pull.branch.is_empty() || !pull.branch.chars().all(plain) {
         return no(
@@ -332,6 +381,7 @@ fn check(
     card: &Card,
     pull: &CardPull,
     job: &str,
+    tool: Tool,
     root: String,
 ) -> AppResult<Plan> {
     let (n, link) = (pull.number, &pull.link);
@@ -355,6 +405,7 @@ fn check(
     };
     let before = all(conn)?.into_iter().find(|s| {
         s.card == card.id
+            && s.tool == tool.id()
             && s.job == job
             && s.commit == pull.commit
             && Path::new(&s.folder).is_dir()
@@ -364,7 +415,7 @@ fn check(
     } else {
         ""
     };
-    let mark = |result: &str| format!("<!-- roost:{job} {result} {short} {CLAUDE} -->");
+    let mark = |result: &str| format!("<!-- roost:{job} {result} {short} {} -->", tool.id());
     let text = if job == "fix" {
         fix(pull, &about, &short, again)?
     } else {
@@ -376,6 +427,7 @@ fn check(
     };
     Ok(Plan {
         card: card.id.clone(),
+        tool: tool.id().into(),
         job: job.into(),
         commit: pull.commit.clone(),
         name: format!(
@@ -390,7 +442,7 @@ fn check(
         text,
         folder: root,
         branch: before.as_ref().map_or_else(
-            || format!("{}{job}-pull-{n}-{short}", git::BRANCH_PREFIX),
+            || branch(&format!("{job}-pull-{n}-{short}"), tool),
             |s| s.branch.clone(),
         ),
         base: format!("pull request {n} at {short}"),
@@ -398,11 +450,11 @@ fn check(
     })
 }
 
-/// Refuses when too much is going on, going by Claude Code's own list.
+/// Refuses when too much is going on, going by the tools' own lists.
 pub fn room(started: &[Started], card: &str, list: &[Session], now: i64) -> AppResult<()> {
     let live: Vec<&Started> = started.iter().filter(|s| s.live(list, now)).collect();
-    if live.iter().any(|s| s.card == card) {
-        return no("Claude Code is at work on this card already.");
+    if let Some(s) = live.iter().find(|s| s.card == card) {
+        return no(format!("{} is at work on this card already.", s.name()));
     }
     if live.len() >= AT_ONCE {
         return no(format!(
@@ -433,15 +485,16 @@ pub fn copy(conn: &Connection, data_dir: &Path, plan: &Plan, now: i64) -> AppRes
         .map_err(|e| AppError::Other(format!("Couldn't make a copy of the project: {e}")))?;
     // Kept before anything runs, so that a start that fails goes on here.
     conn.execute(
-        "INSERT OR REPLACE INTO board_starts (card, job, commit_id, session, folder, branch, at, stopped)
-         VALUES (?1, ?2, ?3, '', ?4, ?5, ?6, 1)",
+        "INSERT OR REPLACE INTO board_starts (card, job, commit_id, session, folder, branch, at, stopped, tool)
+         VALUES (?1, ?2, ?3, '', ?4, ?5, ?6, 1, ?7)",
         params![
             plan.card,
             plan.job,
             plan.commit,
             made.path,
             made.branch,
-            now
+            now,
+            plan.tool
         ],
     )?;
     Ok(made.path.into())
@@ -475,9 +528,18 @@ fn is_id(word: &str) -> bool {
     word.len() == 8 && word.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
 }
 
-/// Starts it in the background. Says the session's short id.
+/// Starts it in the background. Says the session's id.
 pub async fn launch(plan: &Plan, folder: &Path) -> AppResult<String> {
-    let mut cmd = Tool::Claude.command(&args(plan)).map_err(AppError::Other)?;
+    match Tool::from_id(&plan.tool) {
+        Some(Tool::Claude) => launch_claude(plan, folder).await,
+        Some(Tool::Codex) => launch_codex(plan, folder).await,
+        None => no("Roost can't start that assistant."),
+    }
+}
+
+/// Its command, which knows only what [`ENV`] lets through.
+fn command(tool: Tool, args: &[&OsStr], folder: &Path) -> AppResult<tokio::process::Command> {
+    let mut cmd = tool.command(args).map_err(AppError::Other)?;
     let path = cmd
         .as_std()
         .get_envs()
@@ -488,6 +550,55 @@ pub async fn launch(plan: &Plan, folder: &Path) -> AppResult<String> {
     if let Some(path) = path.or_else(|| std::env::var_os("PATH")) {
         cmd.env("PATH", path);
     }
+    Ok(cmd)
+}
+
+/// Codex's server goes on by itself, and so does the thread on it.
+async fn launch_codex(plan: &Plan, folder: &Path) -> AppResult<String> {
+    let on = ["app-server", "daemon", "start"].map(OsStr::new);
+    // Not in the copy: the server outlives it.
+    let home = dirs::home_dir().unwrap_or_else(std::env::temp_dir);
+    let out = tokio::time::timeout(
+        Duration::from_secs(60),
+        command(Tool::Codex, &on, &home)?.output(),
+    )
+    .await
+    .map_err(|_| AppError::Other("Codex took too long to start.".into()))?
+    .map_err(|e| AppError::Other(format!("Couldn't start Codex: {e}")))?;
+    let mut server = match server::connect().await.map_err(AppError::Other)? {
+        Some(s) => s,
+        None => {
+            let said = String::from_utf8_lossy(&out.stderr);
+            // Lines that begin with a brace are its diary, not for people.
+            let why = said
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty() && !l.starts_with('{'));
+            return no(match why {
+                Some(l) => format!("Codex didn't start: {}", line(l)),
+                None => "Codex didn't start, and didn't say why.".into(),
+            });
+        }
+    };
+    server
+        .start(&plan.folder, folder, &plan.name, &plan.text)
+        .await
+        .map_err(|e| {
+            AppError::Other(if e == server::NOT_TRUSTED {
+                let codex = Tool::Codex.path().unwrap_or_else(|| "codex".into());
+                format!(
+                    "Codex doesn't trust this project yet. Open Terminal in {}, run {} once and answer its question. Then start again.",
+                    plan.folder,
+                    quoted(&codex)
+                )
+            } else {
+                format!("Codex didn't start: {e}")
+            })
+        })
+}
+
+async fn launch_claude(plan: &Plan, folder: &Path) -> AppResult<String> {
+    let mut cmd = command(Tool::Claude, &args(plan), folder)?;
     let out = tokio::time::timeout(Duration::from_secs(60), cmd.output())
         .await
         .map_err(|_| {
@@ -530,16 +641,24 @@ pub fn keep(conn: &Connection, folder: &Path, session: &str, now: i64) -> AppRes
     Ok(())
 }
 
-/// Whether Roost started this session. Says its short id.
+/// Whether Roost started this session. Says its id.
 pub fn ours(conn: &Connection, session: &str) -> AppResult<Option<String>> {
-    Ok(all(conn)?
-        .into_iter()
-        .find(|s| s.is(session))
-        .map(|s| s.session))
+    Ok(of(conn, session)?.map(|s| s.session))
+}
+
+pub fn of(conn: &Connection, session: &str) -> AppResult<Option<Started>> {
+    Ok(all(conn)?.into_iter().find(|s| s.is(session)))
 }
 
 /// Ends the session. Its folder and its conversation stay.
 pub async fn stop(session: &str) -> AppResult<()> {
+    if server::is_id(session) {
+        // Without the server, nothing runs there.
+        return match server::connect().await.map_err(AppError::Other)? {
+            Some(mut s) => s.stop(session).await.map_err(AppError::Other),
+            None => Ok(()),
+        };
+    }
     if !is_id(session) {
         return no("That isn't a session Roost started.");
     }
@@ -586,7 +705,19 @@ pub fn copies(conn: &Connection) -> AppResult<Vec<Copy>> {
         .collect())
 }
 
-/// Whether this copy may go, going by Claude Code's own list. Says the session
+/// A path without links. Of a folder that is gone, the part that is there is
+/// resolved, so that it still counts as inside its parent.
+fn real(path: &Path) -> PathBuf {
+    if let Ok(p) = path.canonicalize() {
+        return p;
+    }
+    match (path.parent(), path.file_name()) {
+        (Some(up), Some(name)) if !up.as_os_str().is_empty() => real(up).join(name),
+        _ => path.to_path_buf(),
+    }
+}
+
+/// Whether this copy may go, going by the tools' own lists. Says the session
 /// to end first: one that Roost started, and that is done for now.
 pub fn free(
     conn: &Connection,
@@ -598,14 +729,13 @@ pub fn free(
     let Some(s) = all(conn)?.into_iter().find(|s| s.folder == folder) else {
         return no("That copy is gone already.");
     };
-    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     let folder = real(Path::new(&s.folder));
     let home = real(&data_dir.join("worktrees"));
     if folder == home || !folder.starts_with(&home) {
         return no("That folder isn't a copy Roost made, so it was left alone.");
     }
     if s.live(list, now) {
-        return no("Claude Code is at work there. Stop it first.");
+        return no(format!("{} is at work there. Stop it first.", s.name()));
     }
     let mut end = None;
     for there in list
@@ -613,7 +743,7 @@ pub fn free(
         .filter(|l| real(Path::new(&l.cwd)).starts_with(&folder) || s.is(&l.session_id))
     {
         if !s.is(&there.session_id) || there.status != "idle" {
-            return no("A session of Claude Code is open there. End it first.");
+            return no("Another session is open there. End it first.");
         }
         end = Some(s.session.clone());
     }
@@ -641,10 +771,43 @@ pub fn remove(conn: &Connection, folder: &str) -> AppResult<()> {
 
 /// What Terminal runs to show a session.
 fn script(claude: &Path, session: &str) -> String {
-    let claude = claude.to_string_lossy().replace('\'', r"'\''");
     format!(
-        "#!/bin/sh\n# Written by Outrein. Opens a session that Roost started.\nexec '{claude}' attach {session}\n"
+        "#!/bin/sh\n# Written by Outrein. Opens a session that Roost started.\nexec {} attach {session}\n",
+        quoted(claude)
     )
+}
+
+/// The same for Codex, which asks where to work when it isn't in the folder.
+fn codex_script(codex: &Path, folder: &Path, session: &str) -> String {
+    format!(
+        "#!/bin/sh\n# Written by Outrein. Opens a session that Roost started.\ncd {}\nexec {} resume {session}\n",
+        quoted(folder),
+        quoted(codex)
+    )
+}
+
+fn quoted(path: &Path) -> String {
+    format!("'{}'", path.to_string_lossy().replace('\'', r"'\''"))
+}
+
+/// Opens what Roost started in Terminal, where it can be answered.
+pub async fn show(data_dir: &Path, s: &Started) -> AppResult<()> {
+    let Some(id) = s.codex() else {
+        return open(data_dir, &s.session).await;
+    };
+    if !server::is_id(id) {
+        return no("That isn't a session Roost started.");
+    }
+    let by_hand = || {
+        AppError::Other(format!(
+            "Open a terminal in {} and run: codex resume {id}",
+            s.folder
+        ))
+    };
+    let codex = Tool::Codex.path().ok_or_else(by_hand)?;
+    in_terminal(data_dir, &codex_script(&codex, Path::new(&s.folder), id))
+        .await
+        .ok_or_else(by_hand)
 }
 
 /// Opens the session in Terminal, where it can be answered.
@@ -654,20 +817,23 @@ pub async fn open(data_dir: &Path, session: &str) -> AppResult<()> {
     }
     let by_hand = || AppError::Other(format!("Open a terminal and run: claude attach {session}"));
     let claude = Tool::Claude.path().ok_or_else(by_hand)?;
+    in_terminal(data_dir, &script(&claude, session))
+        .await
+        .ok_or_else(by_hand)
+}
+
+async fn in_terminal(data_dir: &Path, script: &str) -> Option<()> {
     if !cfg!(target_os = "macos") {
-        return Err(by_hand());
+        return None;
     }
     let at = data_dir.join("roost").join("open-session.command");
-    write_script(&at, &script(&claude, session)).map_err(|_| by_hand())?;
+    write_script(&at, script).ok()?;
     let out = tokio::process::Command::new("/usr/bin/open")
         .args(["-b", "com.apple.Terminal"])
         .arg(&at)
         .output()
         .await;
-    match out {
-        Ok(o) if o.status.success() => Ok(()),
-        _ => Err(by_hand()),
-    }
+    out.is_ok_and(|o| o.status.success()).then_some(())
 }
 
 fn write_script(at: &Path, text: &str) -> std::io::Result<()> {
@@ -683,18 +849,30 @@ fn write_script(at: &Path, text: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Claude Code's own list, asked for now.
+/// The tools' own lists, asked for now. One that isn't installed has none.
+/// When another can't say, neither can this.
 pub async fn list() -> AppResult<Vec<Session>> {
-    claude::sessions().await.map_err(AppError::Other)
+    let mut all = Vec::new();
+    if Tool::Claude.path().is_some() {
+        all = claude::sessions().await.map_err(AppError::Other)?;
+    }
+    all.extend(server::sessions().await.map_err(AppError::Other)?);
+    Ok(all)
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::blank;
+    use super::super::notes::CLAUDE;
     use super::super::notes::tests::Temp;
     use super::super::{Stage, board};
     use super::*;
     use crate::db;
+
+    /// These rules are the same for every assistant.
+    fn plan(conn: &Connection, card: &Card, job: &str) -> AppResult<Plan> {
+        super::plan(conn, card, job, Tool::Claude)
+    }
 
     fn card(kind: &str, number: i64) -> Card {
         Card {
@@ -1043,6 +1221,7 @@ mod tests {
     fn no_more_than_two_at_once_and_one_for_a_card() {
         let of = |card: &str, session: &str, at| Started {
             card: card.into(),
+            tool: CLAUDE.into(),
             job: "build".into(),
             commit: String::new(),
             session: session.into(),
@@ -1166,6 +1345,154 @@ mod tests {
         }
     }
 
+    #[test]
+    fn each_assistant_has_a_copy_of_its_own_and_both_count() {
+        let t = Temp::new();
+        let conn = ready(&t);
+        let data = t.0.join("data");
+        let c = card("issue", 12);
+        let codex = |c: &Card, job: &str| super::plan(&conn, c, job, Tool::Codex);
+        assert!(
+            codex(&c, "build")
+                .unwrap_err()
+                .to_string()
+                .contains("Codex under Connections")
+        );
+        Tool::Codex.choose(&conn, true).unwrap();
+        let mut theirs = c.clone();
+        theirs.mine = false;
+        assert!(
+            codex(&theirs, "build")
+                .unwrap_err()
+                .to_string()
+                .contains("Codex would")
+        );
+
+        let first = plan(&conn, &c, "build").unwrap();
+        let claudes = copy(&conn, &data, &first, 1).unwrap();
+        keep(&conn, &claudes, "60f79f07", 1).unwrap();
+        let p = codex(&c, "build").unwrap();
+        assert!(p.copy.is_none() && p != first);
+        assert_eq!(p.branch, "outrein/12-print-labels-codex");
+        let at = copy(&conn, &data, &p, 2).unwrap();
+        // The branch is the one the person saw, also for a long title.
+        assert_eq!(git::info(&at).branch.as_deref(), Some(p.branch.as_str()));
+        for title in [
+            "Go and sort all of the beans",
+            "Internationalisation of horticulture",
+        ] {
+            let mut long = c.clone();
+            (long.id, long.title) = (title.into(), title.into());
+            let p = codex(&long, "build").unwrap();
+            let at = copy(&conn, &data, &p, 2).unwrap();
+            assert_eq!(git::info(&at).branch.as_deref(), Some(p.branch.as_str()));
+            assert!(p.branch.starts_with("outrein/12-") && p.branch.ends_with("-codex"));
+        }
+        let id = "01a2d0b2-e158-7f30-9fe8-d5414b363993";
+        keep(&conn, &at, id, 2).unwrap();
+        assert_ne!(at, claudes);
+        assert_eq!(codex(&c, "build").unwrap().copy.as_deref(), at.to_str());
+        assert_eq!(
+            plan(&conn, &c, "build").unwrap().copy.as_deref(),
+            claudes.to_str()
+        );
+        // What it is told to sign with is its own name.
+        let text = codex(&checking("issue", 12, "4c1d2e3f5a6b"), "test")
+            .unwrap()
+            .text;
+        assert!(text.contains("<!-- roost:test pass 4c1d2e3 codex -->"));
+
+        let s = of(&conn, id).unwrap().unwrap();
+        assert_eq!((s.codex(), s.name()), (Some(id), "Codex"));
+        assert!(s.made(CODEX, id) && !s.made(CLAUDE, id));
+        let list = [Session {
+            pid: None,
+            session_id: id.into(),
+            cwd: at.to_string_lossy().into(),
+            name: String::new(),
+            status: "waiting".into(),
+            waiting_for: String::new(),
+        }];
+        let later = NEW * 2;
+        let all = super::all(&conn).unwrap();
+        let why = room(&all, &c.id, &list, later).unwrap_err().to_string();
+        assert!(why.contains("Codex is at work on this card"));
+        let why = free(&conn, &data, at.to_str().unwrap(), &list, later).unwrap_err();
+        assert!(why.to_string().contains("Codex is at work there"));
+    }
+
+    #[test]
+    fn codex_is_asked_about_what_roost_started_and_a_hook_adds_the_words() {
+        use super::super::{codex, notes, outside};
+        let t = Temp::new();
+        let conn = ready(&t);
+        let id = "01a2d0b2-e158-7f30-9fe8-d5414b363993";
+        Tool::Codex.choose(&conn, true).unwrap();
+        let started = |id: &str, tool: &str| {
+            conn.execute("INSERT INTO board_starts (folder, card, job, session, branch, at, tool) VALUES (?1, 'roost-7', 'build', ?1, 'b', 0, ?2)", params![id, tool]).unwrap();
+        };
+        started(id, CODEX);
+        started("60f79f07", CLAUDE);
+        let mut list = [Session {
+            pid: None,
+            session_id: id.into(),
+            cwd: "/copy".into(),
+            name: "roost-7 Labels".into(),
+            status: "waiting".into(),
+            waiting_for: "permission prompt".into(),
+        }];
+        let see = || {
+            let rows = outside::rows(&conn, 0, 400_000).unwrap();
+            rows.into_iter()
+                .map(|r| (r.session, r.stage, r.asks))
+                .collect::<Vec<_>>()
+        };
+        let is = |stage: &str, asks: &str| [(id.to_string(), stage.to_string(), asks.to_string())];
+        // Without any hook.
+        codex::keep_started(&conn, &t.0, &list, &[], 100_000).unwrap();
+        assert_eq!(see(), is("waiting", "It asks for your permission"));
+        // A hook that spoke before doesn't put it back to work.
+        let mut n = notes::Note {
+            version: 1,
+            from: CODEX.into(),
+            app: "Codex".into(),
+            id: id.into(),
+            folder: "/copy".into(),
+            title: String::new(),
+            state: notes::State::Working,
+            needs: String::new(),
+            started: 90_000,
+            time: 99_000,
+            pid: None,
+        };
+        outside::from_notes(&conn, &t.0, &mut [n.clone()]).unwrap();
+        assert_eq!(see(), is("waiting", "It asks for your permission"));
+        // On the board it can be opened, and is on its card.
+        n.state = notes::State::Waiting;
+        n.needs = "Run git push".into();
+        n.write(&t.0).unwrap();
+        codex::keep_started(&conn, &t.0, &list, &[n.clone()], 101_000).unwrap();
+        let work = super::super::others(&conn, &t.0, 0, 102_000).unwrap();
+        assert_eq!(
+            (work[0].detail.as_str(), work[0].action.as_deref()),
+            ("Run git push", Some("goTo"))
+        );
+        assert_eq!(
+            card_of(&super::all(&conn).unwrap(), &work[0]),
+            Some("roost-7")
+        );
+        // Stopped, it is done, and the words of its question go.
+        list[0].status = "idle".into();
+        codex::keep_started(&conn, &t.0, &list, &[n], 103_000).unwrap();
+        assert_eq!(see(), is("finished", ""));
+        assert_eq!(notes::all(&t.0)[0].needs, "");
+        // It goes on, and then Codex's server is gone.
+        list[0].status = "busy".into();
+        codex::keep_started(&conn, &t.0, &list, &[], 200_000).unwrap();
+        codex::keep_started(&conn, &t.0, &[], &[], 201_000).unwrap();
+        assert!(see().iter().all(|r| r.1 == "finished") && see().len() == 2);
+    }
+
     #[tokio::test]
     async fn only_an_id_reaches_a_command() {
         assert_eq!(
@@ -1187,6 +1514,30 @@ mod tests {
         write_script(&at, &script(&claude, "60f79f07")).unwrap();
         let out = std::process::Command::new(&at).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout), "attach 60f79f07\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn codex_opens_in_the_folder_of_its_copy() {
+        let t = Temp::new();
+        let (codex, copy) = (t.0.join("it's here").join("codex"), t.0.join("a 'copy'; x"));
+        std::fs::create_dir_all(&copy).unwrap();
+        write_script(&codex, "#!/bin/sh\npwd\necho \"$@\"\n").unwrap();
+        let at = t.0.join("roost/open.command");
+        write_script(&at, &codex_script(&codex, &copy, "ID")).unwrap();
+        let out = std::process::Command::new(&at).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(said.ends_with("/a 'copy'; x\nresume ID\n"), "{said}");
+    }
+
+    #[test]
+    fn an_older_start_was_claude_codes() {
+        let conn = Connection::open_in_memory().unwrap();
+        db::migrate_to(&conn, 67).unwrap();
+        conn.execute("INSERT INTO board_starts (card, job, session, folder, branch, at) VALUES ('roost-1', 'test', '60f79f07', '/copy', 'b', 5)", []).unwrap();
+        db::migrate(&conn).unwrap();
+        let s = &all(&conn).unwrap()[0];
+        assert_eq!((s.tool.as_str(), s.job.as_str()), (CLAUDE, "test"));
     }
 
     #[test]

@@ -1156,6 +1156,8 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         SELECT folder, card, 'build', session, branch, at, stopped FROM board_starts;
     DROP TABLE board_starts;
     ALTER TABLE board_starts_by_copy RENAME TO board_starts;",
+    // v68: Codex can be started too. Every start before was Claude Code's.
+    "ALTER TABLE board_starts ADD COLUMN tool TEXT NOT NULL DEFAULT 'claude-code';",
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

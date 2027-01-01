@@ -3672,25 +3672,33 @@ fn board_now(state: &AppState, day_start: i64) -> AppResult<roost::board::Board>
     roost::board::board(&conn, &state.data_dir, work, day_start)
 }
 
-/// What starting Claude Code on a card would do. It starts nothing.
+/// What starting an assistant on a card would do. It starts nothing.
 #[tauri::command]
 async fn roost_start_plan(
     app: tauri::AppHandle,
     card: String,
     job: String,
+    tool: String,
 ) -> AppResult<roost::start::Plan> {
-    on_worker(app, move |state| start_plan(state, &card, &job)).await
+    on_worker(app, move |state| start_plan(state, &card, &job, &tool)).await
 }
 
-fn start_plan(state: &AppState, card: &str, job: &str) -> AppResult<roost::start::Plan> {
+fn start_plan(
+    state: &AppState,
+    card: &str,
+    job: &str,
+    tool: &str,
+) -> AppResult<roost::start::Plan> {
+    let tool = roost::tools::Tool::from_id(tool)
+        .ok_or_else(|| AppError::Other("Roost can't start that assistant.".into()))?;
     let day = chrono::Utc::now().timestamp_millis();
     let board = board_now(state, day)?;
     let found = board.cards.iter().find(|c| c.id == card);
     let found = found.ok_or_else(|| AppError::Other("That card is gone.".into()))?;
-    roost::start::plan(&state.db.lock().unwrap(), found, job)
+    roost::start::plan(&state.db.lock().unwrap(), found, job, tool)
 }
 
-/// Starts Claude Code on a card. `plan` is what the person just saw, and when
+/// Starts an assistant on a card. `plan` is what the person just saw, and when
 /// it isn't what would happen now, nothing starts.
 #[tauri::command]
 async fn roost_start(
@@ -3706,7 +3714,7 @@ async fn roost_start(
     let list = start::list().await?;
     let now = chrono::Utc::now().timestamp_millis();
     let plan = on_worker(app.clone(), move |state| {
-        if start_plan(state, &plan.card, &plan.job)? != plan {
+        if start_plan(state, &plan.card, &plan.job, &plan.tool)? != plan {
             return Err(AppError::Other(
                 "The card changed. Look at what would start now, and press Start again.".into(),
             ));
@@ -3922,15 +3930,13 @@ async fn roost_set_tool(app: tauri::AppHandle, id: String, on: bool) -> AppResul
 #[tauri::command]
 async fn roost_go_to(app: tauri::AppHandle, source: String, session: String) -> AppResult<()> {
     let dir = app.state::<AppState>().data_dir.clone();
-    if source == roost::notes::CLAUDE {
-        let id = session.clone();
-        let ours = on_worker(app, move |state| {
-            roost::start::ours(&state.db.lock().unwrap(), &id)
-        });
-        // It runs without a window, so it gets one.
-        if let Some(id) = ours.await? {
-            return roost::start::open(&dir, &id).await;
-        }
+    let id = session.clone();
+    let ours = on_worker(app, move |state| {
+        roost::start::of(&state.db.lock().unwrap(), &id)
+    });
+    // It runs without a window, so it gets one.
+    if let Some(s) = ours.await?.filter(|s| s.tool == source) {
+        return roost::start::show(&dir, &s).await;
     }
     roost::tools::go_to(&dir, &source, &session).await
 }
@@ -3993,6 +3999,40 @@ async fn watch_tool(app: tauri::AppHandle, tool: roost::tools::Tool) {
                     .and_then(|()| roost::codex::keep(&conn, &list))
             }
         };
+        if let Err(e) = kept {
+            eprintln!("roost: {e}");
+        }
+    }
+}
+
+/// Asks Codex how the threads are that Roost started, for as long as the app
+/// is open. Its hooks may not say so: the person has to allow them first.
+async fn watch_started(app: tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    let dir = state.data_dir.clone();
+    let mut last: Option<std::time::Instant> = None;
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let every = if roost::tools::on_screen() { 3 } else { 15 };
+        if last.is_some_and(|l| l.elapsed().as_secs() < every) {
+            continue;
+        }
+        last = Some(std::time::Instant::now());
+        let any = {
+            let conn = state.db.lock().unwrap();
+            roost::tools::Tool::Codex.is_on(&conn).unwrap_or(false)
+                && roost::start::all(&conn).is_ok_and(|all| all.iter().any(|s| s.codex().is_some()))
+        };
+        if !any {
+            continue;
+        }
+        let asked = chrono::Utc::now().timestamp_millis();
+        let Ok(list) = roost::server::sessions().await else {
+            continue;
+        };
+        let conn = state.db.lock().unwrap();
+        let kept = roost::reporters::notes(&conn, &dir)
+            .and_then(|all| roost::codex::keep_started(&conn, &dir, &list, &all, asked));
         if let Err(e) = kept {
             eprintln!("roost: {e}");
         }
@@ -8793,6 +8833,7 @@ pub fn run() {
                 tauri::async_runtime::spawn(watch_tool(app.handle().clone(), tool));
             }
             tauri::async_runtime::spawn(watch_github(app.handle().clone()));
+            tauri::async_runtime::spawn(watch_started(app.handle().clone()));
             tauri::async_runtime::spawn(watch_issues(app.handle().clone()));
             app.manage(OpenedRecipeFiles(Mutex::new(Vec::new())));
             app.manage(updater::PendingUpdate::default());

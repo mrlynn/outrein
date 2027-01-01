@@ -21,7 +21,7 @@ use super::github::{self, Pull, address, time};
 use super::own::{self, Own};
 use super::proof::{self, Proof};
 use super::start::{self, Started};
-use super::tools::Tool;
+use super::tools;
 use super::{
     OUTREIN, Project, Stage, Who, Work, belongs_to_origin, projects, reporters, repository,
 };
@@ -144,8 +144,8 @@ pub struct Board {
     pub choices: Vec<Choice>,
     /// The projects a card can be for.
     pub projects: Vec<Place>,
-    /// Whether Claude Code can be started from a card.
-    pub can_start: bool,
+    /// The assistants that can be started from a card.
+    pub can_start: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -668,8 +668,19 @@ pub fn board(
         crew: crew(conn, data_dir)?,
         choices: choices(conn)?,
         projects: places(conn)?,
-        can_start: Tool::Claude.is_on(conn)?,
+        can_start: starters(conn)?,
     })
+}
+
+/// Who can be started from a card.
+fn starters(conn: &Connection) -> AppResult<Vec<String>> {
+    let mut on = Vec::new();
+    for tool in tools::ALL {
+        if tool.is_on(conn)? {
+            on.push(tool.id().to_string());
+        }
+    }
+    Ok(on)
 }
 
 /// A session, with the repository and the branch it works on.
