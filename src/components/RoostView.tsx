@@ -328,6 +328,17 @@ export function RoostView({
   const answer = async (w: RoostWork, yes: boolean) => {
     setBusy(w.id);
     try {
+      if (w.ask) {
+        setMiss(null);
+        setNote("");
+        // Said when it didn't arrive, and the next look doesn't clear that.
+        const missed = fixture ? null : await api.roostAnswer(w.ask.id, yes).then(() => null, plain);
+        if (missed) setMiss(missed);
+        else setNote(yes ? `Allowed once: ${w.title}` : `Said no: ${w.title}`);
+        if (fixture) setWork((cur) => (cur ?? []).map((x) => (x.id === w.id ? { ...x, ask: null, stage: "working", since: null } : x)));
+        else if (view === "today") await look();
+        return;
+      }
       if (fixture) setWork((cur) => (cur ?? []).filter((x) => x.id !== w.id));
       else await answerNeed(w, yes);
       setNote(answered(w, yes));
@@ -407,7 +418,7 @@ export function RoostView({
             </SectionHeader>
             <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0.75, borderRadius: `${radius.lg}px`, bgcolor: cssVar.elevated, boxShadow: cssVar.shadowCard }}>
               {shown.map((w) => (
-                <NeedRow key={w.id} work={w} now={now} busy={busy === w.id} onOpen={canOpen(w) ? () => open(w) : undefined} onAnswer={(yes) => void answer(w, yes)} />
+                <NeedRow key={w.id} work={w} now={now} busy={busy === w.id} onOpen={canOpen(w) ? () => open(w) : undefined} onAnswer={(yes) => void answer(w, yes)} onAsk={(yes) => void answer(w, yes)} />
               ))}
               {!shown.length && (
                 <Typography component="li" sx={{ ...NOTE, px: 1.5, py: 1.5 }}>

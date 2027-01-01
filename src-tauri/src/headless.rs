@@ -56,6 +56,7 @@ const COMMANDS: &[&str] = &[
     "listen",
     "companion",
     "note",
+    "answer",
     "import",
     "recipe",
     "backup",
@@ -652,6 +653,13 @@ enum Command {
         /// The tool's process, so that Roost can find its window.
         #[arg(long)]
         pid: Option<String>,
+    },
+    /// Wait for your answer in Roost to what another tool asks, read from a
+    /// hook's stdin. The plugin Outrein adds to Claude Code for this runs it.
+    /// Prints the answer for the tool, or nothing. See docs/roost.md.
+    Answer {
+        /// The tool: claude-code.
+        from: String,
     },
     /// Import chats from a ChatGPT or Claude export. --dry-run writes nothing.
     Import(ImportCmd),
@@ -1336,7 +1344,7 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         Command::Route(_) => "route",
         Command::Listen(_) => "listen",
         Command::Companion => "companion",
-        Command::Note { .. } => "note",
+        Command::Note { .. } | Command::Answer { .. } => "note",
         Command::Import(_) => "import",
         Command::Recipe(_) => "recipe",
         Command::Backup(_) => "backup",
@@ -1368,6 +1376,12 @@ fn run_cli(args: Vec<OsString>) -> i32 {
         // A hook must not fail, so a number that isn't one is let go.
         let pid = pid.as_deref().and_then(|p| p.parse().ok());
         crate::roost::notes::take(&dir, from, pid, std::io::stdin());
+        return 0;
+    }
+    if let Command::Answer { from } = &cli.command {
+        if from == crate::roost::notes::CLAUDE {
+            crate::roost::answer::wait(&dir, std::io::stdin(), std::io::stdout());
+        }
         return 0;
     }
     // The fitness harness runs a tune-lane candidate with its settings in a
@@ -1474,7 +1488,9 @@ async fn dispatch(state: &AppState, command: Command, out: Out) -> AppResult<Out
         Command::Listen(cmd) => Box::pin(run_listen(state, cmd, out)).await,
         Command::Companion => Box::pin(run_companion(state)).await,
         // Handled in run_cli before the data opens.
-        Command::Note { .. } => Err(AppError::Other("note needs no app data".into())),
+        Command::Note { .. } | Command::Answer { .. } => {
+            Err(AppError::Other("note needs no app data".into()))
+        }
         Command::Import(cmd) => run_import(state, cmd),
         Command::Recipe(cmd) => run_recipe(state, cmd),
         Command::Backup(cmd) => run_backup(state, cmd).await,
@@ -3619,6 +3635,19 @@ mod tests {
 
     fn os(args: &[&str]) -> Vec<OsString> {
         args.iter().map(OsString::from).collect()
+    }
+
+    /// One that is left out would open a window instead.
+    #[test]
+    fn every_command_runs_without_a_window() {
+        use clap::CommandFactory;
+        for c in Cli::command().get_subcommands() {
+            let name = c.get_name().to_string();
+            assert!(
+                wants_cli(&["outrein".into(), name.clone().into()]),
+                "{name}"
+            );
+        }
     }
 
     #[test]

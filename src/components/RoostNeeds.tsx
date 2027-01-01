@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, type RoostWork } from "../api";
-import { cssVar, radius, typeScale } from "../design/tokens";
+import { cssVar, radius, space, typeScale } from "../design/tokens";
 import { birdName, canOpen, midnight, needs, waited, yesWord } from "../ui/roost";
 import { ErrorState, ListRow } from "./design";
+import { RoostAskBox } from "./RoostAsk";
 import { RoostToken } from "./RoostToken";
 
 const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2 } as const;
@@ -25,15 +26,16 @@ export const answered = (w: RoostWork, yes: boolean) =>
 /** Another tool's work is answered over there. */
 export const goToNeed = (w: RoostWork): Promise<void> => (w.link ? openUrl(w.link) : api.roostGoTo(w.source, w.session!));
 
-export function NeedRow({ work, now, busy, onOpen, onAnswer }: { work: RoostWork; now: number; busy: boolean; onOpen?: () => void; onAnswer: (yes: boolean) => void }) {
+export function NeedRow({ work, now, busy, onOpen, onAnswer, onAsk }: { work: RoostWork; now: number; busy: boolean; onOpen?: () => void; onAnswer: (yes: boolean) => void; /** Only in Roost itself. Without it, a command is answered over there. */ onAsk?: (yes: boolean) => void }) {
   const time = waited(work, now);
   const yes = yesWord(work);
+  const ask = onAsk ? work.ask : null;
   return (
     <ListRow label={work.title} onOpen={onOpen}>
       <RoostToken who={work.who} app={work.app} size={34} />
       <Box sx={{ flex: "1 1 18rem", minWidth: 0 }}>
         <Typography sx={{ ...CUT, fontSize: typeScale.body, fontWeight: 600, lineHeight: 1.4 }}>{work.title}</Typography>
-        <Typography sx={{ ...NOTE, color: cssVar.label, overflowWrap: "anywhere" }}>{work.detail}</Typography>
+        <Typography sx={{ ...NOTE, color: cssVar.label, overflowWrap: "anywhere" }}>{ask ? `${work.app} wants to run this command:` : work.detail}</Typography>
         <Typography sx={NOTE}>{[birdName(work), work.projectName].filter(Boolean).join(" · ")}</Typography>
       </Box>
       <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.5, ml: "auto", minHeight: 34, "& button": { whiteSpace: "nowrap" } }}>
@@ -56,6 +58,12 @@ export function NeedRow({ work, now, busy, onOpen, onAnswer }: { work: RoostWork
           </Button>
         )}
       </Box>
+      {ask && (
+        // Under the words of the row, past the token.
+        <Box sx={{ flex: "1 1 100%", minWidth: 0, pl: { xs: 0, sm: `${34 + space[3]}px` } }}>
+          <RoostAskBox key={ask.id} ask={ask} app={work.app!} busy={busy} onAnswer={onAsk!} />
+        </Box>
+      )}
     </ListRow>
   );
 }

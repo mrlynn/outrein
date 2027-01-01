@@ -68,6 +68,7 @@ pub fn statuses(conn: &Connection, data_dir: &Path) -> AppResult<Vec<Status>> {
             last,
             reports: true,
             alerts: alerts::wanted(conn, &id)?,
+            answers: None,
             id,
         });
     }

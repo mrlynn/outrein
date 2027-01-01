@@ -52,7 +52,7 @@ function status(t: RoostTool, now: number): string {
   return `${t.choice === "off" ? "Turned off" : "Not shown yet"}. Nothing from it is read.${last}`;
 }
 
-function Source({ tool: t, now, busy, choose, tell }: { tool: RoostTool; now: number } & Pick<Tools, "busy" | "choose" | "tell">) {
+function Source({ tool: t, now, busy, choose, tell, answers }: { tool: RoostTool; now: number } & Pick<Tools, "busy" | "choose" | "tell" | "answers">) {
   const on = t.choice === "on";
   const setUp = !t.found || !t.choice;
   return (
@@ -72,6 +72,20 @@ function Source({ tool: t, now, busy, choose, tell }: { tool: RoostTool; now: nu
             control={<Switch size="small" checked={t.alerts} onChange={(_, next) => void tell(t.id, next)} />}
             label={t.id === "github" ? "Notify me when a pull request needs me" : `Notify me when ${t.name} waits for me`}
           />
+        )}
+        {on && t.plugin && typeof t.answers === "boolean" && (
+          <>
+            <FormControlLabel
+              sx={{ display: "flex", ml: -0.75, mr: 0, "& .MuiFormControlLabel-label": { ...NOTE, color: cssVar.label } }}
+              control={<Switch size="small" checked={t.answers} disabled={!!busy} onChange={(_, next) => void answers(t.id, next)} />}
+              label={`Let me allow or deny ${t.name}'s commands in Roost`}
+            />
+            <Typography sx={NOTE}>
+              {t.answers
+                ? "Roost shows the whole command, and only your click answers it. Claude Code asks you too, and the first answer counts. Sessions that were already open need to be started again."
+                : `This adds a second small plugin to ${t.name}. Roost never answers by itself, and ${t.name} still asks you too.`}
+            </Typography>
+          </>
         )}
         {setUp && (
           <Box component="ol" aria-label={`Set up ${t.name}`} sx={STEPS}>
@@ -98,7 +112,7 @@ function Source({ tool: t, now, busy, choose, tell }: { tool: RoostTool; now: nu
 }
 
 /** Everything Roost can show, with a way to turn each on or off and to add more. */
-export function RoostConnections({ tools, busy, error, choose, tell, heard, folder: known, copies, now = Date.now(), onBack }: Tools & { heard: Set<string>; folder?: string; copies?: RoostCopy[]; now?: number; onBack: () => void }) {
+export function RoostConnections({ tools, busy, error, choose, tell, answers, heard, folder: known, copies, now = Date.now(), onBack }: Tools & { heard: Set<string>; folder?: string; copies?: RoostCopy[]; now?: number; onBack: () => void }) {
   const [folder, setFolder] = useState(known ?? "");
   const [copied, setCopied] = useState("");
   useEffect(() => {
@@ -119,7 +133,7 @@ export function RoostConnections({ tools, busy, error, choose, tell, heard, fold
         {error && <ErrorState>{error}</ErrorState>}
         <Box component="ul" aria-label="Sources" sx={{ listStyle: "none", m: 0, p: 0, borderRadius: `${radius.lg}px`, bgcolor: cssVar.elevated, boxShadow: cssVar.shadowCard }}>
           {tools.map((t) => (
-            <Source key={t.id} tool={{ ...t, heard: t.heard || heard.has(t.id) }} now={now} busy={busy} choose={choose} tell={tell} />
+            <Source key={t.id} tool={{ ...t, heard: t.heard || heard.has(t.id) }} now={now} busy={busy} choose={choose} tell={tell} answers={answers} />
           ))}
         </Box>
         {!notifyEnabled() && tools.some((t) => t.choice === "on" && t.alerts) && (

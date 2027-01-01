@@ -15,13 +15,14 @@ use std::time::Duration;
 use rusqlite::Connection;
 use serde::Deserialize;
 
+use super::answer;
 use super::notes::{self, CLAUDE, Note};
 use super::outside::{self, Now, Seen};
 use super::tools::Tool;
 use crate::error::AppResult;
 
 /// How long the list may lag behind a hook.
-const SETTLES: i64 = 2_000;
+pub(super) const SETTLES: i64 = 2_000;
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -78,9 +79,18 @@ fn title(s: &Session) -> String {
     }
 }
 
+const PERMISSION: &str = "permission prompt";
+
+/// Whether it stands still for a yes or a no.
+pub(super) fn wants_permission(s: &Session) -> bool {
+    s.status == "waiting" && s.waiting_for == PERMISSION
+}
+
+pub(super) const ASKS_PERMISSION: &str = "It asks for your permission";
+
 pub(super) fn asks(s: &Session) -> &'static str {
     match s.waiting_for.as_str() {
-        "permission prompt" => "It asks for your permission",
+        PERMISSION => ASKS_PERMISSION,
         "input needed" => "It has a question for you",
         _ => "It waits for you",
     }
@@ -102,6 +112,7 @@ pub fn keep(
     asked: i64,
     at: i64,
 ) -> AppResult<()> {
+    answer::settle(list, asked);
     *pids().lock().unwrap() = list
         .iter()
         .filter_map(|s| Some((s.session_id.clone(), s.pid?)))

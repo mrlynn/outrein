@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { api, type Message } from "../api";
-import { ROOST_OUTSIDE, ROOST_WORK } from "../ui/roostFixture";
+import { ROOST_ASK, ROOST_OUTSIDE, ROOST_WORK } from "../ui/roostFixture";
 import { MessageList } from "./MessageList";
 
 afterEach(() => vi.restoreAllMocks());
@@ -47,4 +47,13 @@ it("has nothing under other answers", () => {
   show([msg("1", "user", "Hello"), msg("2", "assistant", "Hi.")]);
   expect(screen.queryByRole("group", { name: "What needs you now" })).toBeNull();
   expect(feed).not.toHaveBeenCalled();
+});
+
+it("never lets a command be answered in a chat", async () => {
+  vi.spyOn(api, "roostFeed").mockResolvedValue([ROOST_ASK]);
+  show(asked(1));
+  const card = within(await screen.findByRole("group", { name: "What needs you now" }));
+  expect(await card.findByText(ROOST_ASK.detail)).toBeTruthy();
+  expect(card.getByRole("button", { name: "Go to it" })).toBeTruthy();
+  expect(card.queryByRole("button", { name: /Allow|^No$|command/ })).toBeNull();
 });

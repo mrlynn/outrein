@@ -25,11 +25,12 @@ for (const scheme of ["light", "dark"]) {
     ["codex", "roost-codex", "Start Codex?", 900],
     ["proof", "roost-proof", "Faster search", 1130],
     ["ask", "what-needs-me", "What needs me", 860],
+    ["answer", "roost-answer", "Three things need you", 980],
   ]) {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2, colorScheme: scheme });
     await page.goto(`${BASE}/?preview=1&scheme=${scheme}#${screen}`);
     await page.getByRole("heading", { name: title }).waitFor({ timeout: 15000 });
-    await page.waitForTimeout(900);
+    await page.waitForTimeout(1400);
     const png = join(here, `${name}-${scheme}.png`);
     await page.screenshot({ path: png });
     execFileSync("python3", ["-c", "import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[1][:-3] + 'webp', quality=86)", png]);

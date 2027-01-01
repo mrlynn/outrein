@@ -8,6 +8,7 @@ import { cssVar, typeScale } from "../design/tokens";
 import { duration } from "../ui/activityFeed";
 import { canOpen, yesWord } from "../ui/roost";
 import { proof, waits } from "../ui/roostBoard";
+import { RoostAskButton } from "./RoostAsk";
 import { RoostToken } from "./RoostToken";
 
 /** What a card can do with the work on it. */
@@ -98,9 +99,10 @@ export function CardActions({ card, busy, onOpen, onAnswer, onLink, onStop, onFi
   const session = wait?.work ?? card.work.find((w) => w.stage === "working");
   const pull = card.pulls.find((p) => p.waiting) ?? card.pulls[0];
   const yes = wait?.work ? yesWord(wait.work) : null;
+  const ask = wait?.work?.ask ?? null;
   if (!yes && !(session && canOpen(session)) && !(pull && card.column !== "done")) return null;
   return (
-      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, ml: yes ? 0 : -1, "& button": { minWidth: 0, px: 1, whiteSpace: "nowrap" } }}>
+      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, ml: yes || ask ? 0 : -1, "& button": { minWidth: 0, px: 1, whiteSpace: "nowrap" } }}>
         {yes && (
           <Button size="small" variant="contained" disabled={busy === wait!.work!.id} onClick={() => onAnswer(wait!.work!, true)}>
             {yes}
@@ -111,6 +113,7 @@ export function CardActions({ card, busy, onOpen, onAnswer, onLink, onStop, onFi
             Deny
           </Button>
         )}
+        {ask && <RoostAskButton work={wait!.work!} busy={busy === wait!.work!.id} onAnswer={(y) => onAnswer(wait!.work!, y)} />}
         {session && canOpen(session) && (
           <Button size="small" onClick={() => onOpen(session)}>
             {session.action === "goTo" ? "Go to it" : "Open"}

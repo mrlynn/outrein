@@ -66,7 +66,7 @@ pub fn dir(data_dir: &Path) -> PathBuf {
     data_dir.join("roost").join("notes")
 }
 
-fn plain_id(s: &str) -> bool {
+pub(super) fn plain_id(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 80
         && s.chars()
@@ -74,7 +74,7 @@ fn plain_id(s: &str) -> bool {
 }
 
 /// One line of at most `max` characters, without control characters.
-fn line(s: &str, max: usize) -> String {
+pub(super) fn line(s: &str, max: usize) -> String {
     let words: Vec<&str> = s
         .split(|c: char| c.is_whitespace() || c.is_control())
         .filter(|w| !w.is_empty())

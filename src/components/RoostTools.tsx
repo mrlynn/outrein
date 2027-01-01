@@ -44,7 +44,16 @@ export function useRoostTools(active: boolean, often: boolean, fixture?: RoostTo
     await api.roostSetAlerts(id, on).catch((e) => setError(String(e).replace(/^Error: /, "")));
     await look();
   };
-  return { tools, busy, error, choose, tell };
+  /** Lets Claude Code's commands be allowed or denied in Roost. */
+  const answers = async (id: string, on: boolean) => {
+    if (fixture) return setTools((all) => all.map((t) => (t.id === id ? { ...t, answers: on } : t)));
+    setBusy(id);
+    setError(null);
+    await api.roostSetAnswers(on).catch((e) => setError(String(e).replace(/^Error: /, "")));
+    await look();
+    setBusy(null);
+  };
+  return { tools, busy, error, choose, tell, answers };
 }
 
 export type Tools = ReturnType<typeof useRoostTools>;

@@ -4,7 +4,7 @@
 
 It shows Outrein's own work, Claude Code's and Codex's sessions and your pull requests on GitHub when you turn them on, and any tool that leaves [notes](#notes-from-other-tools).
 
-Preview: `?preview=1#roost`, `?preview=1#roost-board`, `?preview=1#roost-card`, `?preview=1#roost-others`, `?preview=1#roost-connections`, `?preview=1#roost-quiet`, `?preview=1#what-needs-me`.
+Preview: `?preview=1#roost`, `?preview=1#roost-board`, `?preview=1#roost-card`, `?preview=1#roost-others`, `?preview=1#roost-answer`, `?preview=1#roost-connections`, `?preview=1#roost-quiet`, `?preview=1#what-needs-me`.
 
 ## Today
 
@@ -72,7 +72,7 @@ It then works in the background, in a separate copy of the project (a Git worktr
 
 - **Claude Code edits files in its copy by itself, and asks you before it runs a command, pushes or opens a pull request.** It also makes and moves files there without asking. Commands you already allow in Claude Code's own settings run without a question.
 - **Codex edits files and runs commands by itself, locked in its copy.** See [below](#what-codex-may-do).
-- **Go to it** opens the session in Terminal, where you answer. Roost never answers for you.
+- **Go to it** opens the session in Terminal, where you answer. You can also [answer Claude Code from Roost](#answering-claude-code-from-roost). Roost never answers by itself.
 - **Stop** ends the session. Its files and its conversation stay, and another **Start** goes on in the same copy.
 - It goes on when you quit Outrein, and it uses your Claude or Codex plan.
 - Each assistant has a copy of its own. Codex's branches end in `-codex`.
@@ -163,7 +163,7 @@ To set up:
 
 When the `claude` or `codex` command is on this Mac, Roost asks once for each whether to show it. The `codex` inside the ChatGPT app counts too. **Show** adds a small plugin, `outrein-roost`, to that tool. Its hooks run when you send a message, when the tool needs your permission, and when it finishes. They run `outrein note`, which writes a [note](#notes-from-other-tools). That is how Roost can show the command or question itself.
 
-**Go to it** brings forward the app the session runs in. Permission is given in the tool itself, never from Roost. **Turn off**, under Connections, removes the plugin and its notes, and hides the sessions.
+**Go to it** brings forward the app the session runs in. Permission is given in the tool itself, or for Claude Code's commands [in Roost](#answering-claude-code-from-roost) when you turn that on. **Turn off**, under Connections, removes the plugin and its notes, and hides the sessions.
 
 What you say in a session isn't kept. A command or question that waits for you is kept in the note until the wait is over, readable only by your account. It is never in the database or a backup. Nothing leaves the Mac.
 
@@ -172,6 +172,22 @@ What you say in a session isn't kept. A command or question that waits for you i
 Outrein also asks `claude agents --json` which sessions are open and whether each works, waits or is idle. It asks every 3 seconds while Roost is on screen or something waits, and every 15 seconds otherwise.
 
 Sessions that were already open need to be started again before the plugin works in them. Until then Roost says only that they wait. Roost can't see Claude Code's question about trusting a new folder.
+
+### Answering Claude Code from Roost
+
+Under **Connections**, **Let me allow or deny Claude Code's commands in Roost** is off until you turn it on. It adds a second small plugin, `outrein-roost-answers`, so start sessions again that were already open.
+
+When Claude Code then asks to run a command, Roost shows all of it, the folder, and what Claude Code says it is for, with **Allow once** and **No**. Claude Code shows its own question too. You can answer in either place, and the first answer counts. After a **No**, Claude Code goes on without that command.
+
+On the board, **See the command** on the card opens the same question.
+
+- **Roost only passes on your click.** It never answers by itself or after some time, and there is no "always allow". The chat, notifications, the menu bar, Quick Ask and the phone app can't answer. A key press can't allow either, so with the keyboard you answer in Claude Code.
+- **Each answer is for one request.** Roost sends a yes or a no, never a command. It first asks Claude Code whether that session still waits for your permission. The buttons start to work a second after the question appears.
+- **Your rules still win.** What Claude Code's settings forbid stays forbidden after a yes.
+- **Some things you answer in Claude Code:** edits, questions with choices, plans and other tools, a command over 1,500 characters or 30 lines, one with hidden or unusual blank characters, and one that asks to leave Claude Code's sandbox.
+- **When Outrein is closed**, nothing is answered, and Claude Code keeps asking by itself.
+
+The command is kept in memory while it waits, and in the [note](#notes-from-other-tools) as before. Answers are never in a file. A program that already runs as you, with access to all your files, could interfere with this, just as it could change Claude Code's own settings.
 
 ### Codex
 
@@ -246,6 +262,8 @@ Other tools' part is in `outside_work` (migration 61), one row for each stretch 
 `roost_board` puts the same work on cards (`src-tauri/src/roost/board.rs`), with the issues it asks GitHub for. `cards` decides the column and what belongs together. The cards under Ready are in `board_ready` (migration 62), and the assistants that were chosen in `board_crew` (migration 63). `src/ui/roostBoard.ts` works out what each card says.
 
 `alerts.rs` decides which waits are told, and keeps the list for the menu bar. The loop that watches the live jobs asks it every 2 seconds and sends `roost-waiting` to the window, which shows the notification. The switches are the settings `roost_alert:<source>`.
+
+`answer.rs` passes your yes or no to Claude Code. Its plugin runs `outrein answer claude-code`, which connects to a socket of the open app (`roost/ask/s` in the data folder, for your account only), says what is asked, and prints the answer that comes back for Claude Code to read.
 
 `ask.rs` notices the question and words the answer, and `RoostNeeds.tsx` shows the waits under it.
 

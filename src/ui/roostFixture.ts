@@ -28,6 +28,7 @@ const work = (w: Partial<RoostWork> & Pick<RoostWork, "id" | "title" | "stage">)
   endedAt: null,
   action: null,
   askId: null,
+  ask: null,
   recipeRunId: null,
   terminal: false,
   session: null,
@@ -39,8 +40,10 @@ const claude = (w: Parameters<typeof work>[0]) => work({ source: "claude-code", 
 
 const codex = (w: Parameters<typeof work>[0]) => claude({ source: "codex", app: "Codex", ...w });
 
-const tool = (id: string, name: string, choice: RoostTool["choice"]): RoostTool => ({ id, name, found: true, choice, plugin: !!choice, heard: !!choice, last: choice ? at(14, 11) : null, reports: false, alerts: id !== "github" });
+const tool = (id: string, name: string, choice: RoostTool["choice"]): RoostTool => ({ id, name, found: true, choice, plugin: !!choice, heard: !!choice, last: choice ? at(14, 11) : null, reports: false, alerts: id !== "github", answers: null });
 export const ROOST_TOOLS = [tool("claude-code", "Claude Code", "on"), tool("codex", "Codex", "on"), tool("github", "GitHub", "on")];
+/** Claude Code, once its commands can be answered in Roost. */
+export const ROOST_TOOLS_ANSWERS = ROOST_TOOLS.map((t) => (t.id === "claude-code" ? { ...t, answers: true } : t));
 /** One of each: shown, not asked yet, not here, and one that joined by itself. */
 export const ROOST_TOOLS_MIXED: RoostTool[] = [
   tool("claude-code", "Claude Code", "on"),
@@ -52,6 +55,12 @@ export const ROOST_TOOLS_NEW = [tool("claude-code", "Claude Code", ""), tool("co
 
 const pull = (w: Parameters<typeof work>[0]) =>
   work({ source: "github", app: "GitHub", kind: "pullRequest", chatId: null, action: "link", link: `https://github.com/you/repo/pull/${w.id}`, ...w });
+
+/** A command of Claude Code's that can be answered in Roost. */
+export const ROOST_ASK: RoostWork = claude({
+  id: "c1", title: "Session in seed-catalog", detail: "Run npm run migrate -- --dry-run", stage: "waiting", ...GARDEN, startedAt: at(12, 40), since: at(14, 2), action: "goTo",
+  ask: { id: "q1", command: "npm run migrate -- --dry-run &&\n  git diff --stat", folder: "/Users/you/code/seed-catalog", reason: "Check what the migration would change" },
+});
 
 /** The same day with Claude Code, Codex and GitHub shown. */
 export const ROOST_OUTSIDE: RoostWork[] = [
