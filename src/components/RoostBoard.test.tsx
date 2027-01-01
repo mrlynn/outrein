@@ -8,6 +8,9 @@ const calls = {
   roostFeed: vi.fn(() => Promise.resolve([])),
   roostBoard: vi.fn(),
   roostCardReady: vi.fn((_card: string, _ready: boolean) => Promise.resolve()),
+  roostSaveCard: vi.fn((_number: number | null, _title: string, _note: string, _project: string | null) => Promise.resolve(4)),
+  roostFinishCard: vi.fn((_number: number, _done: boolean) => Promise.resolve()),
+  roostDeleteCard: vi.fn((_number: number) => Promise.resolve()),
   roostChooseCrew: vi.fn((_card: string, _job: string, _who: string[]) => Promise.resolve()),
   activitySeen: vi.fn(() => Promise.resolve()),
   roostTools: vi.fn(() => Promise.resolve([])),
@@ -169,9 +172,48 @@ describe("Roost's board", () => {
     expect(card.getByText("Reviewed before it changed")).toBeTruthy();
   });
 
+  it("writes a card, and says so when that fails", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("oh.roostView", "board");
+    render(<RoostView {...handlers()} />);
+    await user.click(await screen.findByRole("button", { name: "New card" }));
+    const dialog = within(screen.getByRole("dialog", { name: "New card" }));
+    const add = dialog.getByRole("button", { name: "Add the card" }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    await user.type(dialog.getByRole("textbox", { name: /What should be done/ }), " Water butt ");
+    await user.type(dialog.getByRole("textbox", { name: "Details" }), "Two of them");
+    calls.roostSaveCard.mockRejectedValueOnce(new Error("The disk is full."));
+    await user.click(add);
+    expect((await dialog.findByRole("alert")).textContent).toBe("The disk is full.");
+    await user.click(add);
+    expect(calls.roostSaveCard).toHaveBeenLastCalledWith(null, "Water butt", "Two of them", null);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("copies, finishes and deletes a card of your own", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("oh.roostView", "board");
+    render(<RoostView {...handlers()} />);
+    await user.click(await screen.findByRole("button", { name: "Move to Ready: Share a garden plan by link" }));
+    expect(calls.roostCardReady).toHaveBeenCalledWith("roost-3", true);
+    await user.click(await screen.findByRole("button", { name: "Share a garden plan by link" }));
+    await user.click(screen.getByRole("button", { name: "Copy the task to build it" }));
+    const text = await navigator.clipboard.readText();
+    expect(text).toContain("It has to print on one sheet.");
+    expect(text).toContain("`roost-3-share-a-garden-plan-by-link`");
+    expect(text).not.toContain("null");
+    await user.click(screen.getByRole("button", { name: "Mark as done" }));
+    expect(calls.roostFinishCard).toHaveBeenCalledWith(3, true);
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    expect(calls.roostDeleteCard).not.toHaveBeenCalled();
+    await user.click(within(screen.getByRole("dialog", { name: "Delete this card?" })).getByRole("button", { name: "Delete" }));
+    expect(calls.roostDeleteCard).toHaveBeenCalledWith(3);
+    expect(await screen.findByRole("button", { name: "New card" })).toBeTruthy();
+  });
+
   it("says why there are no issues, and when it can't look", async () => {
     localStorage.setItem("oh.roostView", "board");
-    calls.roostBoard.mockResolvedValue({ github: "off", cards: [], crew: [], choices: [] });
+    calls.roostBoard.mockResolvedValue({ github: "off", cards: [], crew: [], choices: [], projects: [] });
     const { unmount } = render(<RoostView {...handlers()} />);
     expect(await screen.findByText(/once you show GitHub/)).toBeTruthy();
     unmount();

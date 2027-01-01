@@ -1120,6 +1120,16 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     // check does both until the person says otherwise.
     "INSERT INTO board_crew (card, job, who) SELECT card, 'review', who FROM board_crew WHERE job = 'check';
      UPDATE board_crew SET job = 'test' WHERE job = 'check';",
+    // v65: cards the person writes in Roost (roost/own.rs). A number is never
+    // used twice, since branches are named after it.
+    "CREATE TABLE board_cards (
+        number     INTEGER PRIMARY KEY AUTOINCREMENT,
+        title      TEXT NOT NULL,
+        note       TEXT NOT NULL DEFAULT '',
+        project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+        since      INTEGER NOT NULL,
+        done_at    INTEGER
+    );",
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

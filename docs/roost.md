@@ -24,15 +24,19 @@ The same work on cards, in the stage it has reached:
 
 | Column | What is in it |
 | --- | --- |
-| **Ideas** | Open issues. |
-| **Ready** | Open issues that you want next. Drag a card there, or use its arrow. |
+| **Ideas** | Your own cards, and open issues. |
+| **Ready** | What you want next. Drag a card there, or use its arrow. |
 | **Working** | An assistant is at work on it, or its pull request is a draft. |
 | **Checking** | Its pull request is open. |
-| **Done** | The issue was closed as completed, or the pull request merged, today. |
+| **Done** | The issue was closed as completed, the pull request merged, or you marked your card as done, today. |
 
 Cards move by themselves, except between **Ideas** and **Ready**. Roost never changes anything on GitHub, and nothing starts when you move a card. The two gates mark where work waits for your yes: before it starts, and before it merges.
 
 A card that needs you turns amber and goes to the top of its column. You can answer there, as on Today. Pick one or more assistants above the board to see only the cards they are on.
+
+**Your own cards.** **New card** under **Ideas** writes down anything you want done: a title, details, and a project if you like. It needs no GitHub, and GitHub never sees it. Each card has a name, such as `roost-7`. A session or a pull request belongs to it when its branch or its title has that name, such as `roost-7-print-labels`. **Copy the task** gives your details and that branch. A card for a project takes only work from that project.
+
+Your card is done when its pull request merges and no other one for it is open. That is found for a week after the merge. For everything else, open the card and choose **Mark as done**. A finished card leaves the board the next day. You can also change a card or delete it there.
 
 **Which issues.** With [GitHub](#github) shown, the board has the open issues of repositories that you can write to: those of your projects' folders, and those Claude Code, Codex or another tool worked in during the last 14 days. It takes the 50 that changed last in each, for up to 10 repositories, and issues assigned to you anywhere. Your open pull requests without an issue get cards too, and so does work that belongs to neither. Without GitHub, the board has only what the assistants are doing now.
 
@@ -77,7 +81,7 @@ A result is what an assistant says, not a guarantee. You still say merge, on Git
 
 This works for your own open pull requests. Roost reads the comments through `gh`, looks only for these lines, and keeps the results in memory.
 
-While the board is on screen, it asks GitHub about issues once a minute. The answers stay in memory. Only the numbers of the cards under **Ready** and whom you chose are stored.
+While the board is on screen, it asks GitHub about issues once a minute. The answers stay in memory. Your own cards, the numbers of the cards under **Ready** and whom you chose are stored on this Mac.
 
 ## Connections
 

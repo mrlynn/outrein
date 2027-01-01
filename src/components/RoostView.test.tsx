@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoostTool } from "../api";
 import { EMPTY_FEED } from "../ui/activityFeed";
 import { ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS_MIXED, ROOST_TOOLS_NEW, ROOST_WORK } from "../ui/roostFixture";
@@ -27,6 +27,10 @@ const handlers = () => ({ onOpen: vi.fn(), onOpenProject: vi.fn(), onOpenJob: vi
 const fixed = { fixture: ROOST_WORK, at: ROOST_NOW };
 
 beforeEach(() => Object.values(calls).forEach((c) => c.mockClear()));
+
+// The day of the made-up work, so that it is still today's.
+beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: ROOST_NOW }));
+afterEach(() => void vi.useRealTimers());
 
 describe("Roost", () => {
   it("lists what needs you with the longest wait first", () => {

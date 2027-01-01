@@ -78,7 +78,7 @@ export const ROOST_WORK: RoostWork[] = [
 
 const card = (c: Partial<RoostCard> & Pick<RoostCard, "id" | "column" | "title">): RoostCard => {
   const number = c.number === undefined ? Number(c.id.split("#")[1]) : c.number;
-  return { kind: "issue", number, link: number === null ? null : `https://github.com/you/repo/issues/${number}`, projectId: null, projectName: null, pulls: [], work: [], by: [], ...c };
+  return { kind: "issue", note: "", number, link: number === null || c.kind === "own" ? null : `https://github.com/you/repo/issues/${number}`, projectId: null, projectName: null, pulls: [], work: [], by: [], ...c };
 };
 const CLAUDE = { source: "claude-code", app: "Claude Code" };
 const CODEX = { source: "codex", app: "Codex" };
@@ -116,9 +116,13 @@ export const ROOST_BOARD: RoostBoard = {
     { card: "you/seeds#33", job: "build", who: ["codex"] },
     { card: "you/seeds#33", job: "test", who: ["claude-code"] },
   ],
+  projects: [
+    { id: GARDEN.projectId, name: GARDEN.projectName },
+    { id: SITE.projectId, name: SITE.projectName },
+  ],
   cards: [
     card({ id: "you/seeds#32", column: "ideas", title: "Sowing calendar", ...GARDEN }),
-    card({ id: "you/site#12", column: "ideas", title: "Share a garden plan by link", ...SITE }),
+    card({ id: "roost-3", number: 3, kind: "own", column: "ideas", title: "Share a garden plan by link", note: "Anyone with the link can look, and nobody can change it.\nIt has to print on one sheet.", ...SITE }),
     card({ id: "you/weather#7", column: "ideas", title: "Frost warning the evening before", projectName: "weather-station" }),
     card({ id: "you/seeds#33", column: "ready", title: "Print labels for seed packets", ...GARDEN }),
     card({ id: "you/site#14", column: "ready", title: "Page for old letters", ...SITE }),

@@ -3691,6 +3691,39 @@ async fn roost_choose_crew(
     .await
 }
 
+/// Writes a card of the person's own, or changes it. Says its number.
+#[tauri::command]
+async fn roost_save_card(
+    app: tauri::AppHandle,
+    number: Option<i64>,
+    title: String,
+    note: String,
+    project: Option<String>,
+) -> AppResult<i64> {
+    on_worker(app, move |state| {
+        let conn = state.db.lock().unwrap();
+        roost::own::save(&conn, number, &title, &note, project.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn roost_finish_card(app: tauri::AppHandle, number: i64, done: bool) -> AppResult<()> {
+    on_worker(app, move |state| {
+        let now = chrono::Utc::now().timestamp_millis();
+        roost::own::finish(&state.db.lock().unwrap(), number, done, now)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn roost_delete_card(app: tauri::AppHandle, number: i64) -> AppResult<()> {
+    on_worker(app, move |state| {
+        roost::own::delete(&mut state.db.lock().unwrap(), number)
+    })
+    .await
+}
+
 fn outside_work(
     state: &AppState,
     conn: &Connection,
@@ -9137,6 +9170,9 @@ pub fn run() {
             roost_board,
             roost_card_ready,
             roost_choose_crew,
+            roost_save_card,
+            roost_finish_card,
+            roost_delete_card,
             roost_tools,
             roost_set_tool,
             roost_notes_folder,
