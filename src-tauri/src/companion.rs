@@ -11,6 +11,7 @@
 //!
 //! It can only talk. A question goes straight to the model, with no tools,
 //! files, hooks, skills or memories around it, so there is nothing to approve.
+//! "What needs me?" goes to Roost in its place, and no model is asked.
 //! Only a model on this Mac may answer, whatever an assistant is set to.
 
 use std::cell::RefCell;
@@ -34,6 +35,7 @@ use crate::context::{self, GenParams};
 use crate::error::{AppError, AppResult};
 use crate::ollama::ChatMessage;
 use crate::place::{self, Place};
+use crate::roost::aside;
 use crate::speak::natural::{self, No};
 use crate::speak::{self, Voice};
 use crate::{AppState, db, profiles, think};
@@ -541,6 +543,16 @@ impl Companion<'_> {
             _ => None,
         };
         let earlier = self.earlier(ask.chat.as_deref(), ask.save)?;
+        if aside::asks(
+            text,
+            assistant.as_ref().map(|p| &*p.name),
+            earlier.is_empty(),
+        ) {
+            return tokio::select! {
+                done = self.what_needs_you(id, ask.chat.clone(), ask.save, assistant.as_ref(), text, alone) => done,
+                Ok(()) = &mut stopped => halted(),
+            };
+        }
 
         let written = RefCell::new(String::new());
         let work = async {
@@ -586,17 +598,56 @@ impl Companion<'_> {
             None => self.model_for(assistant.as_ref()).await?,
         };
         let chat = if ask.save {
-            self.keep(ask.chat, assistant.as_ref(), &model, text, &answer)?
+            self.keep(
+                ask.chat,
+                assistant.as_ref(),
+                By::Model(&model),
+                text,
+                &answer,
+            )?
         } else {
-            let chat = ask.chat.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-            let mut passing = self.passing.borrow_mut();
-            passing.entry(chat.clone()).or_default().extend([
-                ChatMessage::text("user", text),
-                ChatMessage::text("assistant", answer),
-            ]);
-            chat
+            self.pass(ask.chat, text, &answer)
         };
         Ok(json!({ "chat": chat, "saved": ask.save, "model": model, "stopped": was_stopped }))
+    }
+
+    /// "What needs me?" is answered by Roost, without a model. What is said
+    /// names the work, since no list is shown beside it. What is kept doesn't,
+    /// except in the step, which a model in the cloud doesn't get.
+    async fn what_needs_you(
+        &self,
+        id: u64,
+        chat: Option<String>,
+        save: bool,
+        assistant: Option<&profiles::Profile>,
+        question: &str,
+        alone: bool,
+    ) -> Answer {
+        let (said, kept, note) = if alone {
+            // There is no Outrein here, so there is nothing to look at.
+            (aside::BLIND.to_string(), aside::BLIND.to_string(), None)
+        } else {
+            let aside::Said { aloud, kept, note } = aside::answer(self.state).await?;
+            (aloud, kept, Some(note))
+        };
+        (self.say)(json!({ "id": id, "type": "text", "text": said }));
+        let chat = if save {
+            self.keep(chat, assistant, By::Roost(note.as_deref()), question, &kept)?
+        } else {
+            self.pass(chat, question, &said)
+        };
+        Ok(json!({ "chat": chat, "saved": save, "model": null, "stopped": false }))
+    }
+
+    /// Goes on with a chat that isn't kept.
+    fn pass(&self, chat: Option<String>, question: &str, answer: &str) -> String {
+        let chat = chat.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let mut passing = self.passing.borrow_mut();
+        passing.entry(chat.clone()).or_default().extend([
+            ChatMessage::text("user", question),
+            ChatMessage::text("assistant", answer),
+        ]);
+        chat
     }
 
     /// Streams the answer. `written` has all of it, thinking included.
@@ -787,7 +838,7 @@ impl Companion<'_> {
         if !ours || !db::conversation_exists(&conn, chat)? {
             return Err(gone());
         }
-        Ok(spoken(&conn, chat)?)
+        Ok(with_roost(&conn, chat)?)
     }
 
     /// Writes down a question and its answer together, so a question that got
@@ -796,16 +847,20 @@ impl Companion<'_> {
         &self,
         chat: Option<String>,
         assistant: Option<&profiles::Profile>,
-        model: &str,
+        by: By<'_>,
         question: &str,
         answer: &str,
     ) -> AppResult<String> {
+        let model = match by {
+            By::Model(model) => Some(model),
+            By::Roost(_) => None,
+        };
         let mut conn = self.state.db.lock().unwrap();
         let tx = conn.transaction()?;
         let id = match chat {
             Some(id) => id,
             None => {
-                let id = db::create_conversation(&tx, Some(model.into()), None)?.id;
+                let id = db::create_conversation(&tx, model.map(Into::into), None)?.id;
                 db::rename_conversation(&tx, &id, &crate::title_from(question))?;
                 if let Some(p) = assistant {
                     profiles::set_for_conversation(&tx, &id, Some(&p.id))?;
@@ -814,13 +869,54 @@ impl Companion<'_> {
             }
         };
         db::insert_message(&tx, &id, "user", question, None)?;
-        db::insert_message(&tx, &id, "assistant", answer, Some(model))?;
-        db::touch_conversation(&tx, &id, model)?;
+        if let By::Roost(Some(note)) = by {
+            crate::agent::keep_synthetic(&tx, &id, crate::agent::roost_step(note))?;
+        }
+        db::insert_message(&tx, &id, "assistant", answer, model)?;
+        match model {
+            Some(model) => db::touch_conversation(&tx, &id, model)?,
+            // The chat keeps the model it had.
+            None => {
+                tx.execute(
+                    "UPDATE conversations SET updated_at = ?2 WHERE id = ?1",
+                    rusqlite::params![id, db::now()],
+                )?;
+            }
+        }
         db::mark_companion_chat(&tx, &id)?;
         tx.commit()?;
         self.begun.borrow_mut().insert(id.clone());
         Ok(id)
     }
+}
+
+/// Who wrote an answer: a model, or Roost, with what it found.
+enum By<'a> {
+    Model(&'a str),
+    Roost(Option<&'a str>),
+}
+
+/// Like [`spoken`], with what Roost found before its answers, so that "Which
+/// one is first?" can be answered. Only a model on this Mac reads it.
+fn with_roost(conn: &rusqlite::Connection, chat: &str) -> AppResult<Vec<ChatMessage>> {
+    let mut out: Vec<ChatMessage> = Vec::new();
+    let mut found: Option<String> = None;
+    for m in db::list_messages(conn, chat)? {
+        if m.tool_name.as_deref() == Some(crate::roost::ask::STEP) {
+            found = Some(m.content);
+            continue;
+        }
+        let text = think::strip(&m.content);
+        if text.is_empty() || !matches!(m.role.as_str(), "user" | "assistant") {
+            continue;
+        }
+        let text = match found.take() {
+            Some(found) => format!("{text}\n\n[{found}]"),
+            None => text,
+        };
+        out.push(ChatMessage::text(&m.role, text));
+    }
+    Ok(out)
 }
 
 /// User and assistant turns of a saved chat, thinking stripped.

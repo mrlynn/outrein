@@ -3670,20 +3670,20 @@ fn malformed_call(call: &StoredToolCall, offered: &[Value]) -> bool {
 
 /// A tool call the harness makes on the user's behalf, so a decision they took
 /// outside the chat (a review, a plan) reaches the model in its history.
-struct Synthetic<'a> {
-    name: &'a str,
-    arguments: Value,
-    note: &'a str,
-    ok: bool,
-    result: &'a str,
+pub(crate) struct Synthetic<'a> {
+    pub name: &'a str,
+    pub arguments: Value,
+    pub note: &'a str,
+    pub ok: bool,
+    pub result: &'a str,
 }
 
-fn insert_synthetic(
-    state: &AppState,
+/// Writes the call and its result to the chat.
+pub(crate) fn keep_synthetic(
+    conn: &rusqlite::Connection,
     conv: &str,
     synthetic: Synthetic<'_>,
-    on_event: &dyn EventSink,
-) -> AppResult<()> {
+) -> AppResult<[db::Message; 2]> {
     let call = StoredToolCall {
         id: uuid::Uuid::new_v4().to_string(),
         name: synthetic.name.into(),
@@ -3692,38 +3692,42 @@ fn insert_synthetic(
         diff: None,
         note: Some(synthetic.note.into()),
     };
-    let message = {
-        let conn = state.db.lock().unwrap();
-        db::insert_message_with(
-            &conn,
-            conv,
-            "assistant",
-            "",
-            None,
-            MessageExtras {
-                tool_calls: Some(vec![call.clone()]),
-                ..Default::default()
-            },
-        )?
-    };
-    send(on_event, ChatEvent::Assistant { message })?;
-    let message = {
-        let conn = state.db.lock().unwrap();
-        db::insert_message_with(
-            &conn,
-            conv,
-            "tool",
-            synthetic.result,
-            None,
-            MessageExtras {
-                tool_call_id: Some(call.id),
-                tool_name: Some(synthetic.name.into()),
-                tool_ok: Some(synthetic.ok),
-                ..Default::default()
-            },
-        )?
-    };
-    send(on_event, ChatEvent::ToolResult { message })?;
+    let asked = db::insert_message_with(
+        conn,
+        conv,
+        "assistant",
+        "",
+        None,
+        MessageExtras {
+            tool_calls: Some(vec![call.clone()]),
+            ..Default::default()
+        },
+    )?;
+    let result = db::insert_message_with(
+        conn,
+        conv,
+        "tool",
+        synthetic.result,
+        None,
+        MessageExtras {
+            tool_call_id: Some(call.id),
+            tool_name: Some(synthetic.name.into()),
+            tool_ok: Some(synthetic.ok),
+            ..Default::default()
+        },
+    )?;
+    Ok([asked, result])
+}
+
+fn insert_synthetic(
+    state: &AppState,
+    conv: &str,
+    synthetic: Synthetic<'_>,
+    on_event: &dyn EventSink,
+) -> AppResult<()> {
+    let [asked, result] = keep_synthetic(&state.db.lock().unwrap(), conv, synthetic)?;
+    send(on_event, ChatEvent::Assistant { message: asked })?;
+    send(on_event, ChatEvent::ToolResult { message: result })?;
     Ok(())
 }
 
@@ -4223,21 +4227,21 @@ fn asks_roost(conn: &rusqlite::Connection, conv: &str, content: &str) -> AppResu
     Ok(asks(content, opening))
 }
 
+/// How Roost's answer is kept in a chat, beside the words.
+pub(crate) fn roost_step(note: &str) -> Synthetic<'_> {
+    Synthetic {
+        name: crate::roost::ask::STEP,
+        arguments: serde_json::json!({}),
+        note: "Asked for in the chat",
+        ok: true,
+        result: note,
+    }
+}
+
 /// Answers "What needs me?" from Roost. The chat shows the waits themselves.
 fn say_what_needs_you(state: &AppState, conv: &str, on_event: &dyn EventSink) -> AppResult<()> {
     let said = crate::what_needs_you(state, Some(conv))?;
-    insert_synthetic(
-        state,
-        conv,
-        Synthetic {
-            name: crate::roost::ask::STEP,
-            arguments: serde_json::json!({}),
-            note: "Asked for in the chat",
-            ok: true,
-            result: &said.note,
-        },
-        on_event,
-    )?;
+    insert_synthetic(state, conv, roost_step(&said.note), on_event)?;
     // No model wrote this, so none is named.
     let message = db::insert_message(
         &state.db.lock().unwrap(),

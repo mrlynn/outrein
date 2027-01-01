@@ -280,6 +280,33 @@ pub fn get(conn: &Connection, id: &str) -> AppResult<Option<Record>> {
         .optional()?)
 }
 
+/// The jobs the window wrote down as going, for a command that can't see into
+/// it. They are true only while the window is open. Jobs in a terminal are
+/// left out, since those list themselves.
+pub fn open_jobs(conn: &Connection) -> AppResult<Vec<View>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, kind, title, detail, model, project_id, chat_id, started_at, state
+         FROM activity_log WHERE ended_at IS NULL AND terminal = 0
+            AND state IN ('running', 'waiting', 'stopping')",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        let kind = serde_json::from_value(r.get::<_, String>(1)?.into()).unwrap_or(Kind::Chat);
+        let mut v = View::new(r.get::<_, String>(0)?, kind, r.get::<_, String>(2)?);
+        v.detail = r.get(3)?;
+        v.model = r.get(4)?;
+        v.project_id = r.get(5)?;
+        v.chat_id = r.get(6)?;
+        v.started_at = r.get(7)?;
+        v.state = match r.get::<_, String>(8)?.as_str() {
+            "waiting" => State::Waiting,
+            "stopping" => State::Stopping,
+            _ => State::Running,
+        };
+        Ok(v)
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// When each job that is waiting for the person began to wait.
 pub fn waits(conn: &Connection) -> AppResult<HashMap<String, i64>> {
     let mut stmt = conn.prepare(

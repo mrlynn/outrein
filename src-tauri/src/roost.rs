@@ -9,6 +9,7 @@
 
 pub mod alerts;
 pub mod answer;
+pub mod aside;
 pub mod ask;
 pub mod board;
 pub mod claude;

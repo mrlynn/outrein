@@ -370,8 +370,13 @@ fn swap_used_mb() -> Option<f64> {
 mod tests {
     use super::*;
 
+    // Each test owns a complete turn. CLOCK only locks individual operations,
+    // so another test's pause() could otherwise replace a turn between calls.
+    static TURN: Mutex<()> = Mutex::new(());
+
     #[test]
     fn a_turn_records_the_wait_from_the_pause_to_the_first_sound() {
+        let _turn = TURN.lock().unwrap();
         pause();
         transcribed();
         routed("chat");
@@ -390,6 +395,7 @@ mod tests {
 
     #[test]
     fn the_first_sound_is_kept_when_later_pieces_play() {
+        let _turn = TURN.lock().unwrap();
         pause();
         tts_first();
         let first = snapshot().unwrap().total_ms;
@@ -399,6 +405,7 @@ mod tests {
 
     #[test]
     fn an_earlier_turn_is_not_used_for_this_pause() {
+        let _turn = TURN.lock().unwrap();
         pause();
         assert!(!trace_belongs("2020-01-01T00:00:00Z"));
         let later = (chrono::Utc::now() + chrono::Duration::seconds(1)).to_rfc3339();
