@@ -10,7 +10,7 @@ brew install --cask mrlynn/outrein/outrein
 
 That copies Outrein to Applications and links the `outrein` command into Homebrew's bin folder. Homebrew looks up the public tap [mrlynn/homebrew-outrein](https://github.com/mrlynn/homebrew-outrein).
 
-Do not pass `--no-quarantine`. That flag is deprecated. If macOS blocks the first open, use the Gatekeeper steps below.
+Do not pass `--no-quarantine`. That flag is deprecated and unnecessary: releases are signed with a Developer ID and notarized by Apple.
 
 ### Seed the tap for the first release
 
@@ -39,12 +39,6 @@ cask "outrein" do
   binary "#{appdir}/Outrein.app/Contents/MacOS/outrein"
 
   zap trash: "~/Library/Application Support/com.outrein.app"
-
-  caveats <<~EOS
-    Until Outrein is signed with an Apple Developer ID, macOS may say it
-    cannot check the app. Open Outrein once and click Done, then go to
-    System Settings › Privacy & Security and click Open Anyway.
-  EOS
 end
 ```
 
@@ -61,7 +55,7 @@ brew install --cask mrlynn/outrein/outrein
 
 The cask is `Casks/outrein.rb`. It downloads `Outrein.dmg` from the matching GitHub release. After each published release, the Outrein repository updates the version and SHA-256 here.
 
-Until builds are signed with an Apple Developer ID, macOS may say it cannot check the app. Open Outrein once and click Done, then go to System Settings › Privacy & Security and click Open Anyway.
+Releases are signed with a Developer ID and notarized by Apple, so macOS opens Outrein without a Gatekeeper warning.
 ````
 
 The same files live in this repository at `packaging/homebrew/Casks/outrein.rb` and `packaging/homebrew/README.md`. After the next published release, the cask's version and SHA-256 change; the tap workflow writes the new values.
@@ -109,9 +103,11 @@ and exits 0, so the release itself still succeeds. `npm run release -- --publish
 
 Installed copies then read [latest.json](https://github.com/mrlynn/outrein/releases/latest/download/latest.json) for updates. See [updater.md](updater.md).
 
-## First open, until the build is signed
+## First open
 
-Builds are not yet signed with an Apple Developer ID, so macOS cannot check who made the app. The first time:
+Releases are signed with a Developer ID and notarized by Apple, so macOS opens Outrein on the first try, with no Gatekeeper step.
+
+A build you compile yourself (see [Run it from source](../README.md#run-it)) is ad-hoc signed, not notarized, and does still hit Gatekeeper the first time:
 
 1. Open Outrein and click **Done**.
 2. Open **System Settings › Privacy & Security**.
@@ -125,9 +121,9 @@ The first time Outrein opens, it looks at this Mac's chip, memory and free disk,
 
 The database stays in `~/Library/Application Support/com.outrein.app`. To keep Outrein's own models on another disk, use **Settings › Models › Models location**. See [built-in-engine.md](built-in-engine.md).
 
-## Later: signing and notarization
+## Signing and notarization
 
-When an Apple Developer ID is available, signed and notarized builds will skip the Gatekeeper step above. That needs:
+Releases are built with a Developer ID Application certificate and notarized by Apple. That needs:
 
 - An Apple Developer Program membership and a **Developer ID Application** certificate
 - These repository secrets in GitHub Actions (already named in `.github/workflows/release.yml`):
@@ -138,4 +134,4 @@ When an Apple Developer ID is available, signed and notarized builds will skip t
   - `APPLE_PASSWORD` — an app-specific password
   - `APPLE_TEAM_ID`
 
-Nothing else in the app has to change. Until those secrets are set, the release workflow builds an ad-hoc signed app, and the notes stay honest about Open Anyway.
+If those secrets are ever missing, the release workflow falls back to an ad-hoc signed build and the release notes say so instead.
