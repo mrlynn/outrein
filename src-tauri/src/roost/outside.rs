@@ -204,6 +204,34 @@ pub fn from_notes(conn: &Connection, data_dir: &Path, all: &mut [Note]) -> AppRe
             n.time,
         )?;
     }
+    end_without_note(conn, data_dir, all)
+}
+
+/// A tool may delete its note once the work is over, and then nothing else
+/// would end it. Claude Code and Codex are asked themselves.
+fn end_without_note(conn: &Connection, data_dir: &Path, all: &[Note]) -> AppResult<()> {
+    let open: Vec<(String, String, String)> = conn
+        .prepare(
+            "SELECT id, source, session FROM outside_work
+             WHERE ended_at IS NULL AND source NOT IN (?1, ?2)",
+        )?
+        .query_map([notes::CLAUDE, notes::CODEX], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    for (id, source, session) in open {
+        let there = all.iter().any(|n| n.from == source && n.id == session)
+            || notes::dir(data_dir)
+                .join(format!("{source}.{session}.json"))
+                .exists();
+        if !there {
+            conn.execute(
+                "UPDATE outside_work SET stage = 'finished', asks = '', since = NULL,
+                    ended_at = seen_at WHERE id = ?1",
+                [id],
+            )?;
+        }
+    }
     Ok(())
 }
 
@@ -381,6 +409,23 @@ mod tests {
         n.time = 30;
         take(&n);
         assert_eq!(rows(&conn, 0, 40).unwrap()[0].stage, "failed");
+    }
+
+    #[test]
+    fn a_wait_ends_when_its_note_is_deleted() {
+        let conn = db::open_in_memory().unwrap();
+        let t = notes::tests::Temp::new();
+        let mut n = note(notes::State::Waiting, 10, 20);
+        n.from = "robin".into();
+        n.write(&t.0).unwrap();
+        from_notes(&conn, &t.0, &mut notes::all(&t.0)).unwrap();
+        // While the tool is turned off, its notes aren't read. It still waits.
+        from_notes(&conn, &t.0, &mut []).unwrap();
+        assert_eq!(rows(&conn, 0, 40).unwrap()[0].stage, "waiting");
+        let file = notes::dir(&t.0).join(format!("robin.{}.json", n.id));
+        std::fs::remove_file(file).unwrap();
+        from_notes(&conn, &t.0, &mut []).unwrap();
+        assert_eq!(rows(&conn, 0, 40).unwrap()[0].stage, "finished");
     }
 
     #[cfg(unix)]

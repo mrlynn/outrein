@@ -1,0 +1,1 @@
+- **Ask Pip "What needs me?"** In any chat, Pip says what waits for you, from Outrein, Claude Code, Codex and every tool that Roost shows, and you can answer it right there. No model is involved, so it works with every one.

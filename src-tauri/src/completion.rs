@@ -80,6 +80,7 @@ impl Completion {
 pub struct Tracker {
     answered: bool,
     stopped: bool,
+    by_roost: bool,
     verification: Verification,
 }
 
@@ -94,11 +95,23 @@ impl Tracker {
             // Any tool can have side effects (including a failing shell command
             // or an unknown MCP tool). A configured check emits fresh evidence
             // after its ToolResult; other tools cannot retain an earlier pass.
-            ChatEvent::ToolResult { .. } => self.verification = Verification::default(),
+            ChatEvent::ToolResult { message } => {
+                self.verification = Verification::default();
+                // Roost gives the whole answer itself, so no model's follows.
+                if message.tool_name.as_deref() == Some(crate::roost::ask::STEP) {
+                    self.answered = true;
+                    self.by_roost = true;
+                }
+            }
             ChatEvent::StepLimit { .. } => self.stopped = true,
             ChatEvent::Verification { verification } => self.verification = verification.clone(),
             _ => {}
         }
+    }
+
+    /// Nothing ran that could be verified: Roost said what it knows.
+    pub fn by_roost(&self) -> bool {
+        self.by_roost
     }
 
     pub fn finish(&self, cancelled: bool, error: Option<&crate::error::AppError>) -> Completion {

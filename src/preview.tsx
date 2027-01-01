@@ -1611,6 +1611,14 @@ const OLIVE: Profile = {
   sample: "Soup on Monday uses up the leeks, and the toddler can dip bread.",
 };
 
+const NEEDS_WORK = [...ROOST_WORK, ...ROOST_OUTSIDE].filter((w) => w.source !== "github" && w.id !== "dreams");
+const NEEDS_CHAT: Message[] = [
+  { ...IMAGE_CHAT[0], id: "nu1", images: null, content: "What needs me?" },
+  { ...IMAGE_CHAT[1], id: "na1", model: null, content: "", toolCalls: [{ id: "nc1", name: "what_needs_you", arguments: {} }] },
+  { ...IMAGE_CHAT[1], id: "nt1", role: "tool", model: null, content: "Roost answered this.", toolCallId: "nc1", toolName: "what_needs_you", toolOk: true },
+  { ...IMAGE_CHAT[1], id: "na2", model: null, content: "4 things need you, from Pip, Claude Code, Codex and Wren. The longest has waited 42 minutes. 2 jobs are going without you, from Pip and Claude Code." },
+];
+
 const ASKED_CHAT: Message[] = [
   { ...IMAGE_CHAT[0], id: "au1", images: null, content: "Please create me an assistant that plans our dinners. We're two adults and a toddler, no shellfish. I want a shopping list, and a nudge every Sunday." },
   { ...IMAGE_CHAT[1], id: "aa1", content: "", toolCalls: [{ id: "ac1", name: "create_assistant", arguments: { request: "Please create me an assistant that plans our dinners." } }] },
@@ -2416,6 +2424,7 @@ type Screen =
   | "files-empty"
   | "made"
   | "made-assistant"
+  | "what-needs-me"
   | ListenScreen
   | "update-ready"
   | "update-sheet"
@@ -2752,6 +2761,7 @@ function screenFromHash(): Screen {
     case "files-empty":
     case "made":
     case "made-assistant":
+    case "what-needs-me":
     case "listen-start":
     case "listen-offer":
     case "listen-seat":
@@ -3051,6 +3061,7 @@ function sectionFor(screen: Screen): Section {
     case "files-empty":
     case "made":
     case "made-assistant":
+    case "what-needs-me":
     case "listen-start":
     case "listen-offer":
     case "listen-seat":
@@ -5378,15 +5389,16 @@ function PreviewScreens() {
         {screen.startsWith("files") && (
           <FilesPreview screen={screen as "files" | "files-changes" | "files-image" | "files-empty"} />
         )}
-        {(screen === "made" || screen === "made-assistant") && (
+        {(screen === "made" || screen === "made-assistant" || screen === "what-needs-me") && (
           <ScreenFrame
-            title={screen === "made" ? "A weekend by the sea" : "Dinners for the week"}
+            title={screen === "made" ? "A weekend by the sea" : screen === "what-needs-me" ? "What needs me" : "Dinners for the week"}
             active
             column
             footer={<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} busy={false} placeholder="Message Gemma 3 4B" modelControl={<ComposerModelButton name="Gemma 3 4B" onClick={() => {}} />} />}
           >
             <MessageList
-              messages={screen === "made" ? MADE_CHAT : ASKED_CHAT}
+              messages={screen === "made" ? MADE_CHAT : screen === "what-needs-me" ? NEEDS_CHAT : ASKED_CHAT}
+              roostActions={{ open: () => {}, all: () => {}, fixture: NEEDS_WORK, at: ROOST_NOW }}
               assistantActions={{ all: [OLIVE], talk: () => {}, edit: () => {} }}
               streamingText={null}
               streamingModel="ollama::gemma3:4b"

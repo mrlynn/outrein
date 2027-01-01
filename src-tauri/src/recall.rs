@@ -37,7 +37,12 @@ pub fn may_send(conn: &Connection, model_key: &str) -> AppResult<bool> {
 /// Takes what was read from other chats out of the history of a model that may
 /// not have it. A chat can move to the cloud after a model here looked back.
 pub fn hold_back(conn: &Connection, model_key: &str, history: &mut [Message]) -> AppResult<()> {
-    let read = |m: &Message| m.role == "tool" && m.tool_name.as_deref() == Some(RECALL_TOOL);
+    let read = |m: &Message| {
+        m.role == "tool"
+            && m.tool_name
+                .as_deref()
+                .is_some_and(|t| t == RECALL_TOOL || t == crate::roost::ask::STEP)
+    };
     if !history.iter().any(read) || may_send(conn, model_key)? {
         return Ok(());
     }

@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Box, Button, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, type ActivityNeed, type ActivityRecord, type Job, type RoostBoard as Board, type RoostCopy, type RoostPlan, type RoostTool, type RoostWork } from "../api";
 import { PipScene } from "../art/PipScene";
 import { RoostBranch } from "../art/RoostBranch";
 import { cssVar, layout, radius, typeScale } from "../design/tokens";
 import {
-  birdKey, birdName, birds, canOpen, headline, hourLabel, hours, midnight, needs, projectDays, spanLabel, summary, waited, yesWord,
+  birdKey, birds, canOpen, headline, hourLabel, hours, midnight, needs, projectDays, spanLabel, summary,
   type Bird, type ProjectDay, type Span, type Tone,
 } from "../ui/roost";
 import { ActivityView } from "./ActivityView";
+import { NeedRow, answerNeed, answered, goToNeed } from "./RoostNeeds";
 import { RoostBoard } from "./RoostBoard";
 import { RoostToken } from "./RoostToken";
 import { RoostConnections } from "./RoostConnections";
 import { RoostToolsAsk, RoostToolsLines, useRoostTools } from "./RoostTools";
-import { EmptyState, ErrorState, ListRow, LoadingState, SectionHeader } from "./design";
+import { EmptyState, ErrorState, LoadingState, SectionHeader } from "./design";
 
 const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2 } as const;
 const CUT = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } as const;
@@ -94,41 +94,6 @@ function Perch({ list, picked, onPick }: { list: Bird[]; picked: string | null; 
         })}
       </Box>
     </Box>
-  );
-}
-
-function NeedRow({ work, now, busy, onOpen, onAnswer }: { work: RoostWork; now: number; busy: boolean; onOpen?: () => void; onAnswer: (yes: boolean) => void }) {
-  const time = waited(work, now);
-  const yes = yesWord(work);
-  return (
-    <ListRow label={work.title} onOpen={onOpen}>
-      <RoostToken who={work.who} app={work.app} size={34} />
-      <Box sx={{ flex: "1 1 18rem", minWidth: 0 }}>
-        <Typography sx={{ ...CUT, fontSize: typeScale.body, fontWeight: 600, lineHeight: 1.4 }}>{work.title}</Typography>
-        <Typography sx={{ ...NOTE, color: cssVar.label, overflowWrap: "anywhere" }}>{work.detail}</Typography>
-        <Typography sx={NOTE}>{[birdName(work), work.projectName].filter(Boolean).join(" · ")}</Typography>
-      </Box>
-      <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.5, ml: "auto", minHeight: 34, "& button": { whiteSpace: "nowrap" } }}>
-        {time && (
-          <Typography sx={{ mr: 1, fontSize: typeScale.small, fontWeight: 600, color: cssVar.lamp, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{time}</Typography>
-        )}
-        {yes && (
-          <Button size="small" variant="contained" disabled={busy} onClick={() => onAnswer(true)}>
-            {yes}
-          </Button>
-        )}
-        {yes === "Allow" && (
-          <Button size="small" disabled={busy} onClick={() => onAnswer(false)}>
-            Deny
-          </Button>
-        )}
-        {onOpen && (
-          <Button size="small" onClick={onOpen}>
-            {work.action === "goTo" ? "Go to it" : "Open"}
-          </Button>
-        )}
-      </Box>
-    </ListRow>
   );
 }
 
@@ -364,10 +329,8 @@ export function RoostView({
     setBusy(w.id);
     try {
       if (fixture) setWork((cur) => (cur ?? []).filter((x) => x.id !== w.id));
-      else if (w.action === "allow") await api.respondToolCall(w.askId!, yes ? "approve" : "deny");
-      else if (w.action === "approve") await api.approveRecipeStage(w.recipeRunId!);
-      else await api.resumeRecipeRun(w.recipeRunId!);
-      setNote(`${w.action === "resume" ? "Resumed" : w.action === "approve" ? "Approved" : yes ? "Allowed" : "Denied"}: ${w.title}`);
+      else await answerNeed(w, yes);
+      setNote(answered(w, yes));
       if (view === "today") await look();
     } catch (e) {
       setError(plain(e));
@@ -378,7 +341,7 @@ export function RoostView({
 
   const open = (w: RoostWork) => {
     if (!w.app) onOpen(w);
-    else if (!fixture) (w.link ? openUrl(w.link) : api.roostGoTo(w.source, w.session!)).then(() => setMiss(null), (e) => setMiss(plain(e)));
+    else if (!fixture) goToNeed(w).then(() => setMiss(null), (e) => setMiss(plain(e)));
   };
 
   if (all) return <ActivityView active={active} {...history} onBack={() => setAll(false)} />;
