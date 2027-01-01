@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { tidyHere } from "./tidy-builds.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const manifest = ["--manifest-path", "src-tauri/Cargo.toml"];
@@ -62,6 +63,8 @@ function main() {
     const { status } = spawnSync(command[0], command.slice(1), { cwd: root, stdio: "inherit" });
     results.push({ id, passed: status === 0, seconds: Math.round((Date.now() - started) / 1000) });
   }
+  // CI starts from a saved cache each time, so nothing piles up there.
+  if (!process.env.CI && checks.some((check) => check.group === "rust")) tidyHere();
   console.log("");
   for (const { id, passed, seconds } of results) {
     console.log(`${passed ? "✓" : "✗"} ${id.padEnd(10)} ${seconds}s`);

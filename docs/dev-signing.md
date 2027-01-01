@@ -25,7 +25,7 @@ A free Apple Account is enough for an Apple Development certificate: in Xcode, *
 
 | `OUTREIN_DEV_SIGN` | |
 | --- | --- |
-| `off` | Don't sign. A debugger such as `lldb` can't attach to a signed app. |
+| `off` | Don't sign. A debugger such as `lldb` can't attach to a signed app. It also needs [debugger data](build-space.md#using-a-debugger). |
 | a certificate's name or hash | Use this one, from `security find-identity -v -p codesigning`. |
 
 The program at `src-tauri/target/debug/outrein` is signed only when Cargo starts it. If you run a fresh build by its path, macOS asks as before.

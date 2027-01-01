@@ -637,6 +637,21 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_removed_worktree_takes_its_build_folder_along() {
+        let Some(dir) = repo() else { return };
+        std::fs::write(dir.join(".gitignore"), "target/\n").unwrap();
+        git(&dir, &["add", ".gitignore"]).unwrap();
+        git(&dir, &["commit", "-m", "ignore builds"]).unwrap();
+        let wt = add_worktree(&dir, &dir.with_extension("wt"), "build").unwrap();
+        let built = Path::new(&wt.path).join("target/debug");
+        std::fs::create_dir_all(&built).unwrap();
+        std::fs::write(built.join("app"), "x").unwrap();
+        assert_eq!(unsaved(Path::new(&wt.path)), Ok(None));
+        remove_worktree(Path::new(&wt.path)).unwrap();
+        assert!(!Path::new(&wt.path).exists());
+    }
+
+    #[test]
     fn commits_everything_diffs_and_merges_a_goal_branch() {
         let Some(dir) = repo() else { return };
         let parent = dir.with_extension("wt");

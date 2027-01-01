@@ -47,6 +47,8 @@ npm run build
 
 CI on Linux runs the same checks through the same script, in three jobs side by side. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml). It also runs the built-in engine tests with a tiny real model, which are skipped on your machine unless you set `OUTREIN_LLAMA_SERVER` and `OUTREIN_TEST_GGUF`.
 
+Each checkout and worktree has a build folder of its own, of several gigabytes. [docs/build-space.md](docs/build-space.md) says how it stays small.
+
 If a test fails now and then, fix the cause. Don't add a retry or a longer wait.
 
 ### macOS CI and the `mac-ci` label
