@@ -1,0 +1,1 @@
+- **A card says when Claude Code stops asking you.** If you switch a session that Roost started to auto mode in Terminal, its card on the board says that it no longer asks before commands.

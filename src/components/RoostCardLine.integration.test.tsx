@@ -26,3 +26,19 @@ it("renders the cloud question as plain text without interpreting markup", () =>
   expect(screen.getByText(`“${text}”`)).toBeTruthy();
   expect(container.querySelector("img")).toBeNull();
 });
+
+it("says when a session that Roost started no longer asks, and only then", () => {
+  const started = { tool: "claude-code" as const, job: "build" as const, session: "s-1", folder: "/tmp/copy", branch: "outrein/1-sort", running: true };
+  const free = { ...worker, step: { ...worker.step!, free: true } };
+  const says = (card: Parameters<typeof CardLine>[0]["card"]) => {
+    const { container, unmount } = render(<CardLine card={card} now={ROOST_NOW} />);
+    const text = container.textContent ?? "";
+    unmount();
+    return text.includes("It no longer asks you before commands");
+  };
+  const card = { ...cloud, pulls: [], work: [free], started };
+  expect(says(card)).toBe(true);
+  expect(says({ ...card, work: [worker] })).toBe(false);
+  // One the person started in Claude Code is theirs to know about.
+  expect(says({ ...card, started: null })).toBe(false);
+});

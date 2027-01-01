@@ -92,6 +92,12 @@ export function CardLine({ card, now }: { card: RoostCard; now: number }) {
           <Step step={w.step!} now={now} />
         </p>
       ))}
+      {/* Roost starts it so that it asks, so it has to say when that ended. */}
+      {card.started?.running && steps.some((w) => w.step!.free) && (
+        <Box component="p" sx={{ color: cssVar.label2 }}>
+          It no longer asks you before commands. That was chosen in Claude Code.
+        </Box>
+      )}
     </Box>
   );
 }
