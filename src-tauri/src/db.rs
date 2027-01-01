@@ -1158,6 +1158,8 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     ALTER TABLE board_starts_by_copy RENAME TO board_starts;",
     // v68: Codex can be started too. Every start before was Claude Code's.
     "ALTER TABLE board_starts ADD COLUMN tool TEXT NOT NULL DEFAULT 'claude-code';",
+    // v69: durable Roost identities, revisions and retained execution history.
+    include_str!("roost/store.sql"),
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -1200,8 +1202,17 @@ fn apply_migrations(conn: &Connection, target: usize) -> AppResult<()> {
         .take(target)
         .skip(version as usize)
     {
-        conn.execute_batch(sql)?;
-        conn.execute_batch(&format!("PRAGMA user_version = {}", i + 1))?;
+        // Older migrations include their own transactions. From v69 onward,
+        // schema/data and the version marker commit together or roll back.
+        if i >= 68 {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(sql)?;
+            tx.pragma_update(None, "user_version", (i + 1) as i64)?;
+            tx.commit()?;
+        } else {
+            conn.execute_batch(sql)?;
+            conn.execute_batch(&format!("PRAGMA user_version = {}", i + 1))?;
+        }
     }
     Ok(())
 }
