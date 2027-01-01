@@ -813,7 +813,8 @@ export interface RoostWork {
   title: string;
   detail: string;
   /** What another tool does right now: the kind of step and its file, and when it began. */
-  step: { text: string; at: number } | null;
+  /** `free`: Claude Code runs commands without asking, which the person chose there. */
+  step: { text: string; at: number; free?: boolean } | null;
   projectId: string | null;
   projectName: string | null;
   chatId: string | null;

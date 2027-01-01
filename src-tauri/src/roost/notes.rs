@@ -69,6 +69,9 @@ pub struct Step {
     pub text: String,
     /// When it began, in Unix milliseconds.
     pub at: i64,
+    /// Claude Code is in a mode in which it runs commands without asking.
+    #[serde(default)]
+    pub free: bool,
 }
 
 fn step_path(data_dir: &Path, from: &str, id: &str) -> PathBuf {
@@ -261,6 +264,16 @@ fn doing(tool: &str, input: &Value) -> Option<String> {
     })
 }
 
+/// Whether the session goes on without asking before its commands. The person
+/// can choose that in Claude Code's own question, and it lasts.
+fn free(from: &str, input: &Value) -> bool {
+    from == CLAUDE
+        && matches!(
+            input["permission_mode"].as_str(),
+            Some("auto" | "bypassPermissions")
+        )
+}
+
 /// What a tool asks for, in a line.
 fn asked_for(tool: &str, input: &Value) -> String {
     if tool == "apply_patch" {
@@ -369,7 +382,9 @@ pub fn take(data_dir: &Path, from: &str, pid: Option<u32>, input: impl std::io::
         );
         if let (Some(id), Some(text)) = (id, text) {
             let at = chrono::Utc::now().timestamp_millis();
-            let _ = put(data_dir, &step_path(data_dir, from, id), &Step { text, at });
+            let free = free(from, &input);
+            let step = Step { text, at, free };
+            let _ = put(data_dir, &step_path(data_dir, from, id), &step);
         }
         return;
     }
@@ -510,6 +525,32 @@ pub(crate) mod tests {
         let later = chrono::Utc::now().timestamp_millis() + 1;
         assert_eq!(step(&t.0, CLAUDE, "s-1", later), None);
         assert_eq!(step(&t.0, CLAUDE, "../s-1", 0), None);
+    }
+
+    #[test]
+    fn a_step_says_when_claude_code_no_longer_asks() {
+        let t = Temp::new();
+        let free = |from: &str, mode: Option<&str>| {
+            let mut more = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}});
+            if let Some(mode) = mode {
+                more["permission_mode"] = mode.into();
+            }
+            let input = hook("PreToolUse", more).to_string();
+            take(&t.0, from, None, input.as_bytes());
+            step(&t.0, from, "s-1", 0).unwrap().free
+        };
+        assert!(free(CLAUDE, Some("auto")));
+        // Going back to being asked shows too.
+        assert!(!free(CLAUDE, Some("acceptEdits")));
+        assert!(free(CLAUDE, Some("bypassPermissions")));
+        for mode in [None, Some("default"), Some("plan"), Some("dontAsk")] {
+            assert!(!free(CLAUDE, mode), "{mode:?}");
+        }
+        // Codex has its own lock, and its modes mean something else.
+        assert!(!free(CODEX, Some("bypassPermissions")));
+        // One that an earlier version wrote.
+        let old: Step = serde_json::from_str(r#"{"text":"Reading a file","at":5}"#).unwrap();
+        assert!(!old.free);
     }
 
     #[test]

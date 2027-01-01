@@ -75,6 +75,7 @@ With Claude Code or Codex shown under [Connections](#connections), a card under 
 It then works in the background, in a separate copy of the project (a Git worktree) on a branch such as `outrein/roost-7-print-labels`. The copy starts from the newest `main` on GitHub, which Roost fetches first. When that can't be reached in half a minute, it starts from the newest one your Mac knows. Your own folder and your own branches stay as they are.
 
 - **Claude Code edits files in its copy by itself, and asks you before it runs a command, pushes or opens a pull request.** It also makes and moves files there without asking. Commands you already allow in Claude Code's own settings run without a question.
+- **That lasts until you change it in Claude Code.** Its question in Terminal also offers **Yes, and switch to auto mode**. After that it decides by itself which commands to run, and asks you about few or none. The card then says that it no longer asks you. **Allow once** in Roost never changes the mode.
 - **Codex edits files and runs commands by itself, locked in its copy.** See [below](#what-codex-may-do).
 - **Go to it** opens the session in Terminal, where you answer. You can also [answer Claude Code from Roost](#answering-claude-code-from-roost). Roost never answers by itself.
 - **Stop** ends the session. Its files and its conversation stay, and another **Start** goes on in the same copy.
