@@ -160,12 +160,13 @@ export const STARTER: Record<RoostStarter, string> = { "claude-code": "Claude Co
 /** Eligible assigned agents; a missing assignment requires an explicit choice. */
 export function startOptions(board: RoostBoard, card: RoostCard, job: RoostStartJob): RoostStarter[] {
   const wanted = chosen(board, card.id, job === "fix" ? "build" : job).hands.map((h) => h.key);
-  return board.canStart.filter((id) => (!wanted.length || wanted.includes(id)) && board.capabilities?.some((c) => c.version === 1 && c.agentId === id && c.enabled && c.availability === "available" && c.startJobs.includes(job)));
+  return board.canStart.filter((id) => (job === "fix" || !wanted.length || wanted.includes(id)) && board.capabilities?.some((c) => c.version === 1 && c.agentId === id && c.enabled && c.availability === "available" && c.startJobs.includes(job)));
 }
 
 /** Multiple assigned candidates require a choice, even if only one is available. */
 export function starter(board: RoostBoard, card: RoostCard, job: RoostStartJob): RoostStarter | null {
-  const wanted = chosen(board, card.id, job === "fix" ? "build" : job).hands;
+  if (job === "fix") return null;
+  const wanted = chosen(board, card.id, job).hands;
   return wanted.length === 1 ? startOptions(board, card, job).find((id) => id === wanted[0].key) ?? null : null;
 }
 

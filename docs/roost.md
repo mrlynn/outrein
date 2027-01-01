@@ -68,7 +68,7 @@ Everything else would be a guess, so such a session gets a card of its own. When
 
 ### Starting Claude Code or Codex
 
-With Claude Code or Codex enabled under [Connections](#connections) and its command available, Roost offers Start for the selected builder, tester or reviewer. A fix uses the builder assignment. If several agents are assigned—or none is assigned—choose one explicitly for this launch. Roost never substitutes another provider for an unavailable or unsupported selection. Change the role assignment first to use a different agent.
+With Claude Code or Codex enabled under [Connections](#connections) and its command available, Roost offers Start for the selected builder, tester or reviewer. For a fix, explicitly choose any supported agent; the assigned builder is only suggested. If several agents are assigned—or none is assigned—choose one explicitly for this launch. Roost never substitutes another provider for an unavailable or unsupported selection. For build, test or review, change the role assignment first to use a different agent.
 
 Native Outrein profiles show their configured model. Direct native board launch is a separate WP06 capability; for now use **Copy the task**. Observe-only tools also keep that copy path. Disabled and missing agents stay named in assignments with an explanation. Roost roles do not change GitHub human assignees, and assignment alone starts nothing.
 

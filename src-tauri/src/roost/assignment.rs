@@ -70,7 +70,8 @@ pub fn for_card(conn: &Connection, card: &str, job: &str) -> AppResult<Resolutio
     resolve(conn, task.as_ref().map(|t| t.id.as_str()), None, job)
 }
 
-/// The chosen agent must be both assigned (when candidates exist) and capable.
+/// The chosen agent must be capable and, except for Fix, assigned when candidates exist.
+/// Fix uses builder assignments as suggestions, never as a restriction.
 /// An explicit choice is still required when there is no default.
 pub fn validate<'a>(
     resolved: &Resolution,
@@ -78,7 +79,10 @@ pub fn validate<'a>(
     selected: &str,
     job: &str,
 ) -> AppResult<&'a tools::Capability> {
-    if !resolved.candidates.is_empty() && !resolved.candidates.iter().any(|id| id == selected) {
+    if job != "fix"
+        && !resolved.candidates.is_empty()
+        && !resolved.candidates.iter().any(|id| id == selected)
+    {
         return Err(AppError::Other(
             "That agent is not assigned to this role. Change the assignment first.".into(),
         ));

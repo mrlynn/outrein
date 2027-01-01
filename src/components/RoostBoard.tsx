@@ -278,6 +278,7 @@ export function RoostBoard({ fixture, openCard = null, plan, at, active, views, 
       key={JSON.stringify([begun.id, starting!.job, board!.choices, board!.capabilities])}
       tools={startOptions(board!, begun, starting!.job)}
       first={starter(board!, begun, starting!.job)}
+      suggested={starting!.job === "fix" ? startOptions(board!, begun, "fix").filter((id) => chosen(board!, begun.id, "build").hands.some((h) => h.key === id)) : []}
       fixture={fixture && plan}
       onStarted={() => {
         setStarting(null);

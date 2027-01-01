@@ -37,17 +37,19 @@ function Limits({ tool, job }: { tool: RoostStarter; job: RoostStartJob }) {
 }
 
 /** Shows exactly what would start, and starts it only after a yes. */
-export function RoostStart({ card, job, tools, first, fixture, onStarted, onClose }: {
+export function RoostStart({ card, job, tools, first, suggested = [], fixture, onStarted, onClose }: {
   card: RoostCard;
   job: RoostStartJob;
   /** Who can start, and who is asked about first. */
   tools: RoostStarter[];
   first: RoostStarter | null;
+  /** Capable builders suggested for Fix, never automatically selected. */
+  suggested?: RoostStarter[];
   fixture?: RoostPlan;
   onStarted: () => void;
   onClose: () => void;
 }) {
-  const [tool, setTool] = useState(first);
+  const [tool, setTool] = useState<RoostStarter | null>(job === "fix" ? null : first);
   const [plan, setPlan] = useState<RoostPlan | null>(fixture ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -96,7 +98,12 @@ export function RoostStart({ card, job, tools, first, fixture, onStarted, onClos
         {tool ? `Start ${STARTER[tool]}${FOR[job]}?` : "Choose an agent to start"}
       </DialogTitle>
       <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-        {(tools.length > 1 || !first) && (
+        {job === "fix" && (
+          <Typography sx={NOTE}>
+            Choose any supported agent for this fix.{suggested.length > 0 && ` Suggested ${suggested.length === 1 ? "builder" : "builders"}: ${suggested.map((id) => STARTER[id]).join(", ")}.`}
+          </Typography>
+        )}
+        {(tools.length > 1 || !first || job === "fix") && (
           <ToggleButtonGroup exclusive size="small" value={tool} disabled={busy} aria-label="Who starts" onChange={(_, to: RoostStarter | null) => {
             if (to) {
               setPlan(null);

@@ -246,6 +246,7 @@ fn prepared_plan_binds_assignment_versions_and_keeps_existing_ownership_checks()
         project_id: Some("p".into()),
         project_name: None,
         pulls: vec![],
+        branches: vec![],
         work: vec![],
         by: vec![],
         started: None,
@@ -306,4 +307,45 @@ fn disabling_a_reporter_preserves_assignment_without_offering_it_as_a_new_choice
         .unwrap();
     assert!(!cap.enabled);
     assert!(cap.start_jobs.is_empty());
+}
+
+#[test]
+fn fix_can_explicitly_select_any_capable_agent_but_does_not_relax_other_roles() {
+    let assigned = Resolution {
+        candidates: vec!["claude-code".into()],
+        versions: vec!["fixture:1".into()],
+        source: "task".into(),
+    };
+    let capable = tools::Capability {
+        start_jobs: vec!["build".into(), "fix".into()],
+        ..cap("codex")
+    };
+    assert_eq!(
+        validate(&assigned, std::slice::from_ref(&capable), "codex", "fix")
+            .unwrap()
+            .agent_id,
+        "codex"
+    );
+    assert!(validate(&assigned, std::slice::from_ref(&capable), "codex", "build").is_err());
+    assert!(validate(&assigned, std::slice::from_ref(&capable), "", "fix").is_err());
+    for unavailable in [
+        tools::Capability {
+            enabled: false,
+            ..capable.clone()
+        },
+        tools::Capability {
+            availability: "unknown".into(),
+            ..capable.clone()
+        },
+        tools::Capability {
+            version: 2,
+            ..capable.clone()
+        },
+        tools::Capability {
+            start_jobs: vec![],
+            ..capable.clone()
+        },
+    ] {
+        assert!(validate(&assigned, &[unavailable], "codex", "fix").is_err());
+    }
 }
