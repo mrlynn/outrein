@@ -20,6 +20,7 @@ const work = (w: Partial<RoostWork> & Pick<RoostWork, "id" | "title" | "stage">)
   who: null,
   kind: "chat",
   detail: "",
+  step: null,
   projectId: null,
   projectName: null,
   chatId: `chat-${w.id}`,
@@ -65,7 +66,7 @@ export const ROOST_ASK: RoostWork = claude({
 /** The same day with Claude Code, Codex and GitHub shown. */
 export const ROOST_OUTSIDE: RoostWork[] = [
   claude({ id: "c1", title: "Session in seed-catalog", detail: "Run npm run migrate -- --dry-run", stage: "waiting", ...GARDEN, startedAt: at(12, 40), since: at(14, 2), action: "goTo" }),
-  claude({ id: "c2", title: "Tidy the parser", stage: "working", projectName: "weather-station", startedAt: at(13, 30), action: "goTo" }),
+  claude({ id: "c2", title: "Tidy the parser", stage: "working", step: { text: "Editing parser.rs", at: ROOST_NOW - 12_000 }, projectName: "weather-station", startedAt: at(13, 30), action: "goTo" }),
   claude({ id: "c3", title: "Session in weather-station", stage: "finished", projectName: "weather-station", startedAt: at(9, 5), endedAt: at(11, 20) }),
   codex({ id: "x1", title: "Session in site", detail: "Change header.css, logo.svg", stage: "waiting", ...SITE, startedAt: at(13, 45), since: at(14, 11), action: "goTo" }),
   codex({ id: "x2", title: "Compare rain sensors", stage: "unheard", projectName: "weather-station", startedAt: at(11, 45), endedAt: at(12, 30) }),

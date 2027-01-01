@@ -65,6 +65,16 @@ describe("Roost's board", () => {
     expect(titles("Ideas")).toHaveLength(3);
   });
 
+  it("says on the card what goes on right now, or when it was last heard", () => {
+    const text = () => screen.getByRole("listitem", { name: "Tidy the parser" }).textContent;
+    const { unmount } = shown();
+    expect(text()).toContain("Editing parser.rs, 12 s ago");
+    unmount();
+    const cards = ROOST_BOARD.cards.map((c): RoostCard => ({ ...c, work: c.work.map((w) => ({ ...w, step: null, stage: "unheard", endedAt: ROOST_NOW - 180_000 })) }));
+    render(<RoostView fixture={ROOST_WORK} board={{ ...ROOST_BOARD, cards }} at={ROOST_NOW} {...handlers()} />);
+    expect(text()).toContain("Claude Code was heard 3 min ago");
+  });
+
   it("moves an issue to Ready with its button or by dragging, and nothing else", async () => {
     render(<RoostView {...handlers()} />);
     await userEvent.click(await screen.findByRole("button", { name: "Board" }));

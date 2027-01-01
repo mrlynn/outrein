@@ -193,8 +193,11 @@ Evidence is revision/deliverable anchored. Display observed native checks,
 imported reports and manual entries distinctly. Show stale and absent proof;
 do not collapse inconclusive into pass or fail. Send-back records bounded feedback
 and invalidates acceptance; Start fix is a separate confirmed launch. External
-approval prompts open in the owning tool. Roost does not answer them on behalf
-of the person.
+approval prompts open in the owning tool. The one exception is a shell command
+that Claude Code, or a Codex thread started by Roost, asks about: once the
+person turned that on, their own click in the main window allows it once or
+says no ([how](roost.md#answering-claude-code-from-roost)). Roost never answers
+by itself, and every other kind of request stays in the owning tool.
 
 ## Migration and handoff boundaries
 

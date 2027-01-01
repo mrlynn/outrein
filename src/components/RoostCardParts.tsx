@@ -6,9 +6,10 @@ import Remove from "@mui/icons-material/RemoveRounded";
 import type { RoostCard, RoostHand, RoostProof, RoostPull, RoostWork } from "../api";
 import { cssVar, typeScale } from "../design/tokens";
 import { duration } from "../ui/activityFeed";
-import { canOpen, yesWord } from "../ui/roost";
+import { ago, birdName, canOpen, yesWord } from "../ui/roost";
 import { proof, waits } from "../ui/roostBoard";
 import { RoostAskButton } from "./RoostAsk";
+import { Step } from "./RoostNeeds";
 import { RoostToken } from "./RoostToken";
 
 /** What a card can do with the work on it. */
@@ -43,21 +44,36 @@ export function Faces({ hands, label, size = 24 }: { hands: RoostHand[]; label: 
 /** What a card waits for or is doing, and how long already. */
 export function CardLine({ card, now }: { card: RoostCard; now: number }) {
   const wait = waits(card);
-  const going = card.work.find((w) => w.stage === "working");
-  const line = wait?.detail ?? (going ? going.detail || "Working on it" : card.pulls[0]?.detail);
+  const working = card.work.filter((w) => w.stage === "working");
+  const steps = working.filter((w) => w.step);
+  const quiet = card.work.find((w) => w.stage === "unheard");
+  const going = working.find((w) => !w.step);
+  const line =
+    wait?.detail ??
+    (going ? going.detail || "Working on it" : steps.length ? null : quiet?.endedAt ? `${quiet.app ?? "It"} was heard ${ago(quiet.endedAt, now)}` : card.pulls[0]?.detail);
   const since = wait ? wait.since : (going?.startedAt ?? null);
-  if (!line) return null;
+  if (!line && !steps.length) return null;
   return (
-    <Box component="p" sx={{ m: 0, fontSize: typeScale.small, lineHeight: 1.4, overflowWrap: "anywhere", color: wait ? cssVar.lamp : cssVar.label2 }}>
-      {line}
-      {since !== null && (
-        <>
-          {" "}
-          <Box component="span" sx={{ fontWeight: 600, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
-            {duration(since, now)}
-          </Box>
-        </>
+    <Box sx={{ fontSize: typeScale.small, lineHeight: 1.4, overflowWrap: "anywhere", "& p": { m: 0 } }}>
+      {line && (
+        <Box component="p" sx={{ color: wait ? cssVar.lamp : cssVar.label2 }}>
+          {line}
+          {since !== null && (
+            <>
+              {" "}
+              <Box component="span" sx={{ fontWeight: 600, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+                {duration(since, now)}
+              </Box>
+            </>
+          )}
+        </Box>
       )}
+      {steps.map((w) => (
+        <p key={w.id}>
+          {card.work.length > 1 && `${birdName(w)}: `}
+          <Step step={w.step!} now={now} />
+        </p>
+      ))}
     </Box>
   );
 }

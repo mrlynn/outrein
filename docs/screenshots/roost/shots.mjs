@@ -16,7 +16,7 @@ const BASE = process.env.PREVIEW_URL ?? "http://localhost:5199";
 const browser = await chromium.launch();
 for (const scheme of ["light", "dark"]) {
   for (const [name, screen, title, height, width = 1280] of [
-    ["roost", "roost-others", "Six things need you", 1660],
+    ["roost", "roost-others", "Six things need you", 2000],
     ["connections", "roost-connections", "Connections", 1250],
     ["board", "roost-board", "Three cards need you", 900, 1440],
     ["card", "roost-card", "New database layout", 860],

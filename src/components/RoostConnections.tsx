@@ -17,7 +17,7 @@ function shares(t: RoostTool): string {
   switch (t.id) {
     case "claude-code":
     case "codex":
-      return "It shares which sessions work, wait or are done, their folder and name, and the command or question that waits for you. Never what you say there.";
+      return "It shares which sessions work, wait or are done, their folder and name, the kind of step they are on with the name of its file, and the command or question that waits for you. Never what you say there.";
     case "github":
       return "It shares your open pull requests that need you, and those that ask for your review, if they changed in the last 14 days. The board also gets the open issues of the repositories you work in.";
     default:
