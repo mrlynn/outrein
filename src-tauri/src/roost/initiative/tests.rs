@@ -19,6 +19,7 @@ fn issue(n: i64) -> Issue {
         updated_at: "2027-01-01T00:00:00Z".into(),
         milestone: Some("M1".into()),
         labels: vec!["P0".into()],
+        sub_issue_count: None,
     }
 }
 fn observation() -> Observation {
@@ -592,4 +593,42 @@ fn dependency_edit_flags_running_work_without_stopping_or_rewriting_attempts() {
             .state,
         "running"
     );
+}
+#[test]
+fn child_cannot_depend_on_its_own_full_parent_integration() {
+    let c = db();
+    let p = import(&c, &observation(), None, 1).unwrap();
+    let e = edit(
+        &p,
+        301,
+        vec![Edge {
+            prerequisite: p.initiative.integration_task_id.clone(),
+            gate: None,
+        }],
+    );
+    assert!(preview(&c, &e).is_err());
+    assert!(save(&c, &e, 2).is_err());
+    let mut o = observation();
+    o.blockers.insert("node-301".into(), vec![issue(289)]);
+    let p = import(&c, &o, Some(&p.initiative.id), 3).unwrap();
+    assert!(card(&p, 301).reasons.iter().any(|s| s.contains("parent")));
+}
+#[tokio::test]
+async fn hidden_children_cannot_be_reported_as_a_complete_import() {
+    let locator = source::Locator::parse("fixture/roost#289").unwrap();
+    let o = source::observe(&locator, |path| async move {
+        if path.ends_with("/issues/289") {
+            let mut parent = json_issue(289);
+            parent["sub_issues_summary"] = serde_json::json!({"total":16});
+            Ok(parent)
+        } else if path.contains("sub_issues") {
+            Ok(serde_json::json!([json_issue(290)]))
+        } else {
+            Ok(serde_json::json!([]))
+        }
+    })
+    .await;
+    assert_eq!(o.children.len(), 1);
+    assert!(!o.children_complete);
+    assert!(!o.errors.is_empty());
 }

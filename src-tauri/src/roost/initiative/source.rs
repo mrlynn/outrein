@@ -58,6 +58,7 @@ pub struct Issue {
     pub updated_at: String,
     pub milestone: Option<String>,
     pub labels: Vec<String>,
+    pub sub_issue_count: Option<u64>,
 }
 impl Issue {
     fn parse(v: &serde_json::Value) -> AppResult<Self> {
@@ -94,6 +95,7 @@ impl Issue {
             state,
             updated_at: string("updated_at")?,
             milestone: v["milestone"]["title"].as_str().map(str::to_owned),
+            sub_issue_count: v["sub_issues_summary"]["total"].as_u64(),
             labels: v["labels"]
                 .as_array()
                 .ok_or_else(|| error("Missing issue labels."))?
@@ -187,6 +189,12 @@ where
     }
     let (children, complete) = pages(&format!("{}/sub_issues", locator.path()), &mut get).await;
     result.children = children;
+    let complete = complete
+        && result
+            .parent
+            .as_ref()
+            .and_then(|p| p.sub_issue_count)
+            .is_none_or(|count| count == result.children.len() as u64);
     result.children_complete = complete;
     if !complete {
         result.errors.push(

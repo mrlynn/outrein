@@ -502,6 +502,15 @@ pub fn read(conn: &Connection, initiative: &str) -> AppResult<Plan> {
             blocked.insert(card.task.id.clone());
         }
         for edge in &card.dependencies {
+            if card.member
+                && edge.prerequisite == initiative.integration_task_id
+                && edge.gate.is_none()
+            {
+                card.reasons.push(
+                    "A child cannot require its own parent's full integration acceptance.".into(),
+                );
+                blocked.insert(card.task.id.clone());
+            }
             let prerequisite = store::task(conn, &edge.prerequisite)?;
             let satisfied = match prerequisite {
                 Some(ref t) => accepted(conn, t, edge.gate.as_deref())?,
@@ -600,6 +609,14 @@ pub fn preview(conn: &Connection, edit: &Edit) -> AppResult<Impact> {
     }
     let mut seen = BTreeSet::new();
     for edge in &edit.dependencies {
+        if edge.prerequisite == plan.initiative.integration_task_id
+            && edge.gate.is_none()
+            && plan.initiative.task_ids.contains(&edit.task_id)
+        {
+            return Err(error(
+                "A child cannot require its own parent's full integration acceptance.",
+            ));
+        }
         if !graph.contains_key(&edge.prerequisite)
             || !seen.insert(&edge.prerequisite)
             || edge
