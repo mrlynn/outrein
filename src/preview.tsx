@@ -109,7 +109,7 @@ import { MeetingsView } from "./components/MeetingsView";
 import { Sidebar, type Section } from "./components/Sidebar";
 import { RunningNow } from "./components/RunningNow";
 import { RoostView } from "./components/RoostView";
-import { ROOST_BOARD, ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS, ROOST_TOOLS_MIXED, ROOST_TOOLS_NEW, ROOST_WORK } from "./ui/roostFixture";
+import { ROOST_BOARD, ROOST_PLAN, ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS, ROOST_TOOLS_MIXED, ROOST_TOOLS_NEW, ROOST_WORK } from "./ui/roostFixture";
 import { ActivityView } from "./components/ActivityView";
 import { QuitConfirm } from "./components/QuitConfirm";
 import { ACTIVITY_FEED, QUIT_JOBS } from "./ui/activityFeedFixture";
@@ -2281,6 +2281,7 @@ type Screen =
   | "roost-card"
   | "roost-proof"
   | "roost-own"
+  | "roost-start"
   | "roost-quiet"
   | "roost-others"
   | "roost-connections"
@@ -2651,6 +2652,7 @@ function screenFromHash(): Screen {
     case "roost-card":
     case "roost-proof":
     case "roost-own":
+    case "roost-start":
     case "roost-quiet":
     case "roost-others":
     case "roost-connections":
@@ -3091,6 +3093,7 @@ function sectionFor(screen: Screen): Section {
     case "roost-card":
     case "roost-proof":
     case "roost-own":
+    case "roost-start":
     case "roost-quiet":
     case "roost-others":
     case "roost-connections":
@@ -4300,14 +4303,15 @@ function PreviewScreens() {
             onTick={() => {}}
           />
         )}
-        {(screen === "roost" || screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" || screen === "roost-own" || screen === "roost-quiet" || screen === "roost-others" || screen === "roost-connections") && (
+        {(screen === "roost" || screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" || screen === "roost-own" || screen === "roost-start" || screen === "roost-quiet" || screen === "roost-others" || screen === "roost-connections") && (
           <RoostView
             key={screen}
             fixture={screen === "roost" ? ROOST_WORK : screen === "roost-others" ? [...ROOST_WORK, ...ROOST_OUTSIDE] : []}
-            tools={screen === "roost" || screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" || screen === "roost-own" ? [] : screen === "roost-others" ? ROOST_TOOLS : screen === "roost-connections" ? ROOST_TOOLS_MIXED : ROOST_TOOLS_NEW}
+            tools={screen === "roost" || screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" || screen === "roost-own" || screen === "roost-start" ? [] : screen === "roost-others" ? ROOST_TOOLS : screen === "roost-connections" ? ROOST_TOOLS_MIXED : ROOST_TOOLS_NEW}
             openConnections={screen === "roost-connections"}
-            board={screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" || screen === "roost-own" ? ROOST_BOARD : undefined}
-            openCard={screen === "roost-card" ? "you/seeds#31" : screen === "roost-proof" ? "you/seeds#28" : screen === "roost-own" ? "roost-3" : undefined}
+            board={screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" || screen === "roost-own" || screen === "roost-start" ? ROOST_BOARD : undefined}
+            openCard={screen === "roost-card" ? "you/seeds#31" : screen === "roost-proof" ? "you/seeds#28" : screen === "roost-own" || screen === "roost-start" ? "roost-3" : undefined}
+            plan={screen === "roost-start" ? ROOST_PLAN : undefined}
             at={ROOST_NOW}
             onOpen={() => setScreen("chat")}
             onOpenProject={() => setScreen("chat")}

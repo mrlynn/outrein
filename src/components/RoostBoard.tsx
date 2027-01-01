@@ -4,14 +4,15 @@ import Add from "@mui/icons-material/AddRounded";
 import ArrowBack from "@mui/icons-material/ArrowBackRounded";
 import ArrowForward from "@mui/icons-material/ArrowForwardRounded";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, type RoostBoard as Board, type RoostCard, type RoostJob, type RoostWork } from "../api";
+import { api, type RoostBoard as Board, type RoostCard, type RoostJob, type RoostPlan, type RoostWork } from "../api";
 import { GardenGate } from "../art/GardenGate";
 import { cssVar, radius, typeScale } from "../design/tokens";
 import { canOpen, midnight } from "../ui/roost";
-import { COLUMNS, boardHeadline, boardSummary, chosen, crew, hands, inColumn, place, plan, waits, withHands, type Column } from "../ui/roostBoard";
+import { COLUMNS, boardHeadline, boardSummary, canStart, chosen, crew, hands, inColumn, place, plan, waits, withHands, type Column } from "../ui/roostBoard";
 import { CardActions, CardLine, CardProof, CrewPicker, Faces, type CardDoes } from "./RoostCardParts";
 import { RoostCardDialog, type Draft } from "./RoostCardDialog";
 import { RoostCardPage } from "./RoostCardPage";
+import { RoostStart } from "./RoostStart";
 import { RoostToken } from "./RoostToken";
 import { ErrorState, LoadingState } from "./design";
 
@@ -36,7 +37,7 @@ const plain = (e: unknown) => String(e).replace(/^Error: /, "");
 /** Only an issue or a card of their own that nobody has begun is the person's to move. */
 const movable = (c: RoostCard) => (c.kind === "issue" || c.kind === "own") && (c.column === "ideas" || c.column === "ready");
 
-function CardView({ card, board, onPage, onReady, ...does }: CardDoes & { card: RoostCard; board: Board; onPage: () => void; onReady: (ready: boolean) => void }) {
+function CardView({ card, board, onPage, onReady, onStart, ...does }: CardDoes & { card: RoostCard; board: Board; onPage: () => void; onStart?: () => void; onReady: (ready: boolean) => void }) {
   const wait = waits(card);
   const session = wait?.work ?? card.work[0];
   const waiting = card.column === "ready";
@@ -97,6 +98,11 @@ function CardView({ card, board, onPage, onReady, ...does }: CardDoes & { card: 
       <CardLine card={card} now={does.now} />
       {card.column === "checking" && card.pulls[0] && <CardProof pull={card.pulls[0]} />}
       <CardActions card={card} {...does} />
+      {onStart && card.column === "ready" && (
+        <Button size="small" aria-label={`Start Claude Code: ${card.title}`} onClick={onStart} sx={{ alignSelf: "flex-start", ml: -1, px: 1 }}>
+          Start Claude Code
+        </Button>
+      )}
     </Box>
   );
 }
@@ -118,10 +124,12 @@ function Gate({ label, lit }: { label: string; lit: boolean }) {
  * All work on cards, in the stage it has reached. Cards move by themselves,
  * except from Ideas to Ready, which is the person's choice.
  */
-export function RoostBoard({ fixture, openCard = null, at, active, views, problem, note, busy, onOpen, onAnswer, onConnections, children }: {
+export function RoostBoard({ fixture, openCard = null, plan, at, active, views, problem, note, busy, onOpen, onAnswer, onConnections, children }: {
   fixture?: Board;
   /** Starts on the page of this card. For previews. */
   openCard?: string | null;
+  /** What the Start screen shows. For previews. */
+  plan?: RoostPlan;
   at?: number;
   active: boolean;
   /** The switch between Today and Board. */
@@ -141,6 +149,8 @@ export function RoostBoard({ fixture, openCard = null, at, active, views, proble
   const [project, setProject] = useState(EVERYTHING);
   const [long, setLong] = useState<Column[]>([]);
   const [page, setPage] = useState<string | null>(openCard);
+  const [starting, setStarting] = useState<string | null>(plan?.card ?? null);
+  const [stopping, setStopping] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
   const [over, setOver] = useState<Column | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -226,6 +236,12 @@ export function RoostBoard({ fixture, openCard = null, at, active, views, proble
     await look();
   };
 
+  const stop = async (card: RoostCard) => {
+    setStopping(card.id);
+    await change(() => api.roostStop(card.id));
+    setStopping(null);
+  };
+
   const answer = async (w: RoostWork, yes: boolean) => {
     await onAnswer(w, yes);
     await look();
@@ -253,36 +269,54 @@ export function RoostBoard({ fixture, openCard = null, at, active, views, proble
 
   if (!board && !error) return <LoadingState label="Looking at what is going on…" />;
   const trouble = error ? `Couldn't see what is going on: ${error}` : (miss ?? problem);
-  const does: CardDoes = { now, busy, onOpen, onAnswer: (w, yes) => void answer(w, yes), onLink: link };
+  const does: CardDoes = { now, busy: stopping ?? busy, onStop: (c) => void stop(c), onOpen, onAnswer: (w, yes) => void answer(w, yes), onLink: link };
+  const begun = starting === null ? undefined : all.find((c) => c.id === starting);
+  const start = begun && (
+    <RoostStart
+      card={begun}
+      fixture={fixture && plan}
+      onStarted={() => {
+        setStarting(null);
+        void look();
+      }}
+      onClose={() => setStarting(null)}
+    />
+  );
   const opened = page === null ? undefined : all.find((c) => c.id === page);
   if (board && opened) {
     return (
-      <RoostCardPage
-        card={opened}
-        board={board}
-        problem={trouble}
-        {...does}
-        onReady={movable(opened) ? (to) => void ready(opened, to) : undefined}
-        onChoose={(job, who) => void choose(opened.id, job, who)}
-        own={
-          opened.kind === "own" && opened.number !== null
-            ? {
-                onSave: (d) => save(opened.number, d),
-                onDone: (done) => void change(() => api.roostFinishCard(opened.number!, done)),
-                onDelete: () => {
-                  setPage(null);
-                  void change(() => api.roostDeleteCard(opened.number!));
-                },
-              }
-            : undefined
-        }
-        onBack={() => setPage(null)}
-      />
+      <>
+        {start}
+        <RoostCardPage
+          card={opened}
+          board={board}
+          problem={trouble}
+          {...does}
+          onReady={movable(opened) ? (to) => void ready(opened, to) : undefined}
+          onChoose={(job, who) => void choose(opened.id, job, who)}
+          own={
+            opened.kind === "own" && opened.number !== null
+              ? {
+                  onSave: (d) => save(opened.number, d),
+                  onDone: (done) => void change(() => api.roostFinishCard(opened.number!, done)),
+                  onDelete: () => {
+                    setPage(null);
+                    void change(() => api.roostDeleteCard(opened.number!));
+                  },
+                }
+              : undefined
+          }
+          onStart={canStart(board, opened) ? () => setStarting(opened.id) : undefined}
+          onSession={opened.started ? () => void change(() => api.roostGoTo("claude-code", opened.started!.session)) : undefined}
+          onBack={() => setPage(null)}
+        />
+      </>
     );
   }
 
   return (
     <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+      {start}
       {writing && board && (
         <RoostCardDialog projects={board.projects} project={board.projects.find((p) => p.name === inside)?.id} onSave={(d) => save(null, d)} onClose={() => setWriting(false)} />
       )}
@@ -401,7 +435,7 @@ export function RoostBoard({ fixture, openCard = null, at, active, views, proble
                     </Box>
                     <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, display: "flex", flexDirection: "column", gap: 1.25 }}>
                       {shown.map((c) => (
-                        <CardView key={c.id} card={c} board={board!} {...does} onPage={() => setPage(c.id)} onReady={(to) => void ready(c, to)} />
+                        <CardView key={c.id} card={c} board={board!} {...does} onPage={() => setPage(c.id)} onStart={canStart(board!, c) ? () => setStarting(c.id) : undefined} onReady={(to) => void ready(c, to)} />
                       ))}
                     </Box>
                     {mine.length > FEW && (

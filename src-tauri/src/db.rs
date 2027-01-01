@@ -1130,6 +1130,16 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         since      INTEGER NOT NULL,
         done_at    INTEGER
     );",
+    // v66: the last session of Claude Code that Roost started for a card, and
+    // the copy it works in (roost/start.rs). Without a session, it never ran.
+    "CREATE TABLE board_starts (
+        card    TEXT PRIMARY KEY,
+        session TEXT NOT NULL,
+        folder  TEXT NOT NULL,
+        branch  TEXT NOT NULL,
+        at      INTEGER NOT NULL,
+        stopped INTEGER NOT NULL DEFAULT 0
+    );",
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

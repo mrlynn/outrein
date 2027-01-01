@@ -16,6 +16,7 @@ pub mod outside;
 pub mod own;
 pub mod proof;
 pub mod reporters;
+pub mod start;
 pub mod tools;
 
 use std::collections::HashMap;

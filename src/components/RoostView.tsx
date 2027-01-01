@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Box, Button, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, type ActivityNeed, type ActivityRecord, type Job, type RoostBoard as Board, type RoostTool, type RoostWork } from "../api";
+import { api, type ActivityNeed, type ActivityRecord, type Job, type RoostBoard as Board, type RoostPlan, type RoostTool, type RoostWork } from "../api";
 import { PipScene } from "../art/PipScene";
 import { RoostBranch } from "../art/RoostBranch";
 import { cssVar, layout, radius, typeScale } from "../design/tokens";
@@ -290,6 +290,7 @@ export function RoostView({
   openConnections = false,
   board,
   openCard,
+  plan,
   onOpen,
   onOpenProject,
   ...history
@@ -305,6 +306,8 @@ export function RoostView({
   /** Starts on the board, with these cards. For previews. */
   board?: Board;
   openCard?: string;
+  /** Opens the board with this Start screen. For previews. */
+  plan?: RoostPlan;
   onOpen: (work: RoostWork) => void;
   onOpenProject: (id: string) => void;
   onOpenJob: (job: Job) => void;
@@ -388,7 +391,7 @@ export function RoostView({
   );
   if (view === "board") {
     return (
-      <RoostBoard fixture={board} openCard={openCard} at={at} active={active} views={views} problem={error ?? miss} note={note} busy={busy} onOpen={open} onAnswer={answer} onConnections={() => setConnections(true)}>
+      <RoostBoard fixture={board} openCard={openCard} plan={plan} at={at} active={active} views={views} problem={error ?? miss} note={note} busy={busy} onOpen={open} onAnswer={answer} onConnections={() => setConnections(true)}>
         <RoostToolsAsk {...shows} />
       </RoostBoard>
     );

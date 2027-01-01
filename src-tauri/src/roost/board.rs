@@ -6,7 +6,7 @@
 //! of the issue they are for, and get a card of their own when there is none.
 //! That moves a card by itself. Of GitHub's cards, only "Ready" and who should
 //! work on them are stored, the person's own choices. Choosing somebody starts
-//! nothing. Roost never changes anything on GitHub.
+//! nothing. Only the Start button does (start.rs). Roost never changes anything on GitHub.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -20,6 +20,8 @@ use serde_json::Value;
 use super::github::{self, Pull, address, time};
 use super::own::{self, Own};
 use super::proof::{self, Proof};
+use super::start::{self, Started};
+use super::tools::Tool;
 use super::{
     OUTREIN, Project, Stage, Who, Work, belongs_to_origin, projects, reporters, repository,
 };
@@ -35,7 +37,7 @@ const STALE: Duration = Duration::from_secs(30 * 60);
 const KINDS: [&str; 6] = ["chat", "recipe", "goal", "ratchet", "project", "assistant"];
 
 const ISSUE: &str = "fragment issue on Issue {
-  id url title number state stateReason closedAt
+  id url title number state stateReason closedAt viewerDidAuthor
   repository { nameWithOwner }
   closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { id url title number state isDraft headRefName } }
 }";
@@ -110,6 +112,8 @@ pub struct Card {
     pub title: String,
     /// What the person wrote on a card of their own.
     pub note: String,
+    /// The person wrote it, so what it says can be handed to an assistant.
+    pub mine: bool,
     pub number: Option<i64>,
     pub link: Option<String>,
     pub project_id: Option<String>,
@@ -118,6 +122,8 @@ pub struct Card {
     /// The sessions at work on it now.
     pub work: Vec<Work>,
     pub by: Vec<By>,
+    /// The session Roost started for it last.
+    pub started: Option<Started>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -131,6 +137,8 @@ pub struct Board {
     pub choices: Vec<Choice>,
     /// The projects a card can be for.
     pub projects: Vec<Place>,
+    /// Whether Claude Code can be started from a card.
+    pub can_start: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -158,6 +166,7 @@ struct Issue {
     /// `owner/name`.
     repo: String,
     closed: Option<i64>,
+    mine: bool,
     pulls: Vec<Linked>,
 }
 
@@ -371,6 +380,7 @@ fn issue(n: &Value) -> Option<Issue> {
         } else {
             None
         },
+        mine: n["viewerDidAuthor"] == true,
         pulls: pulls.collect(),
     })
 }
@@ -634,20 +644,23 @@ pub fn board(
     let mut own = own::list(conn, day_start)?;
     end_merged(conn, &mut own, &answer, &pulls, &projects)?;
     own.retain(|o| o.done.is_none_or(|at| at >= day_start));
+    let mut cards = cards(
+        &answer,
+        &pulls,
+        &own,
+        work,
+        &ready(conn)?,
+        day_start,
+        &projects,
+    );
+    start::mark(&mut cards, start::all(conn)?);
     Ok(Board {
         github: state.into(),
-        cards: cards(
-            &answer,
-            &pulls,
-            &own,
-            work,
-            &ready(conn)?,
-            day_start,
-            &projects,
-        ),
+        cards,
         crew: crew(conn, data_dir)?,
         choices: choices(conn)?,
         projects: places(conn)?,
+        can_start: Tool::Claude.is_on(conn)?,
     })
 }
 
@@ -695,6 +708,7 @@ fn cards(
             kind: kind.into(),
             title: title.into(),
             note: String::new(),
+            mine: false,
             number: Some(number),
             link: Some(link.into()),
             project_id,
@@ -702,6 +716,7 @@ fn cards(
             pulls: Vec::new(),
             work: Vec::new(),
             by: Vec::new(),
+            started: None,
         }
     };
     let line = |p: &Pull| CardPull {
@@ -731,6 +746,7 @@ fn cards(
             kind: "own".into(),
             title: o.title.clone(),
             note: o.note.clone(),
+            mine: true,
             number: Some(o.number),
             link: None,
             project_id: o.project_id.clone(),
@@ -738,6 +754,7 @@ fn cards(
             pulls: Vec::new(),
             work: Vec::new(),
             by: Vec::new(),
+            started: None,
         };
         let mine =
             |repo: &str, branch: &str, title: &str| for_own(o, repo, branch, title, projects);
@@ -767,6 +784,7 @@ fn cards(
             continue;
         }
         let mut c = card(&i.repo, i.number, "issue", &i.title, &i.link, Column::Ideas);
+        c.mine = i.mine;
         let done = i.closed.is_some();
         let mut open = Vec::new();
         for l in &i.pulls {
@@ -881,6 +899,7 @@ fn cards(
                 kind: "session".into(),
                 title: s.work.title.clone(),
                 note: String::new(),
+                mine: false,
                 number: None,
                 link: None,
                 project_id: s.work.project_id.clone(),
@@ -888,6 +907,7 @@ fn cards(
                 pulls: Vec::new(),
                 work: vec![s.work],
                 by: Vec::new(),
+                started: None,
             });
         }
     }

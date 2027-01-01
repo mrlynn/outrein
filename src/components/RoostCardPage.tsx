@@ -117,7 +117,7 @@ function Way({ steps }: { steps: Step[] }) {
 }
 
 /** One card: what it waits for, who works on it, and its way across the board. */
-export function RoostCardPage({ card, board, problem, onReady, onChoose, own, onBack, ...does }: CardDoes & {
+export function RoostCardPage({ card, board, problem, onReady, onChoose, own, onStart, onSession, onBack, ...does }: CardDoes & {
   card: RoostCard;
   board: RoostBoard;
   problem: string | null;
@@ -126,6 +126,10 @@ export function RoostCardPage({ card, board, problem, onReady, onChoose, own, on
   onChoose: (job: RoostJob, who: string[]) => void;
   /** Only for a card the person wrote. */
   own?: { onSave: (d: Draft) => Promise<string | null>; onDone: (done: boolean) => void; onDelete: () => void };
+  /** Opens the Start screen. Only when nobody is on the card. */
+  onStart?: () => void;
+  /** Opens the session Roost started before. */
+  onSession?: () => void;
   onBack: () => void;
 }) {
   const [ask, setAsk] = useState<"change" | "delete" | null>(null);
@@ -155,7 +159,7 @@ export function RoostCardPage({ card, board, problem, onReady, onChoose, own, on
                 {card.column === "ideas" ? "Move to Ready" : "Back to Ideas"}
               </Button>
             )}
-            {own && (
+            {own && !card.started?.running && (
               <>
                 <Button size="small" onClick={() => own.onDone(card.column !== "done")}>
                   {card.column === "done" ? "Open it again" : "Mark as done"}
@@ -215,6 +219,23 @@ export function RoostCardPage({ card, board, problem, onReady, onChoose, own, on
               ))}
             </Box>
             <Typography sx={{ ...NOTE, mt: 1 }}>Choosing somebody starts nothing. Copy the task, when there is one, and paste it to them.</Typography>
+            {onStart && (
+              <Button variant="contained" onClick={onStart} sx={{ mt: 1.5 }}>
+                Start Claude Code
+              </Button>
+            )}
+            {card.started && !card.started.running && (
+              <Box sx={{ mt: 1.5 }}>
+                <Typography sx={{ ...NOTE, overflowWrap: "anywhere" }}>
+                  Claude Code was started here before. Its work is on the branch {card.started.branch}, in {card.started.folder}.
+                </Typography>
+                {card.started.session && onSession && (
+                  <Button size="small" onClick={onSession} sx={{ ml: -1, px: 1 }}>
+                    Open its session
+                  </Button>
+                )}
+              </Box>
+            )}
           </Box>
         )}
         <Box component="section" aria-label="Its way across the board">
