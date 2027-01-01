@@ -820,11 +820,14 @@ export interface RoostWork {
 
 /** A piece of work on Roost's board (roost/board.rs). */
 export interface RoostCard {
-  /** `owner/name#12`, or the id of the session. */
+  /** `owner/name#12`, `roost-7`, or the id of the session. */
   id: string;
   column: "ideas" | "ready" | "working" | "checking" | "done";
-  kind: "issue" | "pullRequest" | "session";
+  /** `own` is one the person wrote in Roost. */
+  kind: "issue" | "own" | "pullRequest" | "session";
   title: string;
+  /** What the person wrote on a card of their own. */
+  note: string;
   number: number | null;
   link: string | null;
   projectId: string | null;
@@ -883,6 +886,8 @@ export interface RoostBoard {
   crew: RoostHand[];
   /** Who the person wants for a job. An empty `card` stands for all cards without a choice of their own. */
   choices: { card: string; job: RoostJob; who: string[] }[];
+  /** The projects a card can be for. */
+  projects: { id: string; name: string }[];
 }
 
 /** Another assistant or service that Roost knows by name (roost/tools.rs). */
@@ -4388,6 +4393,10 @@ export const api = {
   roostCardReady: (card: string, ready: boolean) => invoke<void>("roost_card_ready", { card, ready }),
   /** Keeps who should build, test or review a card. With no `card`, all of them; with nobody, the choice goes. */
   roostChooseCrew: (card: string, job: RoostJob, who: string[]) => invoke<void>("roost_choose_crew", { card, job, who }),
+  /** Writes a card of the person's own, or changes it. Says its number. */
+  roostSaveCard: (number: number | null, title: string, note: string, project: string | null) => invoke<number>("roost_save_card", { number, title, note, project }),
+  roostFinishCard: (number: number, done: boolean) => invoke<void>("roost_finish_card", { number, done }),
+  roostDeleteCard: (number: number) => invoke<void>("roost_delete_card", { number }),
   roostTools: () => invoke<RoostTool[]>("roost_tools"),
   roostSetTool: (id: string, on: boolean) => invoke<void>("roost_set_tool", { id, on }),
   /** The folder where any tool can leave notes. */

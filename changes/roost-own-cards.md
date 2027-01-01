@@ -1,0 +1,1 @@
+- **Cards of your own on Roost's board.** Write down what you want done with **New card**, without GitHub. Such a card moves like the others: give an assistant its task, and the branch it names ties the work to the card. Mark it as done yourself, or let its merged pull request do that.

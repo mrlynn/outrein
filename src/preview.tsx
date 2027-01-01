@@ -2280,6 +2280,7 @@ type Screen =
   | "roost-board"
   | "roost-card"
   | "roost-proof"
+  | "roost-own"
   | "roost-quiet"
   | "roost-others"
   | "roost-connections"
@@ -2649,6 +2650,7 @@ function screenFromHash(): Screen {
     case "roost-board":
     case "roost-card":
     case "roost-proof":
+    case "roost-own":
     case "roost-quiet":
     case "roost-others":
     case "roost-connections":
@@ -3088,6 +3090,7 @@ function sectionFor(screen: Screen): Section {
     case "roost-board":
     case "roost-card":
     case "roost-proof":
+    case "roost-own":
     case "roost-quiet":
     case "roost-others":
     case "roost-connections":
@@ -4297,14 +4300,14 @@ function PreviewScreens() {
             onTick={() => {}}
           />
         )}
-        {(screen === "roost" || screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" || screen === "roost-quiet" || screen === "roost-others" || screen === "roost-connections") && (
+        {(screen === "roost" || screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" || screen === "roost-own" || screen === "roost-quiet" || screen === "roost-others" || screen === "roost-connections") && (
           <RoostView
             key={screen}
             fixture={screen === "roost" ? ROOST_WORK : screen === "roost-others" ? [...ROOST_WORK, ...ROOST_OUTSIDE] : []}
-            tools={screen === "roost" || screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" ? [] : screen === "roost-others" ? ROOST_TOOLS : screen === "roost-connections" ? ROOST_TOOLS_MIXED : ROOST_TOOLS_NEW}
+            tools={screen === "roost" || screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" || screen === "roost-own" ? [] : screen === "roost-others" ? ROOST_TOOLS : screen === "roost-connections" ? ROOST_TOOLS_MIXED : ROOST_TOOLS_NEW}
             openConnections={screen === "roost-connections"}
-            board={screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" ? ROOST_BOARD : undefined}
-            openCard={screen === "roost-card" ? "you/seeds#31" : screen === "roost-proof" ? "you/seeds#28" : undefined}
+            board={screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" || screen === "roost-own" ? ROOST_BOARD : undefined}
+            openCard={screen === "roost-card" ? "you/seeds#31" : screen === "roost-proof" ? "you/seeds#28" : screen === "roost-own" ? "roost-3" : undefined}
             at={ROOST_NOW}
             onOpen={() => setScreen("chat")}
             onOpenProject={() => setScreen("chat")}

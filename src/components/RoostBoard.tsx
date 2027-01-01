@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
 import { Box, Button, IconButton, MenuItem, Select, Tooltip, Typography } from "@mui/material";
+import Add from "@mui/icons-material/AddRounded";
 import ArrowBack from "@mui/icons-material/ArrowBackRounded";
 import ArrowForward from "@mui/icons-material/ArrowForwardRounded";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -9,6 +10,7 @@ import { cssVar, radius, typeScale } from "../design/tokens";
 import { canOpen, midnight } from "../ui/roost";
 import { COLUMNS, boardHeadline, boardSummary, chosen, crew, hands, inColumn, place, plan, waits, withHands, type Column } from "../ui/roostBoard";
 import { CardActions, CardLine, CardProof, CrewPicker, Faces, type CardDoes } from "./RoostCardParts";
+import { RoostCardDialog, type Draft } from "./RoostCardDialog";
 import { RoostCardPage } from "./RoostCardPage";
 import { RoostToken } from "./RoostToken";
 import { ErrorState, LoadingState } from "./design";
@@ -31,8 +33,8 @@ const EVERYTHING = "";
 
 const plain = (e: unknown) => String(e).replace(/^Error: /, "");
 
-/** Only an issue nobody has begun is the person's to move. */
-const movable = (c: RoostCard) => c.kind === "issue" && (c.column === "ideas" || c.column === "ready");
+/** Only an issue or a card of their own that nobody has begun is the person's to move. */
+const movable = (c: RoostCard) => (c.kind === "issue" || c.kind === "own") && (c.column === "ideas" || c.column === "ready");
 
 function CardView({ card, board, onPage, onReady, ...does }: CardDoes & { card: RoostCard; board: Board; onPage: () => void; onReady: (ready: boolean) => void }) {
   const wait = waits(card);
@@ -139,6 +141,7 @@ export function RoostBoard({ fixture, openCard = null, at, active, views, proble
   const [project, setProject] = useState(EVERYTHING);
   const [long, setLong] = useState<Column[]>([]);
   const [page, setPage] = useState<string | null>(openCard);
+  const [writing, setWriting] = useState(false);
   const [over, setOver] = useState<Column | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [miss, setMiss] = useState<string | null>(null);
@@ -200,6 +203,29 @@ export function RoostBoard({ fixture, openCard = null, at, active, views, proble
     await look();
   };
 
+  const save = async (number: number | null, d: Draft) => {
+    if (fixture) return null;
+    try {
+      await api.roostSaveCard(number, d.title, d.note, d.project);
+    } catch (e) {
+      return plain(e);
+    }
+    await look();
+    return null;
+  };
+
+  /** Finishes, opens again or deletes one of the person's own cards. */
+  const change = async (does: () => Promise<void>) => {
+    if (fixture) return;
+    try {
+      await does();
+      setMiss(null);
+    } catch (e) {
+      setMiss(plain(e));
+    }
+    await look();
+  };
+
   const answer = async (w: RoostWork, yes: boolean) => {
     await onAnswer(w, yes);
     await look();
@@ -238,6 +264,18 @@ export function RoostBoard({ fixture, openCard = null, at, active, views, proble
         {...does}
         onReady={movable(opened) ? (to) => void ready(opened, to) : undefined}
         onChoose={(job, who) => void choose(opened.id, job, who)}
+        own={
+          opened.kind === "own" && opened.number !== null
+            ? {
+                onSave: (d) => save(opened.number, d),
+                onDone: (done) => void change(() => api.roostFinishCard(opened.number!, done)),
+                onDelete: () => {
+                  setPage(null);
+                  void change(() => api.roostDeleteCard(opened.number!));
+                },
+              }
+            : undefined
+        }
         onBack={() => setPage(null)}
       />
     );
@@ -245,6 +283,9 @@ export function RoostBoard({ fixture, openCard = null, at, active, views, proble
 
   return (
     <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+      {writing && board && (
+        <RoostCardDialog projects={board.projects} project={board.projects.find((p) => p.name === inside)?.id} onSave={(d) => save(null, d)} onClose={() => setWriting(false)} />
+      )}
       <Box sx={{ maxWidth: 1560, mx: "auto", px: { xs: 3, sm: 4 }, pt: 4.5, pb: 6, display: "flex", flexDirection: "column", gap: 2.5 }}>
         <Box component="header" sx={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: "12px 24px" }}>
           <Box sx={{ flex: "1 1 420px", display: "flex", flexDirection: "column", gap: 1 }}>
@@ -266,7 +307,7 @@ export function RoostBoard({ fixture, openCard = null, at, active, views, proble
           <Typography role="status" sx={NOTE}>
             {board.github === "asking" && "Asking GitHub for your issues…"}
             {board.github === "silent" && "GitHub didn't answer. Roost asks again every minute."}
-            {board.github === "off" && "Your open issues become cards here once you show GitHub, under Connections."}
+            {board.github === "off" && "Your open issues become cards here too once you show GitHub, under Connections."}
           </Typography>
         )}
         <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
@@ -349,7 +390,13 @@ export function RoostBoard({ fixture, openCard = null, at, active, views, proble
                                 </Fragment>
                               );
                             })
-                          : col.about}
+                          : col.id === "ideas" && board ? (
+                              <Button size="small" startIcon={<Add />} onClick={() => setWriting(true)} sx={{ ml: -0.75, whiteSpace: "nowrap" }}>
+                                New card
+                              </Button>
+                            ) : (
+                              col.about
+                            )}
                       </Box>
                     </Box>
                     <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, display: "flex", flexDirection: "column", gap: 1.25 }}>

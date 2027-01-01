@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { Box, Button, Typography } from "@mui/material";
+import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
 import ArrowBack from "@mui/icons-material/ArrowBackRounded";
 import type { RoostBoard, RoostCard, RoostJob, RoostPull } from "../api";
 import { GardenGate } from "../art/GardenGate";
 import { cssVar, layout, radius, typeScale } from "../design/tokens";
 import { duration } from "../ui/activityFeed";
 import { chosen, place, proof, task, waits, way, type Step } from "../ui/roostBoard";
+import { RoostCardDialog, type Draft } from "./RoostCardDialog";
 import { CardActions, CardLine, CrewPicker, Faces, ProofMark, verdict, type CardDoes } from "./RoostCardParts";
 import { ErrorState, SectionHeader } from "./design";
 
@@ -116,15 +117,18 @@ function Way({ steps }: { steps: Step[] }) {
 }
 
 /** One card: what it waits for, who works on it, and its way across the board. */
-export function RoostCardPage({ card, board, problem, onReady, onChoose, onBack, ...does }: CardDoes & {
+export function RoostCardPage({ card, board, problem, onReady, onChoose, own, onBack, ...does }: CardDoes & {
   card: RoostCard;
   board: RoostBoard;
   problem: string | null;
-  /** Only for an issue nobody has begun. */
+  /** Only for one nobody has begun. */
   onReady?: (ready: boolean) => void;
   onChoose: (job: RoostJob, who: string[]) => void;
+  /** Only for a card the person wrote. */
+  own?: { onSave: (d: Draft) => Promise<string | null>; onDone: (done: boolean) => void; onDelete: () => void };
   onBack: () => void;
 }) {
+  const [ask, setAsk] = useState<"change" | "delete" | null>(null);
   const [copied, setCopied] = useState("");
   const wait = waits(card);
   const pull = card.pulls[0];
@@ -151,8 +155,41 @@ export function RoostCardPage({ card, board, problem, onReady, onChoose, onBack,
                 {card.column === "ideas" ? "Move to Ready" : "Back to Ideas"}
               </Button>
             )}
+            {own && (
+              <>
+                <Button size="small" onClick={() => own.onDone(card.column !== "done")}>
+                  {card.column === "done" ? "Open it again" : "Mark as done"}
+                </Button>
+                <Button size="small" onClick={() => setAsk("change")}>
+                  Change
+                </Button>
+                <Button size="small" color="error" onClick={() => setAsk("delete")}>
+                  Delete
+                </Button>
+              </>
+            )}
           </Box>
+          {card.note && <Typography sx={{ mt: 1.5, fontSize: typeScale.body, lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{card.note}</Typography>}
         </Box>
+        {own && ask === "change" && <RoostCardDialog card={card} projects={board.projects} onSave={own.onSave} onClose={() => setAsk(null)} />}
+        {own && ask === "delete" && (
+          <Dialog open onClose={() => setAsk(null)} maxWidth="xs" fullWidth aria-labelledby="delete-card">
+            <DialogTitle id="delete-card" sx={{ fontSize: typeScale.title2, fontWeight: 600, pb: 0.5 }}>
+              Delete this card?
+            </DialogTitle>
+            <DialogContent>
+              <Typography sx={NOTE}>It can't be brought back. Work that was begun for it stays where it is.</Typography>
+            </DialogContent>
+            <DialogActions>
+              <Button autoFocus onClick={() => setAsk(null)}>
+                Keep it
+              </Button>
+              <Button color="error" onClick={own.onDelete}>
+                Delete
+              </Button>
+            </DialogActions>
+          </Dialog>
+        )}
         {problem && <ErrorState>{problem}</ErrorState>}
         {(card.work.length > 0 || card.pulls.length > 0) && (
           <Box component="section" aria-label="Now" sx={{ ...PANEL, display: "flex", flexDirection: "column", gap: 1, ...(wait && { bgcolor: cssVar.lampSoft, boxShadow: `inset 0 0 0 1px ${cssVar.lampMark}` }) }}>

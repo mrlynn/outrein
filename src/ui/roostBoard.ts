@@ -6,7 +6,7 @@ import { WORDS, birdKey, birdName } from "./roost";
 export type Column = RoostCard["column"];
 
 export const COLUMNS: { id: Column; name: string; about: string }[] = [
-  { id: "ideas", name: "Ideas", about: "Your open issues" },
+  { id: "ideas", name: "Ideas", about: "Your cards and open issues" },
   { id: "ready", name: "Ready", about: "You want these next" },
   { id: "working", name: "Working", about: "Someone is on it" },
   { id: "checking", name: "Checking", about: "Its pull request is open" },
@@ -83,8 +83,10 @@ export function inColumn(cards: RoostCard[], column: Column): RoostCard[] {
 export const withHands = (board: RoostBoard, picked: string[]) =>
   picked.length ? board.cards.filter((c) => about(board, c).some((h) => picked.includes(h.key))) : board.cards;
 
+const KIND = { issue: "Issue", own: "Card", pullRequest: "Pull request", session: "" } as const;
+
 export const place = (c: RoostCard) =>
-  [c.projectName, c.number === null ? null : `${c.kind === "issue" ? "Issue" : "Pull request"}\u00a0${c.number}`].filter(Boolean).join(" · ");
+  [c.projectName, c.number === null ? null : `${KIND[c.kind]}\u00a0${c.number}`].filter(Boolean).join(" · ");
 
 export function boardHeadline(cards: RoostCard[]): string {
   const n = cards.filter(waits).length;
@@ -114,6 +116,9 @@ const HOW = {
   review: "Review it by reading the change. Look for mistakes, for what is missing, and for tests or checks that were weakened to make it pass.",
 } as const;
 
+/** What the person wrote on their own card. */
+const wish = (card: RoostCard) => [card.title, card.note].filter(Boolean).join("\n\n");
+
 /** Asks for a result in the form that Roost reads (roost/proof.rs). */
 function checkTask(card: RoostCard, pull: RoostPull, job: RoostProof["job"], who: Hand[]): string {
   const line = (result: string) => `<!-- roost:${job} ${result} ${pull.commit.slice(0, 7) || "COMMIT"} ${who.length === 1 ? who[0].key : "YOUR-NAME"} -->`;
@@ -123,7 +128,7 @@ function checkTask(card: RoostCard, pull: RoostPull, job: RoostProof["job"], who
   ].filter(Boolean).join(" ");
   return [
     `Please ${job} pull request ${pull.number}: ${pull.link}`,
-    card.kind === "issue" ? `It is for issue ${card.number}: ${card.link}` : null,
+    card.kind === "issue" ? `It is for issue ${card.number}: ${card.link}` : card.kind === "own" ? `It is for this:\n\n${wish(card)}` : null,
     `${HOW[job]} Judge the work itself, not what its author says about it.`,
     `Leave the result as a comment on the pull request. Its first line is exactly this when it is good:\n\n${line("pass")}\n\nAnd this when it isn't:\n\n${line("fail")}\n\n${fill}`,
     "Under it, list what you tried and what happened, one short line each. Leave out passwords and private data. If you couldn't check something, say so, and don't call it good.",
@@ -152,6 +157,12 @@ export function task(card: RoostCard, job: RoostJob, who: Hand[] = []): string |
     ].join("\n\n");
   }
   if (pull) return `Please carry on with pull request ${pull.number}: ${pull.link}\n\nIt says: ${pull.detail}. Work on its own branch, and don't merge it.`;
+  if (card.kind === "own") {
+    return [
+      `Please work on card ${card.id}: ${wish(card)}`,
+      `If the work is in a Git repository, use a new branch named \`${[card.id, slug(card.title)].filter(Boolean).join("-")}\`, so that I can follow it. When it is ready, open a pull request from that branch. Don't merge it.`,
+    ].join("\n\n");
+  }
   return [
     `Please work on issue ${card.number}, "${card.title}": ${card.link}`,
     `Use a new branch named \`${[card.number, slug(card.title)].filter(Boolean).join("-")}\`, so that I can follow the work.`,
@@ -176,8 +187,8 @@ export function way(board: RoostBoard, card: RoostCard): Step[] {
   const will = (job: RoostJob) => both(chosen(board, card.id, job).hands);
   const pull = card.pulls[0];
   const steps: Step[] = [];
-  if (card.kind === "issue") {
-    steps.push({ text: `Issue ${card.number} is open`, at: reached > 0 ? "done" : "now" });
+  if (card.kind === "issue" || card.kind === "own") {
+    steps.push({ text: card.kind === "own" ? "You wrote it down" : `Issue ${card.number} is open`, at: reached > 0 ? "done" : "now" });
     steps.push({ text: card.column === "ready" ? "You want it next" : "You say start", at: at(1), gate: true });
   }
   steps.push({ text: card.column === "working" ? (going ? `${going} ${stuck ? `wait${several ? "" : "s"} for you` : `${several ? "are" : "is"} at work`}` : "Its pull request is a draft") : reached > 2 ? "The work is done" : will("build") ? `${will("build")} will build it` : "Somebody builds it", at: at(2) });
