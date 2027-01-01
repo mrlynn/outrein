@@ -1,9 +1,9 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoostTool } from "../api";
 import { EMPTY_FEED } from "../ui/activityFeed";
-import { ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS_MIXED, ROOST_TOOLS_NEW, ROOST_WORK } from "../ui/roostFixture";
+import { ROOST_ASK, ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS_ANSWERS, ROOST_TOOLS_MIXED, ROOST_TOOLS_NEW, ROOST_WORK } from "../ui/roostFixture";
 
 const calls = {
   roostFeed: vi.fn(),
@@ -12,6 +12,8 @@ const calls = {
   roostTools: vi.fn(() => Promise.resolve([] as RoostTool[])),
   roostSetTool: vi.fn((_id: string, _on: boolean) => Promise.resolve()),
   roostSetAlerts: vi.fn((_id: string, _on: boolean) => Promise.resolve()),
+  roostSetAnswers: vi.fn((_on: boolean) => Promise.resolve()),
+  roostAnswer: vi.fn((_id: string, _yes: boolean) => Promise.resolve()),
   roostNotesFolder: vi.fn(() => Promise.resolve("/data/roost/notes")),
   roostGoTo: vi.fn((_source: string, _session: string) => Promise.resolve()),
   respondToolCall: vi.fn(() => Promise.resolve()),
@@ -198,5 +200,63 @@ describe("Roost", () => {
     await waitFor(() => expect(screen.queryByText(/asks you to review/)).toBeNull());
     await userEvent.click(screen.getByRole("button", { name: "Connections" }));
     expect(await screen.findByText("Codex is shown.")).toBeTruthy();
+  });
+
+  describe("answering Claude Code", () => {
+    const allow = () => screen.getByRole<HTMLButtonElement>("button", { name: "Allow once" });
+
+    it("shows the whole command, and takes only a click, a second after it came", async () => {
+      vi.useFakeTimers();
+      try {
+        calls.roostFeed.mockResolvedValue([ROOST_ASK]);
+        render(<RoostView {...handlers()} />);
+        await act(() => vi.advanceTimersByTimeAsync(10));
+        expect(screen.getByLabelText("Command").textContent).toBe(ROOST_ASK.ask!.command);
+        expect(screen.getByText("In /Users/you/code/seed-catalog")).toBeTruthy();
+        expect(screen.getByText(/^Claude Code says: “Check what/)).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Go to it" })).toBeTruthy();
+        expect(allow().disabled).toBe(true);
+        await act(() => vi.advanceTimersByTimeAsync(1100));
+        // Enter and Space arrive as a click without a pointer.
+        fireEvent.click(allow(), { detail: 0 });
+        expect(calls.roostAnswer).not.toHaveBeenCalled();
+        expect(screen.getByText(/With the keyboard, answer in Claude Code/)).toBeTruthy();
+        // Another question takes its place: the buttons rest again.
+        calls.roostFeed.mockResolvedValue([{ ...ROOST_ASK, ask: { ...ROOST_ASK.ask!, id: "q2", command: "git push" } }]);
+        await act(() => vi.advanceTimersByTimeAsync(1500));
+        expect(screen.getByLabelText("Command").textContent).toBe("git push");
+        expect(allow().disabled).toBe(true);
+        await act(() => vi.advanceTimersByTimeAsync(1000));
+        fireEvent.click(allow(), { detail: 1 });
+        await act(() => vi.advanceTimersByTimeAsync(10));
+        expect(calls.roostAnswer.mock.calls).toEqual([["q2", true]]);
+        expect(screen.getByText(`Allowed once: ${ROOST_ASK.title}`)).toBeTruthy();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("says when an answer came too late", async () => {
+      calls.roostFeed.mockResolvedValue([ROOST_ASK]);
+      calls.roostAnswer.mockRejectedValueOnce("That was already answered.");
+      render(<RoostView {...handlers()} />);
+      const no = await screen.findByRole<HTMLButtonElement>("button", { name: "No" });
+      await waitFor(() => expect(no.disabled).toBe(false), { timeout: 2000 });
+      await userEvent.click(no);
+      expect(calls.roostAnswer).toHaveBeenCalledWith("q1", false);
+      expect(await screen.findByText("That was already answered.")).toBeTruthy();
+      expect(screen.queryByText(/^Said no/)).toBeNull();
+    });
+
+    it("is off until the person turns it on", async () => {
+      calls.roostFeed.mockResolvedValue([]);
+      calls.roostTools.mockResolvedValue([{ ...ROOST_TOOLS_ANSWERS[0], answers: false }, ROOST_TOOLS_ANSWERS[1]]);
+      render(<RoostView {...handlers()} />);
+      await userEvent.click(await screen.findByRole("button", { name: "Connections" }));
+      const own = screen.getAllByRole("switch", { name: /allow or deny/ });
+      expect(own).toHaveLength(1);
+      await userEvent.click(own[0]);
+      expect(calls.roostSetAnswers).toHaveBeenCalledWith(true);
+    });
   });
 });

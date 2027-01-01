@@ -107,6 +107,7 @@ pub fn status(conn: &Connection, signed_in: bool) -> AppResult<Status> {
         last: ago.map(|a| now - i64::try_from(a.as_millis()).unwrap_or(0)),
         reports: false,
         alerts: alerts::wanted(conn, ID)?,
+        answers: None,
     })
 }
 

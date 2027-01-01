@@ -788,6 +788,16 @@ export interface ActivityFeed {
   badge: number;
 }
 
+/** A command that Claude Code asks about and that can be allowed or denied in Roost (roost/answer.rs). */
+export interface RoostAsk {
+  id: string;
+  /** All of it, as it would run. */
+  command: string;
+  folder: string;
+  /** What the assistant says it is for. */
+  reason: string;
+}
+
 /** One piece of work on Roost, from any source (roost.rs). */
 export interface RoostWork {
   id: string;
@@ -810,6 +820,7 @@ export interface RoostWork {
   endedAt: number | null;
   action: "allow" | "approve" | "resume" | "open" | "goTo" | "link" | string | null;
   askId: string | null;
+  ask: RoostAsk | null;
   recipeRunId: string | null;
   terminal: boolean;
   /** Another tool's id for it. */
@@ -944,6 +955,8 @@ export interface RoostTool {
   reports: boolean;
   /** The person is told when its work begins to wait. */
   alerts: boolean;
+  /** Its commands can be allowed or denied in Roost. Null when Outrein can't do that for it. */
+  answers: boolean | null;
 }
 
 /** Something that began to wait for the person (roost/alerts.rs). It never says what is asked. */
@@ -4456,6 +4469,10 @@ export const api = {
   roostRemoveCopy: (folder: string) => invoke<void>("roost_remove_copy", { folder }),
   roostTools: () => invoke<RoostTool[]>("roost_tools"),
   roostSetAlerts: (id: string, on: boolean) => invoke<void>("roost_set_alerts", { id, on }),
+  /** Lets the person allow or deny Claude Code's commands in Roost. */
+  roostSetAnswers: (on: boolean) => invoke<void>("roost_set_answers", { on }),
+  /** A yes or a no to the one request that `id` names. */
+  roostAnswer: (id: string, yes: boolean) => invoke<void>("roost_answer", { id, yes }),
   roostSetTool: (id: string, on: boolean) => invoke<void>("roost_set_tool", { id, on }),
   /** The folder where any tool can leave notes. */
   roostNotesFolder: () => invoke<string>("roost_notes_folder"),

@@ -3932,6 +3932,78 @@ fn roost_set_alerts(state: State<'_, AppState>, id: String, on: bool) -> AppResu
     roost::alerts::want(&state.db.lock().unwrap(), &id, on)
 }
 
+/// Lets the person allow or deny Claude Code's commands in Roost, or not any
+/// more. Turned off, it stops at once, whatever Claude Code says.
+#[tauri::command]
+async fn roost_set_answers(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    on: bool,
+) -> AppResult<()> {
+    if window.label() != "main" {
+        return Err(AppError::Other("Change it in Roost.".into()));
+    }
+    let state = app.state::<AppState>();
+    if !on {
+        return stop_answers(&state).await;
+    }
+    if !roost::tools::Tool::Claude.is_on(&state.db.lock().unwrap())? {
+        return Err(AppError::Other("Show Claude Code first.".into()));
+    }
+    roost::answer::start(&state.data_dir)
+        .map_err(|e| AppError::Other(format!("Couldn't get ready for questions: {e}")))?;
+    if let Err(e) = roost::tools::Tool::add_answers(&state.data_dir).await {
+        roost::answer::stop(&state.data_dir);
+        return Err(AppError::Other(e));
+    }
+    roost::answer::choose(&state.db.lock().unwrap(), true)
+}
+
+async fn stop_answers(state: &AppState) -> AppResult<()> {
+    let was = {
+        let conn = state.db.lock().unwrap();
+        let was = roost::answer::is_on(&conn)?;
+        roost::answer::choose(&conn, false)?;
+        was
+    };
+    roost::answer::stop(&state.data_dir);
+    if was {
+        roost::tools::Tool::remove_answers(&state.data_dir)
+            .await
+            .map_err(AppError::Other)?;
+    }
+    Ok(())
+}
+
+/// The person's yes or no to the command they just saw, for the one request
+/// that `id` names.
+#[tauri::command]
+async fn roost_answer(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+    yes: bool,
+) -> AppResult<()> {
+    if window.label() != "main" {
+        return Err(AppError::Other("Answer it in Roost.".into()));
+    }
+    let state = app.state::<AppState>();
+    let session = roost::answer::answer(&id, yes)
+        .await
+        .map_err(AppError::Other)?;
+    // What was asked isn't kept any longer than it waits.
+    if let Some(note) = roost::notes::all(&state.data_dir)
+        .iter()
+        .find(|n| n.from == roost::notes::CLAUDE && n.id == session)
+    {
+        roost::notes::settle(&state.data_dir, note);
+    }
+    // Claude Code's list follows a moment later.
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    let _ = look_at_claude(&state).await;
+    Ok(())
+}
+
 /// The folder where any tool can leave notes for Roost.
 #[tauri::command]
 fn roost_notes_folder(state: State<'_, AppState>) -> String {
@@ -3955,6 +4027,9 @@ async fn roost_set_tool(app: tauri::AppHandle, id: String, on: bool) -> AppResul
     let Some(tool) = roost::tools::Tool::from_id(&id) else {
         return roost::reporters::choose(&state.db.lock().unwrap(), &state.data_dir, &id, on);
     };
+    if !on && tool == roost::tools::Tool::Claude {
+        let _ = stop_answers(&state).await;
+    }
     let had = {
         let conn = state.db.lock().unwrap();
         tool.choose(&conn, on)?;
@@ -3997,6 +4072,18 @@ pub(crate) async fn go_to_work<R: tauri::Runtime>(
     roost::tools::go_to(&dir, &source, &session).await
 }
 
+/// Asks Claude Code how its sessions are, and keeps what it says.
+async fn look_at_claude(state: &AppState) -> AppResult<()> {
+    let asked = chrono::Utc::now().timestamp_millis();
+    let Ok(list) = roost::claude::sessions().await else {
+        return Ok(());
+    };
+    let at = chrono::Utc::now().timestamp_millis();
+    let conn = state.db.lock().unwrap();
+    let all = roost::reporters::notes(&conn, &state.data_dir)?;
+    roost::claude::keep(&conn, &state.data_dir, &list, &all, asked, at)
+}
+
 /// Asks the tools the person turned on how their work is, for as long as the
 /// app is open.
 async fn watch_tool(app: tauri::AppHandle, tool: roost::tools::Tool) {
@@ -4010,6 +4097,13 @@ async fn watch_tool(app: tauri::AppHandle, tool: roost::tools::Tool) {
     // The app may have moved since the plugin was written.
     if there && let Ok(exe) = cli_install::running_binary() {
         let _ = tool.write_plugin(&dir, &exe);
+    }
+    if tool == Tool::Claude
+        && there
+        && roost::answer::is_on(&state.db.lock().unwrap()).unwrap_or(false)
+        && let Err(e) = roost::answer::start(&dir)
+    {
+        eprintln!("roost: {e}");
     }
     let mut last: Option<std::time::Instant> = None;
     let mut seen = 0;
@@ -4032,18 +4126,9 @@ async fn watch_tool(app: tauri::AppHandle, tool: roost::tools::Tool) {
         }
         seen = seen.max(newest);
         last = Some(std::time::Instant::now());
-        let asked = chrono::Utc::now().timestamp_millis();
         // When it can't say, nothing is kept, and Roost says when it last heard.
         let kept = match tool {
-            Tool::Claude => {
-                let Ok(list) = roost::claude::sessions().await else {
-                    continue;
-                };
-                let at = chrono::Utc::now().timestamp_millis();
-                let conn = state.db.lock().unwrap();
-                roost::reporters::notes(&conn, &dir)
-                    .and_then(|all| roost::claude::keep(&conn, &dir, &list, &all, asked, at))
-            }
+            Tool::Claude => look_at_claude(&state).await,
             Tool::Codex => {
                 let Ok(list) = roost::codex::threads().await else {
                     continue;
@@ -9424,6 +9509,8 @@ pub fn run() {
             roost_tools,
             roost_set_tool,
             roost_set_alerts,
+            roost_set_answers,
+            roost_answer,
             roost_notes_folder,
             roost_go_to,
             activity_seen,

@@ -2,7 +2,7 @@ import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@t
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoostCard } from "../api";
-import { ROOST_BOARD, ROOST_BOARD_BOTH, ROOST_PLAN_CODEX, ROOST_COPIES, ROOST_PLAN, ROOST_NOW, ROOST_WORK } from "../ui/roostFixture";
+import { ROOST_ASK, ROOST_BOARD, ROOST_BOARD_BOTH, ROOST_PLAN_CODEX, ROOST_COPIES, ROOST_PLAN, ROOST_NOW, ROOST_WORK } from "../ui/roostFixture";
 
 const calls = {
   roostFeed: vi.fn(() => Promise.resolve([])),
@@ -20,6 +20,7 @@ const calls = {
   activitySeen: vi.fn(() => Promise.resolve()),
   roostTools: vi.fn(() => Promise.resolve([])),
   roostGoTo: vi.fn((_source: string, _session: string) => Promise.resolve()),
+  roostAnswer: vi.fn((_id: string, _yes: boolean) => Promise.resolve()),
   respondToolCall: vi.fn(() => Promise.resolve()),
 };
 const openUrl = vi.fn((_url: string) => Promise.resolve());
@@ -87,6 +88,21 @@ describe("Roost's board", () => {
     expect(drop("Page for old letters", "Working")).toBe(false);
     expect(drop("New database layout", "Ideas")).toBe(true);
     expect(calls.roostCardReady).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows a whole command before it can be answered", async () => {
+    localStorage.setItem("oh.roostView", "board");
+    const cards = ROOST_BOARD.cards.map((c) => ({ ...c, work: c.work.map((w) => (w.id === "c1" ? { ...w, ask: ROOST_ASK.ask } : w)) }));
+    calls.roostBoard.mockResolvedValue({ ...ROOST_BOARD, cards });
+    render(<RoostView {...handlers()} />);
+    const card = within(await screen.findByRole("listitem", { name: "New database layout" }));
+    expect(card.queryByRole("button", { name: "Allow once" })).toBeNull();
+    await userEvent.click(card.getByRole("button", { name: /^See the command/ }));
+    expect(screen.getByLabelText("Command").textContent).toBe(ROOST_ASK.ask!.command);
+    const allow = screen.getByRole<HTMLButtonElement>("button", { name: "Allow once" });
+    await waitFor(() => expect(allow.disabled).toBe(false), { timeout: 2000 });
+    await userEvent.click(allow);
+    expect(calls.roostAnswer).toHaveBeenCalledWith("q1", true);
   });
 
   it("answers, goes to a session and opens a pull request from the card", async () => {

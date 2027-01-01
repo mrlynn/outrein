@@ -11,13 +11,18 @@ use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::json;
 
-use super::{alerts, claude, notes};
+use super::{alerts, answer, claude, notes};
 use crate::db;
 use crate::error::{AppError, AppResult};
 
 const PLUGIN: &str = "outrein-roost";
+/// Only there while the person lets Roost pass on answers (answer.rs).
+const ANSWERS: &str = "outrein-roost-answers";
 const MARKET: &str = "outrein-app";
 const ABOUT: &str = "Tells Outrein on this Mac when work starts, needs you and finishes.";
+const ABOUT_ANSWERS: &str = "Lets you allow or deny a command in Outrein on this Mac.";
+/// Claude Code asks by itself too, so waiting long holds nothing up.
+const WAITS: u32 = 12 * 60 * 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
@@ -45,6 +50,8 @@ pub struct Status {
     pub reports: bool,
     /// The person is told when its work begins to wait.
     pub alerts: bool,
+    /// Its commands can be allowed or denied here. Empty when Outrein can't.
+    pub answers: Option<bool>,
 }
 
 /// When any work of `source` was last seen.
@@ -127,6 +134,10 @@ impl Tool {
             last: last_heard(conn, self.id())?,
             reports: false,
             alerts: alerts::wanted(conn, self.id())?,
+            answers: match self {
+                Self::Claude => Some(answer::is_on(conn)?),
+                Self::Codex => None,
+            },
         })
     }
 
@@ -268,6 +279,7 @@ impl Tool {
                     root.join(".claude-plugin/marketplace.json"),
                     json!({ "name": MARKET, "owner": { "name": "Outrein" }, "plugins": [
                         { "name": PLUGIN, "source": "./plugin", "description": ABOUT },
+                        { "name": ANSWERS, "source": "./answers", "description": ABOUT_ANSWERS },
                     ]}),
                 ),
                 ".claude-plugin/plugin.json",
@@ -293,6 +305,9 @@ impl Tool {
             std::fs::create_dir_all(path.parent().expect("inside the plugin"))?;
             std::fs::write(path, format!("{text:#}\n"))?;
         }
+        if self == Self::Claude {
+            Self::write_answers(&root.join("answers"), data_dir, app)?;
+        }
         // A tool that ran only matters when a question came before it, and
         // looking for one is much quicker than starting the app.
         let skip = format!(
@@ -312,13 +327,68 @@ impl Tool {
         )
     }
 
-    pub async fn add_plugin(self, data_dir: &Path) -> Result<(), String> {
+    fn answers_script(data_dir: &Path) -> PathBuf {
+        data_dir.join("roost").join("answer.sh")
+    }
+
+    /// The plugin that waits for an answer, and its script. What the script
+    /// prints is the answer, so only Outrein may print there.
+    fn write_answers(plugin: &Path, data_dir: &Path, app: &Path) -> std::io::Result<()> {
+        let script = Self::answers_script(data_dir);
+        let command = format!("s={}; [ ! -f \"$s\" ] || exec sh \"$s\"", quoted(&script));
+        let hook = json!({ "type": "command", "command": command, "timeout": WAITS });
+        for (at, text) in [
+            (
+                ".claude-plugin/plugin.json",
+                json!({ "name": ANSWERS, "version": "1.0.0", "description": ABOUT_ANSWERS }),
+            ),
+            (
+                "hooks/hooks.json",
+                json!({ "hooks": { "PermissionRequest": [{ "hooks": [hook] }] } }),
+            ),
+        ] {
+            let path = plugin.join(at);
+            std::fs::create_dir_all(path.parent().expect("inside the plugin"))?;
+            std::fs::write(path, format!("{text:#}\n"))?;
+        }
+        std::fs::write(
+            script,
+            format!(
+                "#!/bin/sh\n# Written by Outrein. Waits for your answer in Roost. Claude Code asks you by itself too.\n\
+                 a={}\n[ -x \"$a\" ] && \"$a\" --data-dir {} answer claude-code 2>/dev/null\nexit 0\n",
+                quoted(app),
+                quoted(data_dir),
+            ),
+        )
+    }
+
+    /// Adds the plugin that waits for an answer.
+    pub async fn add_answers(data_dir: &Path) -> Result<(), String> {
+        Self::Claude.add_market(data_dir).await?;
+        Self::Claude
+            .plugins(&["install"], format!("{ANSWERS}@{MARKET}").as_ref())
+            .await
+    }
+
+    /// Without its script the plugin does nothing, so that goes first.
+    pub async fn remove_answers(data_dir: &Path) -> Result<(), String> {
+        let _ = std::fs::remove_file(Self::answers_script(data_dir));
+        Self::Claude
+            .plugins(&["uninstall"], format!("{ANSWERS}@{MARKET}").as_ref())
+            .await
+    }
+
+    async fn add_market(self, data_dir: &Path) -> Result<(), String> {
         let app = crate::cli_install::running_binary()?;
         self.write_plugin(data_dir, &app)
             .map_err(|e| format!("Couldn't write the plugin: {e}"))?;
         let place = self.folder(data_dir);
         self.plugins(&["marketplace", "add"], place.as_os_str())
-            .await?;
+            .await
+    }
+
+    pub async fn add_plugin(self, data_dir: &Path) -> Result<(), String> {
+        self.add_market(data_dir).await?;
         let add = match self {
             Self::Claude => "install",
             Self::Codex => "add",
@@ -509,6 +579,44 @@ mod tests {
         run();
         std::fs::remove_file(Tool::Claude.script(&data)).unwrap();
         run();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_plugin_for_answers_stands_alone_and_prints_what_the_app_says() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = Temp::new();
+        let app = t.0.join("My App");
+        std::fs::write(
+            &app,
+            "#!/bin/sh\nshift 2\necho \"$@\"\necho no >&2\nexit 3\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Tool::Claude.write_plugin(&t.0, &app).unwrap();
+        let root = Tool::Claude.folder(&t.0);
+        let hooks = |plugin: &str| -> serde_json::Value {
+            let at = root.join(plugin).join("hooks/hooks.json");
+            serde_json::from_slice(&std::fs::read(at).unwrap()).unwrap()
+        };
+        // The plugin that everybody has never waits.
+        for (_, hook) in hooks("plugin")["hooks"].as_object().unwrap() {
+            assert_eq!(hook[0]["hooks"][0]["timeout"], 5);
+        }
+        let hooks = hooks("answers");
+        assert_eq!(hooks["hooks"].as_object().unwrap().len(), 1);
+        let hook = &hooks["hooks"]["PermissionRequest"][0]["hooks"][0];
+        let run = || {
+            let out = std::process::Command::new("sh")
+                .args(["-c", hook["command"].as_str().unwrap()])
+                .output()
+                .unwrap();
+            assert!(out.status.success() && out.stderr.is_empty());
+            String::from_utf8(out.stdout).unwrap()
+        };
+        assert_eq!(run(), "answer claude-code\n");
+        std::fs::remove_file(Tool::answers_script(&t.0)).unwrap();
+        assert_eq!(run(), "");
     }
 
     #[cfg(unix)]

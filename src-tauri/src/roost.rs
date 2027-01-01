@@ -8,6 +8,7 @@
 //! github.rs. board.rs puts all of it on cards, with the issues they are for.
 
 pub mod alerts;
+pub mod answer;
 pub mod aside;
 pub mod ask;
 pub mod board;
@@ -86,6 +87,8 @@ pub struct Work {
     /// `goTo` when it is answered in the app it comes from, `link` on the web.
     pub action: Option<String>,
     pub ask_id: Option<String>,
+    /// The command that another tool asks about, when it can be answered here.
+    pub ask: Option<answer::Ask>,
     pub recipe_run_id: Option<String>,
     pub terminal: bool,
     /// The other tool's id for it, to go there.
@@ -195,6 +198,7 @@ fn blank(id: String, kind: String, title: String, stage: Stage) -> Work {
         ended_at: None,
         action: None,
         ask_id: None,
+        ask: None,
         recipe_run_id: None,
         terminal: false,
         session: None,
@@ -390,6 +394,11 @@ pub fn others(
         let window = r.source == notes::CLAUDE
             || note.is_some_and(|n| n.pid.is_some())
             || started.iter().any(|s| s.made(&r.source, &r.session));
+        let ask = (r.source == notes::CLAUDE
+            && stage == Stage::Waiting
+            && r.asks == claude::ASKS_PERMISSION)
+            .then(|| answer::of(&r.session))
+            .flatten();
         let title = match Path::new(&r.folder).file_name() {
             _ if !r.title.is_empty() => r.title,
             Some(folder) => format!("Session in {}", folder.to_string_lossy()),
@@ -413,6 +422,7 @@ pub fn others(
                 .or((stage == Stage::Unheard).then_some(r.seen_at)),
             action: (window && matches!(stage, Stage::Waiting | Stage::Working))
                 .then(|| "goTo".into()),
+            ask,
             session: Some(r.session),
             folder: Some(r.folder),
             ..blank(r.id, "outside".into(), title, stage)

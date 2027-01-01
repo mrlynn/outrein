@@ -1,0 +1,1 @@
+- **Answer Claude Code from Roost.** When Claude Code wants to run a command, Roost can show you all of it with **Allow once** and **No**, so you don't have to switch windows. It is off until you turn it on under Connections, only your click answers, and Claude Code still asks you itself too.
