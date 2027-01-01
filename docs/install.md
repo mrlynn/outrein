@@ -107,7 +107,7 @@ Installed copies then read [latest.json](https://github.com/mrlynn/outrein/relea
 
 Releases are signed with a Developer ID and notarized by Apple, so macOS opens Outrein on the first try, with no Gatekeeper step.
 
-A build you compile yourself (see [Run it from source](../README.md#run-it)) is ad-hoc signed, not notarized, and does still hit Gatekeeper the first time:
+A build you compile yourself (see [Run it from source](../README.md#run-it)) is ad-hoc signed, not notarized. It opens on the Mac that built it. If you download it onto another Mac, macOS can't check it, so the first time there:
 
 1. Open Outrein and click **Done**.
 2. Open **System Settings › Privacy & Security**.
