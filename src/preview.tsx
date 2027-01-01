@@ -109,7 +109,7 @@ import { MeetingsView } from "./components/MeetingsView";
 import { Sidebar, type Section } from "./components/Sidebar";
 import { RunningNow } from "./components/RunningNow";
 import { RoostView } from "./components/RoostView";
-import { ROOST_ASK, ROOST_TOOLS_ANSWERS, ROOST_BOARD, ROOST_BOARD_BOTH, ROOST_BOARD_PUSHED, ROOST_BOARD_ASKS, ROOST_BOARD_HANDED, ROOST_COPIES, ROOST_PLAN, ROOST_PLAN_CODEX, ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS, ROOST_TOOLS_MIXED, ROOST_TOOLS_NEW, ROOST_WORK } from "./ui/roostFixture";
+import { ROOST_ASK, ROOST_ASK_CODEX, ROOST_TOOLS_ANSWERS, ROOST_BOARD, ROOST_BOARD_BOTH, ROOST_BOARD_PUSHED, ROOST_BOARD_ASKS, ROOST_BOARD_HANDED, ROOST_COPIES, ROOST_PLAN, ROOST_PLAN_CODEX, ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS, ROOST_TOOLS_MIXED, ROOST_TOOLS_NEW, ROOST_WORK } from "./ui/roostFixture";
 import { ActivityView } from "./components/ActivityView";
 import { QuitConfirm } from "./components/QuitConfirm";
 import { ACTIVITY_FEED, QUIT_JOBS } from "./ui/activityFeedFixture";
@@ -4347,7 +4347,7 @@ function PreviewScreens() {
         {(screen === "roost" || screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" || screen === "roost-own" || screen === "roost-start" || screen === "roost-codex" || screen.startsWith("roost-branch") || screen.startsWith("roost-asks") || screen.startsWith("roost-hand") || screen === "roost-clouds" || screen === "roost-quiet" || screen === "roost-others" || screen === "roost-answer" || screen === "roost-connections") && (
           <RoostView
             key={screen}
-            fixture={screen === "roost" ? ROOST_WORK : screen === "roost-others" ? [...ROOST_WORK, ...ROOST_OUTSIDE] : screen === "roost-answer" ? [ROOST_ASK, ...ROOST_OUTSIDE.filter((w) => w.id !== "c1")] : []}
+            fixture={screen === "roost" ? ROOST_WORK : screen === "roost-others" ? [...ROOST_WORK, ...ROOST_OUTSIDE] : screen === "roost-answer" ? [ROOST_ASK, ROOST_ASK_CODEX, ...ROOST_OUTSIDE.filter((w) => w.id !== "c1")] : []}
             tools={screen === "roost" || screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" || screen === "roost-own" || screen === "roost-start" || screen === "roost-codex" || screen.startsWith("roost-branch") || screen.startsWith("roost-asks") || screen.startsWith("roost-hand") ? [] : screen === "roost-others" ? ROOST_TOOLS : screen === "roost-answer" ? ROOST_TOOLS_ANSWERS : screen === "roost-connections" || screen === "roost-clouds" ? [ROOST_TOOLS_ANSWERS[0], ...ROOST_TOOLS_MIXED.slice(1)] : ROOST_TOOLS_NEW}
             openConnections={screen === "roost-connections" || screen === "roost-clouds"}
             clouds={screen === "roost-clouds" ? ["claude"] : undefined}

@@ -52,7 +52,7 @@ pub struct Status {
     pub reports: bool,
     /// The person is told when its work begins to wait.
     pub alerts: bool,
-    /// Its commands can be allowed or denied here. Empty when Outrein can't.
+    /// Its commands can be allowed or denied here. Empty when Outrein can't do that for it.
     pub answers: Option<bool>,
 }
 
@@ -151,10 +151,7 @@ impl Tool {
             last: last_heard(conn, self.id())?,
             reports: false,
             alerts: alerts::wanted(conn, self.id())?,
-            answers: match self {
-                Self::Claude => Some(answer::is_on(conn)?),
-                Self::Codex => None,
-            },
+            answers: Some(answer::is_on(conn, self)?),
         })
     }
 

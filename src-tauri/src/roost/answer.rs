@@ -1,9 +1,13 @@
-//! Passing the person's yes or no to Claude Code, when they turned that on.
+//! Passing the person's yes or no to Claude Code or Codex, when they turned
+//! that on.
 //!
-//! A second small plugin runs `outrein answer` when Claude Code asks for
-//! permission. That program connects to a socket of the running app, says what
-//! is asked and waits. Claude Code shows its own question all the while, and
-//! takes whichever answer comes first.
+//! Codex repeats its question to whoever joins a thread on its own server
+//! (server.rs), so for a thread that Roost started, Roost joins and answers.
+//!
+//! For Claude Code, a second small plugin runs `outrein answer` when it asks
+//! for permission. That program connects to a socket of the running app, says
+//! what is asked and waits. Claude Code shows its own question all the while,
+//! and takes whichever answer comes first.
 //!
 //! An answer exists only in memory, on its way from a click in the main window
 //! to the one program that asked. It is never read from a file, and what is
@@ -20,10 +24,11 @@ use tokio::sync::oneshot;
 
 use super::claude::{self, Session};
 use super::notes::{line, plain_id};
+use super::server;
+use super::start::Started;
+use super::tools::Tool;
 use crate::db;
 use crate::error::AppResult;
-
-const SETTING: &str = "roost_claude_code_answers";
 
 /// What is longer isn't shown whole, so it is answered in Claude Code.
 const MAX_COMMAND: usize = 1_500;
@@ -33,15 +38,22 @@ const MAX_OPEN: usize = 50;
 /// A question can't be answered sooner than it can be read.
 const TOO_SOON: i64 = 1_000;
 
-pub fn is_on(conn: &Connection) -> AppResult<bool> {
-    Ok(db::get_setting(conn, SETTING)?.as_deref() == Some("on"))
+fn setting(tool: Tool) -> &'static str {
+    match tool {
+        Tool::Claude => "roost_claude_code_answers",
+        Tool::Codex => "roost_codex_answers",
+    }
 }
 
-pub fn choose(conn: &Connection, on: bool) -> AppResult<()> {
+pub fn is_on(conn: &Connection, tool: Tool) -> AppResult<bool> {
+    Ok(db::get_setting(conn, setting(tool))?.as_deref() == Some("on"))
+}
+
+pub fn choose(conn: &Connection, tool: Tool, on: bool) -> AppResult<()> {
     if on {
-        db::set_setting(conn, SETTING, "on")
+        db::set_setting(conn, setting(tool), "on")
     } else {
-        db::delete_setting(conn, SETTING)
+        db::delete_setting(conn, setting(tool))
     }
 }
 
@@ -68,10 +80,12 @@ pub struct Ask {
     pub folder: String,
     /// What the assistant says it is for.
     pub reason: String,
+    /// It would run outside the copy that its assistant is locked in.
+    pub outside: bool,
 }
 
 /// Whether everything in it can be seen on the screen.
-fn whole(command: &str) -> bool {
+pub(super) fn whole(command: &str) -> bool {
     let plain = |c: char| match c {
         ' ' | '\n' | '\t' => true,
         // Blank, or changing how the rest is shown.
@@ -143,8 +157,23 @@ struct Open {
     ask: Option<Ask>,
     session: String,
     at: i64,
-    /// Dropped, it ends the program that waits without an answer.
-    to: oneshot::Sender<Said>,
+    to: Way,
+}
+
+enum Way {
+    /// To Claude Code's program. Dropped, it ends that without an answer.
+    Program(oneshot::Sender<Said>),
+    /// To Codex's server, for the question with this key.
+    Codex(String),
+}
+
+impl Open {
+    fn tool(&self) -> Tool {
+        match self.to {
+            Way::Program(_) => Tool::Claude,
+            Way::Codex(_) => Tool::Codex,
+        }
+    }
 }
 
 static OPEN: Mutex<Option<HashMap<String, Open>>> = Mutex::new(None);
@@ -167,6 +196,7 @@ fn open(m: Message, now: i64) -> Option<(String, oneshot::Receiver<Said>)> {
         command,
         folder: line(&m.folder, 400),
         reason: line(&m.reason, 200),
+        outside: false,
     });
     with(|all| {
         all.retain(|_, o| o.session != m.session);
@@ -179,7 +209,7 @@ fn open(m: Message, now: i64) -> Option<(String, oneshot::Receiver<Said>)> {
                 ask,
                 session: m.session,
                 at: now,
-                to,
+                to: Way::Program(to),
             },
         );
         Some((id, answer))
@@ -191,17 +221,54 @@ pub fn of(session: &str) -> Option<Ask> {
     with(|all| all.values().find(|o| o.session == session)?.ask.clone())
 }
 
-/// Lets go of every question, unanswered.
-pub fn clear() {
-    with(HashMap::clear);
+/// Lets go of every question of a tool, unanswered.
+pub fn clear(tool: Tool) {
+    with(|all| all.retain(|_, o| o.tool() != tool));
 }
 
-/// Lets go of questions that Claude Code no longer asks. A list asked for
-/// before the question came says nothing about it.
-pub(super) fn settle(list: &[Session], asked: i64) {
+/// The threads that wait for a permission and that Roost started, the only ones
+/// it answers.
+pub fn codex_waits<'a>(list: &'a [Session], ours: &'a [Started]) -> impl Iterator<Item = &'a str> {
+    list.iter()
+        .filter(|s| claude::wants_permission(s))
+        .map(|s| s.session_id.as_str())
+        .filter(|id| ours.iter().any(|o| o.codex() == Some(id)))
+}
+
+/// Keeps what a thread of Codex's asks now. The same question keeps its id.
+pub fn codex_asks(session: &str, pending: Option<server::Pending>, now: i64) {
+    with(|all| {
+        let same = |o: &Open| matches!((&o.to, &pending), (Way::Codex(k), Some(p)) if *k == p.key);
+        all.retain(|_, o| o.session != session || same(o));
+        let Some(p) = pending.as_ref() else { return };
+        if all.len() >= MAX_OPEN || all.values().any(|o| o.session == session) {
+            return;
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        let ask = p.command.clone().map(|c| Ask {
+            id: id.clone(),
+            command: c.command,
+            folder: line(&c.folder, 400),
+            reason: line(&c.reason, 200),
+            outside: true,
+        });
+        all.insert(
+            id,
+            Open {
+                ask,
+                session: session.into(),
+                at: now,
+                to: Way::Codex(p.key.clone()),
+            },
+        );
+    });
+}
+
+/// Lets go of questions of threads that don't stand still for one.
+pub fn codex_settle(list: &[Session]) {
     with(|all| {
         all.retain(|_, o| {
-            o.at >= asked - claude::SETTLES
+            o.tool() != Tool::Codex
                 || list
                     .iter()
                     .any(|s| s.session_id == o.session && claude::wants_permission(s))
@@ -209,13 +276,54 @@ pub(super) fn settle(list: &[Session], asked: i64) {
     });
 }
 
-const GONE: &str = "That was already answered, or Claude Code doesn't ask it any more.";
+/// Lets go of questions that Claude Code no longer asks. A list asked for
+/// before the question came says nothing about it.
+pub(super) fn settle(list: &[Session], asked: i64) {
+    with(|all| {
+        all.retain(|_, o| {
+            o.tool() != Tool::Claude
+                || o.at >= asked - claude::SETTLES
+                || list
+                    .iter()
+                    .any(|s| s.session_id == o.session && claude::wants_permission(s))
+        });
+    });
+}
 
-/// Passes one answer to the question `id`, if Claude Code still asks it. The
-/// session it was for comes back.
-pub async fn answer(id: &str, yes: bool) -> Result<String, String> {
+const GONE: &str = "That was already answered, or isn't asked any more.";
+const JUST_CAME: &str = "That question only just came. Read it, then answer.";
+
+/// Passes one answer to the question `id`, if it is still asked. The tool and
+/// the session it was for come back.
+pub async fn answer(id: &str, yes: bool) -> Result<(Tool, String), String> {
+    let now = chrono::Utc::now().timestamp_millis();
+    if let Some((session, key)) = codex_key(id, now)? {
+        let mut codex = server::connect().await?.ok_or(GONE)?;
+        return if codex.answer(&session, &key, yes).await? {
+            Ok((Tool::Codex, session))
+        } else {
+            Err(GONE.into())
+        };
+    }
     let list = claude::sessions().await?;
-    pass(id, yes, &list, chrono::Utc::now().timestamp_millis()).await
+    let session = pass(id, yes, &list, chrono::Utc::now().timestamp_millis()).await?;
+    Ok((Tool::Claude, session))
+}
+
+/// Takes a question of Codex's that can be answered now: its thread and key.
+/// `None` when it isn't Codex's. Taken, it can't be answered a second time.
+fn codex_key(id: &str, now: i64) -> Result<Option<(String, String)>, String> {
+    with(|all| {
+        let o = all.get(id).ok_or(GONE)?;
+        let taken = match &o.to {
+            Way::Program(_) => return Ok(None),
+            Way::Codex(_) if o.ask.is_none() => return Err(GONE.into()),
+            Way::Codex(_) if now - o.at < TOO_SOON => return Err(JUST_CAME.into()),
+            Way::Codex(key) => (o.session.clone(), key.clone()),
+        };
+        all.remove(id);
+        Ok(Some(taken))
+    })
 }
 
 async fn pass(id: &str, yes: bool, list: &[Session], now: i64) -> Result<String, String> {
@@ -225,7 +333,7 @@ async fn pass(id: &str, yes: bool, list: &[Session], now: i64) -> Result<String,
             return Err(GONE);
         }
         if now - o.at < TOO_SOON {
-            return Err("That question only just came. Read it, then answer.");
+            return Err(JUST_CAME);
         }
         let o = all.remove(id).ok_or(GONE)?;
         let waits = list
@@ -233,8 +341,11 @@ async fn pass(id: &str, yes: bool, list: &[Session], now: i64) -> Result<String,
             .any(|s| s.session_id == o.session && claude::wants_permission(s));
         if waits { Ok(o) } else { Err(GONE) }
     })?;
+    let Way::Program(to) = taken.to else {
+        return Err(GONE.into());
+    };
     let (arrived, heard) = oneshot::channel();
-    taken.to.send((yes, arrived)).map_err(|_| GONE)?;
+    to.send((yes, arrived)).map_err(|_| GONE)?;
     match tokio::time::timeout(std::time::Duration::from_secs(3), heard).await {
         Ok(Ok(())) => Ok(taken.session),
         _ => Err("Outrein can't tell whether the answer arrived. Look in Claude Code.".into()),
@@ -296,7 +407,7 @@ mod wire {
             l.abort();
             let _ = std::fs::remove_file(place(data_dir));
         }
-        super::clear();
+        super::clear(super::Tool::Claude);
     }
 
     async fn hear(mut stream: UnixStream) {
@@ -381,7 +492,7 @@ pub fn start(_: &std::path::Path) -> std::io::Result<()> {
 }
 #[cfg(not(unix))]
 pub fn stop(_: &std::path::Path) {
-    clear();
+    clear(Tool::Claude);
 }
 #[cfg(not(unix))]
 pub fn wait(_: &std::path::Path, _: impl std::io::Read, _: impl std::io::Write) {}
@@ -430,6 +541,72 @@ mod tests {
             wait(&dir, input.as_bytes(), &mut out);
             String::from_utf8(out).unwrap()
         })
+    }
+
+    fn codex(key: &str) -> Option<server::Pending> {
+        Some(server::Pending::test(key, "git push"))
+    }
+
+    #[test]
+    fn only_threads_that_roost_started_and_that_wait_are_looked_at() {
+        let conn = db::open_in_memory().unwrap();
+        for (session, tool) in [
+            ("ours", "codex"),
+            ("busy", "codex"),
+            ("claudes", "claude-code"),
+        ] {
+            let sql = "INSERT INTO board_starts (folder, card, job, session, branch, at, tool)
+                       VALUES (?1, 'roost-1', 'build', ?1, 'b', 1, ?2)";
+            conn.execute(sql, [session, tool]).unwrap();
+        }
+        let ours = super::super::start::all(&conn).unwrap();
+        let mut list = waits("the person's");
+        list.extend(waits("ours"));
+        list.extend(waits("claudes"));
+        list.extend(listed("busy", "busy", ""));
+        assert_eq!(codex_waits(&list, &ours).collect::<Vec<_>>(), ["ours"]);
+    }
+
+    #[tokio::test]
+    async fn a_question_of_codexs_is_taken_once_and_only_while_it_is_asked() {
+        let _turn = TURN.lock().await;
+        clear(Tool::Codex);
+        codex_asks("c", codex("1"), 10_000);
+        let ask = of("c").unwrap();
+        assert!(ask.outside);
+        assert_eq!(
+            (ask.command.as_str(), ask.folder.as_str()),
+            ("git push", "/copy")
+        );
+        // Seen again it is the same one, and another one starts anew.
+        codex_asks("c", codex("1"), 13_000);
+        assert_eq!(of("c").unwrap(), ask);
+        assert_eq!(codex_key(&ask.id, 10_999).unwrap_err(), JUST_CAME);
+        codex_asks("c", codex("2"), 20_000);
+        assert_eq!(codex_key(&ask.id, 30_000).unwrap_err(), GONE);
+        let id = of("c").unwrap().id;
+        assert_eq!(codex_key(&id, 20_500).unwrap_err(), JUST_CAME);
+        assert_eq!(
+            codex_key(&id, 21_000).unwrap().unwrap(),
+            ("c".into(), "2".into())
+        );
+        assert_eq!(codex_key(&id, 21_000).unwrap_err(), GONE);
+
+        codex_asks("c", codex("3"), 30_000);
+        codex_settle(&waits("c"));
+        assert!(of("c").is_some());
+        // Claude Code's list says nothing about it.
+        settle(&[], i64::MAX);
+        clear(Tool::Claude);
+        assert!(of("c").is_some());
+        codex_settle(&listed("c", "busy", ""));
+        assert!(of("c").is_none());
+        codex_asks("c", codex("4"), 30_000);
+        codex_asks("c", None, 31_000);
+        assert!(of("c").is_none());
+        codex_asks("c", codex("5"), 30_000);
+        clear(Tool::Codex);
+        assert!(of("c").is_none());
     }
 
     async fn until(done: impl Fn() -> bool) {
@@ -613,16 +790,18 @@ mod tests {
         let _turn = TURN.blocking_lock();
         open(m, 1).unwrap();
         assert!(of("odd").is_none());
-        clear();
+        clear(Tool::Claude);
     }
 
     #[test]
     fn it_is_off_until_it_is_turned_on() {
         let conn = db::open_in_memory().unwrap();
-        assert!(!is_on(&conn).unwrap());
-        choose(&conn, true).unwrap();
-        assert!(is_on(&conn).unwrap());
-        choose(&conn, false).unwrap();
-        assert!(!is_on(&conn).unwrap());
+        let on = |t| is_on(&conn, t).unwrap();
+        assert!(!on(Tool::Claude) && !on(Tool::Codex));
+        choose(&conn, Tool::Claude, true).unwrap();
+        assert!(on(Tool::Claude) && !on(Tool::Codex));
+        choose(&conn, Tool::Codex, true).unwrap();
+        choose(&conn, Tool::Claude, false).unwrap();
+        assert!(!on(Tool::Claude) && on(Tool::Codex));
     }
 }

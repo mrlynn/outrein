@@ -5,8 +5,8 @@
 //! that starts there goes on without a window, and waits there for an answer.
 //!
 //! Roost asks it to start a thread, how its own threads are, and to stop one.
-//! When Codex asks something, that is left unanswered here: the person answers
-//! in Codex.
+//! When Codex asks something, the person answers in Codex, or in Roost when
+//! they turned that on (answer.rs). Nothing else here ever says yes or no.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -14,6 +14,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
+use super::answer;
 use super::claude::Session;
 
 const LIMIT: Duration = Duration::from_secs(20);
@@ -26,6 +27,93 @@ fn socket() -> Option<PathBuf> {
         .map(PathBuf::from)
         .or_else(|| Some(dirs::home_dir()?.join(".codex")))?;
     Some(home.join("app-server-control/app-server-control.sock"))
+}
+
+/// What a thread stands still for.
+#[derive(Debug)]
+pub struct Pending {
+    /// The server's number for the question, which goes with the answer.
+    number: Value,
+    /// The same for the same question only.
+    pub key: String,
+    /// The command, when it can be answered in Roost.
+    pub command: Option<Command>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Command {
+    pub command: String,
+    pub folder: String,
+    pub reason: String,
+}
+
+#[cfg(test)]
+impl Pending {
+    pub fn test(key: &str, command: &str) -> Self {
+        Self {
+            number: 1.into(),
+            key: key.into(),
+            command: Some(Command {
+                command: command.into(),
+                folder: "/copy".into(),
+                reason: String::new(),
+            }),
+        }
+    }
+}
+
+fn pending(question: &Value) -> Pending {
+    let p = &question["params"];
+    let text = |key: &str| p[key].as_str().unwrap_or_default();
+    // Anything else there, such as a host to open up, would go unsaid.
+    let plain = question["method"] == "item/commandExecution/requestApproval"
+        && p["kind"] == "command"
+        && matches!(p["environmentId"].as_str(), None | Some("local"))
+        && p.as_object().is_some_and(|o| {
+            o.iter().all(|(k, v)| {
+                v.is_null()
+                    || [
+                        "kind",
+                        "threadId",
+                        "turnId",
+                        "itemId",
+                        "approvalId",
+                        "startedAtMs",
+                        "environmentId",
+                        "reason",
+                        "command",
+                        "cwd",
+                        "commandActions",
+                        // Offers to allow more than this once. Roost doesn't take them.
+                        "proposedExecpolicyAmendment",
+                        "proposedNetworkPolicyAmendments",
+                        "availableDecisions",
+                    ]
+                    .contains(&k.as_str())
+            })
+        })
+        && p["availableDecisions"].as_array().is_none_or(|all| {
+            ["accept", "cancel"]
+                .iter()
+                .all(|d| all.iter().any(|a| a == d))
+        });
+    Pending {
+        number: question["id"].clone(),
+        key: json!([
+            p["turnId"],
+            p["itemId"],
+            p["approvalId"],
+            p["startedAtMs"],
+            p["command"],
+            p["cwd"]
+        ])
+        .to_string(),
+        command: (plain && answer::whole(text("command"))).then(|| Command {
+            command: text("command").into(),
+            folder: text("cwd").into(),
+            reason: text("reason").into(),
+        }),
+    }
 }
 
 /// A talk with the server. It speaks JSON in the frames of a WebSocket.
@@ -248,6 +336,80 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Server<S> {
         Ok(id)
     }
 
+    async fn next(&mut self, limit: Duration) -> Result<Option<Value>, String> {
+        match tokio::time::timeout(limit, self.message()).await {
+            Err(_) => Ok(None),
+            Ok(Ok(said)) => Ok(Some(serde_json::from_slice(&said).unwrap_or_default())),
+            Ok(Err(e)) => Err(format!("Couldn't talk to Codex: {e}")),
+        }
+    }
+
+    /// What a thread waits for. Codex repeats its questions to everybody who
+    /// joins a thread, and goes on waiting when they leave.
+    pub async fn asked(&mut self, thread: &str) -> Result<Option<Pending>, String> {
+        self.asked += 1;
+        let id = self.asked;
+        // Nothing of the thread is changed, and nothing that was said comes.
+        let join = json!({ "threadId": thread, "excludeTurns": true });
+        self.send(&json!({ "id": id, "method": "thread/resume", "params": join }))
+            .await?;
+        let mut questions: Vec<Value> = Vec::new();
+        let mut joined = false;
+        let end = tokio::time::Instant::now() + LIMIT;
+        while tokio::time::Instant::now() < end {
+            let limit = match (joined, questions.is_empty()) {
+                (false, _) => LIMIT,
+                (_, true) => Duration::from_millis(700),
+                _ => Duration::from_millis(100),
+            };
+            let Some(said) = self.next(limit).await? else {
+                break;
+            };
+            if said.get("method").is_some() {
+                if said.get("id").is_some() && said["params"]["threadId"] == thread {
+                    questions.push(said);
+                }
+            } else if said["id"] == id {
+                if said.get("error").is_some() {
+                    return Ok(None);
+                }
+                joined = true;
+            }
+        }
+        // The oldest is the one that Codex shows.
+        questions.sort_by_key(|q| q["params"]["startedAtMs"].as_i64().unwrap_or(0));
+        Ok(questions.first().map(pending))
+    }
+
+    /// Passes the person's answer to the question `key`, if the thread still
+    /// asks exactly that. Says whether it did.
+    pub async fn answer(&mut self, thread: &str, key: &str, yes: bool) -> Result<bool, String> {
+        let Some(p) = self.asked(thread).await?.filter(|p| p.key == key) else {
+            return Ok(false);
+        };
+        if p.command.is_none() {
+            return Ok(false);
+        }
+        // Codex's own no: it stops, and waits for the person.
+        let word = if yes { "accept" } else { "cancel" };
+        self.send(&json!({ "id": p.number, "result": { "decision": word } }))
+            .await?;
+        let end = tokio::time::Instant::now() + Duration::from_secs(5);
+        while tokio::time::Instant::now() < end {
+            match self.next(Duration::from_secs(5)).await? {
+                Some(said)
+                    if said["method"] == "serverRequest/resolved"
+                        && said["params"]["requestId"] == p.number =>
+                {
+                    return Ok(true);
+                }
+                Some(_) => {}
+                None => break,
+            }
+        }
+        Err("Outrein can't tell whether the answer arrived. Look in Codex.".into())
+    }
+
     /// Ends what a thread does now, and the commands it left running.
     pub async fn stop(&mut self, id: &str) -> Result<(), String> {
         if !matches!(self.thread(id).await, Some(s) if s.status != "idle") {
@@ -353,6 +515,23 @@ mod tests {
     async fn with(
         say: impl Fn(&str) -> Value + Send + 'static,
     ) -> (Server<tokio::io::DuplexStream>, Arc<Mutex<Vec<Value>>>) {
+        talk(move |ask| {
+            let (Some(id), Some(method)) = (ask["id"].as_u64(), ask["method"].as_str()) else {
+                return Vec::new();
+            };
+            // First a question with the same number, which is for the person.
+            let question = json!({ "id": id, "method": "item/commandExecution/requestApproval", "params": {} });
+            let mut answer = say(method);
+            answer["id"] = id.into();
+            vec![question, answer]
+        })
+        .await
+    }
+
+    /// A server that says `say` to each message, and the messages it got.
+    async fn talk(
+        say: impl Fn(&Value) -> Vec<Value> + Send + 'static,
+    ) -> (Server<tokio::io::DuplexStream>, Arc<Mutex<Vec<Value>>>) {
         let (near, far) = tokio::io::duplex(1 << 20);
         let got = Arc::new(Mutex::new(Vec::new()));
         let kept = got.clone();
@@ -383,26 +562,143 @@ mod tests {
                     continue;
                 };
                 kept.lock().unwrap().push(ask.clone());
-                let (Some(id), Some(method)) = (ask["id"].as_u64(), ask["method"].as_str()) else {
-                    continue;
-                };
-                // First a ping, and a question with the same number, which is
-                // for the person. The answer comes in two parts.
-                let question = json!({ "id": id, "method": "item/commandExecution/requestApproval", "params": {} });
-                let mut answer = say(method);
-                answer["id"] = id.into();
-                let (question, answer) = (question.to_string(), answer.to_string());
-                let (a, b) = answer.as_bytes().split_at(3);
+                // First a ping. Each message comes in two parts.
                 let mut out = vec![0x89, 1, b'x'];
-                for (kind, part) in [(0x81, question.as_bytes()), (0x01, a), (0x80, b)] {
-                    out.extend([kind, 126]);
-                    out.extend((part.len() as u16).to_be_bytes());
-                    out.extend(part);
+                for said in say(&ask) {
+                    let said = said.to_string();
+                    let (a, b) = said.as_bytes().split_at(3);
+                    for (kind, part) in [(0x01, a), (0x80, b)] {
+                        out.extend([kind, 126]);
+                        out.extend((part.len() as u16).to_be_bytes());
+                        out.extend(part);
+                    }
                 }
                 far.write_all(&out).await.unwrap();
             }
         });
         (Server::greet(near).await.unwrap(), got)
+    }
+
+    fn question(number: u64, item: &str, command: &str) -> Value {
+        json!({ "id": number, "method": "item/commandExecution/requestApproval", "params": {
+            "kind": "command", "threadId": ID, "turnId": "t", "itemId": item, "startedAtMs": number,
+            "environmentId": "local", "reason": "May I?", "command": command, "cwd": "/copy",
+            "commandActions": [], "proposedExecpolicyAmendment": ["git"],
+            "availableDecisions": ["accept", { "acceptWithExecpolicyAmendment": {} }, "cancel"] } })
+    }
+
+    /// A server whose thread stands still for `questions`.
+    async fn waiting(
+        questions: Vec<Value>,
+    ) -> (Server<tokio::io::DuplexStream>, Arc<Mutex<Vec<Value>>>) {
+        talk(move |ask| {
+            if ask["method"] == "thread/resume" {
+                let mut all = vec![json!({ "id": ask["id"], "result": {} })];
+                all.extend(questions.clone());
+                all
+            } else if ask.get("result").is_some() {
+                let p = json!({ "threadId": ID, "requestId": ask["id"] });
+                vec![json!({ "method": "serverRequest/resolved", "params": p })]
+            } else if ask["method"] == "initialize" {
+                vec![json!({ "id": ask["id"], "result": {} })]
+            } else {
+                Vec::new()
+            }
+        })
+        .await
+    }
+
+    fn answers(got: &Mutex<Vec<Value>>) -> Vec<Value> {
+        let got = got.lock().unwrap();
+        got.iter()
+            .filter(|g| g.get("method").is_none())
+            .cloned()
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_command_is_shown_whole_and_looking_answers_nothing() {
+        let mut other = question(3, "x", "other");
+        other["params"]["threadId"] = "another".into();
+        // The oldest is the one that is asked now.
+        let all = vec![
+            other,
+            question(8, "b", "later"),
+            question(7, "a", "git push"),
+        ];
+        let (mut s, got) = waiting(all).await;
+        let p = s.asked(ID).await.unwrap().unwrap();
+        assert_eq!(
+            p.command.unwrap(),
+            Command {
+                command: "git push".into(),
+                folder: "/copy".into(),
+                reason: "May I?".into()
+            }
+        );
+        assert!(answers(&got).is_empty());
+        // Joining changes nothing of how the thread is locked in.
+        let got = got.lock().unwrap();
+        let join = got.iter().find(|g| g["method"] == "thread/resume").unwrap();
+        assert_eq!(
+            join["params"],
+            json!({ "threadId": ID, "excludeTurns": true })
+        );
+    }
+
+    #[tokio::test]
+    async fn what_isnt_a_plain_command_is_left_to_codex() {
+        let with = |key: &str, value: Value| {
+            let mut q = question(7, "a", "git push");
+            q["params"][key] = value;
+            q
+        };
+        let mut edit = question(7, "a", "git push");
+        edit["method"] = "item/fileChange/requestApproval".into();
+        for odd in [
+            edit,
+            with("kind", "writeStdin".into()),
+            with("kind", "humanCommand".into()),
+            with("kind", Value::Null),
+            with("environmentId", "elsewhere".into()),
+            with("networkApprovalContext", json!({ "host": "a.example" })),
+            with("somethingNew", json!(true)),
+            with("availableDecisions", json!(["accept"])),
+            with("command", Value::Null),
+            with("command", "ls\u{202e}".into()),
+            with("command", "x".repeat(1_501).into()),
+        ] {
+            let p = pending(&odd);
+            assert!(p.command.is_none(), "{odd}");
+            let (mut s, got) = waiting(vec![odd]).await;
+            assert!(!s.answer(ID, &p.key, true).await.unwrap());
+            assert!(answers(&got).is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn an_answer_is_one_word_for_the_very_question_that_was_shown() {
+        let key = pending(&question(7, "a", "git push")).key;
+        for (yes, word) in [(true, "accept"), (false, "cancel")] {
+            // The server may have given it another number since.
+            let mut q = question(7, "a", "git push");
+            q["id"] = 9.into();
+            let (mut s, got) = waiting(vec![q]).await;
+            assert!(s.answer(ID, &key, yes).await.unwrap());
+            assert_eq!(
+                answers(&got),
+                [json!({ "id": 9, "result": { "decision": word } })]
+            );
+        }
+        for other in [
+            vec![],
+            vec![question(7, "b", "git push")],
+            vec![question(7, "a", "git push --force")],
+        ] {
+            let (mut s, got) = waiting(other).await;
+            assert!(!s.answer(ID, &key, true).await.unwrap());
+            assert!(answers(&got).is_empty());
+        }
     }
 
     fn made() -> Value {

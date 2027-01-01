@@ -109,16 +109,13 @@ describe("Handing a card to the cloud", () => {
     expect(handLink(own, "grok-bot", "short")).toBeNull();
   });
 
-  it("has a switch for each under Connections", async () => {
+  it("can be turned on one by one under Connections", async () => {
     const user = userEvent.setup();
     render(<RoostClouds github />);
-    const chat = await screen.findByRole("switch", { name: "Let me hand cards to ChatGPT" });
-    await waitFor(() => expect(chat).toHaveProperty("disabled", false));
-    expect(chat).toHaveProperty("checked", false);
-    expect(screen.getByRole("switch", { name: "Let me hand cards to Claude" })).toHaveProperty("checked", true);
-    await user.click(chat);
+    await screen.findByRole("button", { name: "Turn off handing cards to Claude" });
+    await user.click(screen.getByRole("button", { name: "Turn on handing cards to ChatGPT" }));
     expect(calls.roostSetHand).toHaveBeenCalledWith("chatgpt", true);
-    await waitFor(() => expect(chat).toHaveProperty("checked", true));
+    expect(await screen.findByRole("button", { name: "Turn off handing cards to ChatGPT" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Copy the instructions for Grok Bot" }));
     expect(await navigator.clipboard.readText()).toContain("push the work to a branch with exactly that name");
   });

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Switch, Typography } from "@mui/material";
+import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
 import { api, type RoostCard, type RoostCloud } from "../api";
 import { cssVar, radius, typeScale } from "../design/tokens";
 import { CLOUD, GROK_ALWAYS, handLink, handText } from "../ui/roostHand";
@@ -70,7 +70,7 @@ const SETUP: Record<RoostCloud, string> = {
   "grok-bot": "Keep its GitHub access read-only, and set commands on your computer to Never allow. Then paste it the instructions.",
 };
 
-/** The assistants in the cloud that cards can be handed to, each with a switch. */
+/** The assistants in the cloud that cards can be handed to, each off until the person turns it on. */
 export function RoostClouds({ fixture, github }: { fixture?: RoostCloud[]; github: boolean }) {
   const [on, setOn] = useState<RoostCloud[] | null>(fixture ?? null);
   const [said, setSaid] = useState("");
@@ -101,11 +101,13 @@ export function RoostClouds({ fixture, github }: { fixture?: RoostCloud[]; githu
           <Box key={id} component="li" aria-label={CLOUD[id].name} sx={{ display: "flex", gap: 2, p: 2, "& + &": { borderTop: `1px solid ${cssVar.separator}` } }}>
             <RoostToken app={CLOUD[id].name} who={null} size={34} />
             <Box sx={{ flex: 1, minWidth: 0 }}>
-              <FormControlLabel
-                sx={{ ml: -0.75, "& .MuiFormControlLabel-label": { fontSize: typeScale.body, fontWeight: 600 } }}
-                control={<Switch size="small" checked={!!on?.includes(id)} disabled={!on} onChange={(_, next) => void choose(id, next)} />}
-                label={`Let me hand cards to ${CLOUD[id].name}`}
-              />
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                <Typography sx={{ flex: 1, fontSize: typeScale.body, fontWeight: 600 }}>{CLOUD[id].name}</Typography>
+                <Button size="small" disabled={!on} aria-label={`Turn ${on?.includes(id) ? "off" : "on"} handing cards to ${CLOUD[id].name}`} onClick={() => void choose(id, !on?.includes(id))}>
+                  Turn {on?.includes(id) ? "off" : "on"}
+                </Button>
+              </Box>
+              <Typography sx={{ fontSize: typeScale.small, lineHeight: 1.45 }}>{on?.includes(id) ? "You can hand cards to it." : "Off. No card offers it."}</Typography>
               <Typography sx={NOTE}>{SETUP[id]}</Typography>
               {id === "grok-bot" && (
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>

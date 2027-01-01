@@ -53,6 +53,12 @@ function status(t: RoostTool, now: number): string {
   return `${t.choice === "off" ? "Turned off" : "Not shown yet"}. Nothing from it is read.${last}`;
 }
 
+/** What else to know before and after turning answers on. */
+const ANSWERS: Record<string, [string, string]> = {
+  "claude-code": ["This adds a second small plugin to Claude Code.", "Sessions that were already open need to be started again."],
+  codex: ["This is for work you start from a card in Roost.", "This is for work you started from a card in Roost. The rest you answer in Codex."],
+};
+
 function Source({ tool: t, now, busy, choose, tell, answers }: { tool: RoostTool; now: number } & Pick<Tools, "busy" | "choose" | "tell" | "answers">) {
   const on = t.choice === "on";
   const setUp = !t.found || !t.choice;
@@ -83,8 +89,9 @@ function Source({ tool: t, now, busy, choose, tell, answers }: { tool: RoostTool
             />
             <Typography sx={NOTE}>
               {t.answers
-                ? "Roost shows the whole command, and only your click answers it. Claude Code asks you too, and the first answer counts. Sessions that were already open need to be started again."
-                : `This adds a second small plugin to ${t.name}. Roost never answers by itself, and ${t.name} still asks you too.`}
+                ? `Roost shows the whole command, and only your click answers it. ${t.name} asks you too, and the first answer counts.`
+                : `Roost never answers by itself, and ${t.name} still asks you too.`}{" "}
+              {ANSWERS[t.id]?.[t.answers ? 1 : 0]}
             </Typography>
           </>
         )}
