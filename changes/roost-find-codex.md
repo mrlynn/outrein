@@ -1,0 +1,1 @@
+- **Roost finds Codex again.** Newer versions of the ChatGPT app keep Codex in another folder, and Outrein didn't look there.

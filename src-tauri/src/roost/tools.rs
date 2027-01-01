@@ -65,6 +65,27 @@ pub fn last_heard(conn: &Connection, source: &str) -> AppResult<Option<i64>> {
     )?)
 }
 
+/// Where ChatGPT and the older Codex app keep the command. Newer versions put
+/// it in a folder of its own.
+fn in_apps(apps: &Path) -> impl Iterator<Item = PathBuf> {
+    ["ChatGPT.app", "Codex.app"]
+        .map(|a| apps.join(a).join("Contents/Resources"))
+        .into_iter()
+        .flat_map(|r| {
+            [
+                r.clone(),
+                r.join("codex-cli/bin"),
+                r.join("codex-cli/CodexCLI.app/Contents/MacOS"),
+            ]
+        })
+}
+
+fn first(dirs: impl IntoIterator<Item = PathBuf>, command: &str) -> Option<PathBuf> {
+    dirs.into_iter()
+        .map(|d| d.join(command))
+        .find(|p| p.is_file())
+}
+
 impl Tool {
     pub fn from_id(id: &str) -> Option<Self> {
         ALL.into_iter().find(|t| t.id() == id)
@@ -171,18 +192,14 @@ impl Tool {
             for apps in std::iter::once(PathBuf::from("/Applications"))
                 .chain(home.iter().map(|h| h.join("Applications")))
             {
-                dirs.extend(
-                    ["ChatGPT.app", "Codex.app"].map(|a| apps.join(a).join("Contents/Resources")),
-                );
+                dirs.extend(in_apps(&apps));
             }
         }
         let command = match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
         };
-        dirs.into_iter()
-            .map(|d| d.join(command))
-            .find(|p| p.is_file())
+        first(dirs, command)
     }
 
     /// The command with `args`, ready to start in the home folder.
@@ -562,6 +579,23 @@ impl Tool {
 mod tests {
     use super::super::notes::tests::Temp;
     use super::*;
+
+    #[test]
+    fn codex_is_found_where_each_version_of_its_app_keeps_it() {
+        for place in [
+            "Codex.app/Contents/Resources",
+            "ChatGPT.app/Contents/Resources",
+            "ChatGPT.app/Contents/Resources/codex-cli/bin",
+            "ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS",
+        ] {
+            let t = Temp::new();
+            let dir = t.0.join(place);
+            assert_eq!(first(in_apps(&t.0), "codex"), None);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("codex"), "").unwrap();
+            assert_eq!(first(in_apps(&t.0), "codex"), Some(dir.join("codex")));
+        }
+    }
 
     #[cfg(unix)]
     #[test]
