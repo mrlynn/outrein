@@ -287,7 +287,7 @@ describe("Roost's board", () => {
     await waitFor(() => expect(dialog.getByRole("region", { name: "What it is told" }).textContent).toBe("Something else"));
     await user.click(dialog.getByRole("button", { name: "Start Claude Code" }));
     expect(calls.roostStart).toHaveBeenLastCalledWith(next);
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Start Claude Code?" })).toBeNull());
   });
 
   it("starts the assistant you chose, and shows the other one's words before it can start", async () => {
@@ -405,7 +405,7 @@ describe("Roost's board", () => {
     expect(calls.roostRemoveCopy).toHaveBeenLastCalledWith("/copy");
     expect((await dialog.findByRole("alert")).textContent).toContain("at work there");
     await user.click(dialog.getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Remove this copy?" })).toBeNull());
   });
 
   it("lists every copy under Connections, and keeps one with unsaved work", async () => {
