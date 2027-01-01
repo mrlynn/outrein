@@ -896,6 +896,15 @@ export interface RoostBoard {
   canStart: boolean;
 }
 
+/** A copy of a project that a start made, and that is still there. */
+export interface RoostCopy {
+  card: string;
+  folder: string;
+  branch: string;
+  /** What would be lost, so that it can't be removed now. */
+  unsaved: string | null;
+}
+
 /** What starting Claude Code on a card would do (roost/start.rs). */
 export interface RoostPlan {
   card: string;
@@ -4420,6 +4429,9 @@ export const api = {
   /** Starts it, if this plan is still what would happen. */
   roostStart: (plan: RoostPlan) => invoke<void>("roost_start", { plan }),
   roostStop: (card: string) => invoke<void>("roost_stop", { card }),
+  roostCopies: () => invoke<RoostCopy[]>("roost_copies"),
+  /** Refuses while somebody is there, or when something isn't committed. */
+  roostRemoveCopy: (card: string) => invoke<void>("roost_remove_copy", { card }),
   roostTools: () => invoke<RoostTool[]>("roost_tools"),
   roostSetTool: (id: string, on: boolean) => invoke<void>("roost_set_tool", { id, on }),
   /** The folder where any tool can leave notes. */

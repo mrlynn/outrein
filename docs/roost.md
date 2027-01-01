@@ -73,7 +73,12 @@ The limits:
 - Roost never turns Claude Code's permission checks off, and stops only what it started itself.
 - Claude Code must trust the project. If it doesn't yet, Roost says how you do that, and doesn't do it for you.
 
-Roost doesn't remove old copies yet. They are in the `worktrees` folder of [Outrein's data](backup.md).
+Copies take up space, in the `worktrees` folder of [Outrein's data](backup.md). **Remove the copy** on the card's page removes one, and **Connections** lists them all, those of finished and deleted cards too. Roost removes a copy only when you ask, and only when:
+
+- no session of Claude Code is at work or open there (one that Roost started and that is done is ended first),
+- everything in it is committed, on a branch.
+
+The branch and its commits stay in your project. Files that Git ignores go, such as installed packages and a local `.env`. The next **Start** on that card makes a new copy from the newest `main`, on a new branch.
 
 ### Proof
 

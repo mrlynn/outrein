@@ -1,4 +1,4 @@
-import type { RoostBoard, RoostCard, RoostHand, RoostPlan, RoostPull, RoostTool, RoostWork } from "../api";
+import type { RoostBoard, RoostCard, RoostCopy, RoostHand, RoostPlan, RoostPull, RoostTool, RoostWork } from "../api";
 import { ASSISTANTS } from "../assistants-fixture";
 
 /** An afternoon, so that the preview and the tests have the same day every time. */
@@ -104,6 +104,11 @@ const FOUND: Partial<RoostPull> = {
   ],
   look: ["It deletes tests", "It changes the layout of the database"],
 };
+
+export const ROOST_COPIES: RoostCopy[] = [
+  { card: "you/seeds#25", folder: "~/Library/Application Support/com.outrein.app/worktrees/seeds-25-search-ignores-accents", branch: "outrein/25-search-ignores-accents", unsaved: null },
+  { card: "roost-2", folder: "~/Library/Application Support/com.outrein.app/worktrees/site-roost-2-print-view", branch: "outrein/roost-2-print-view", unsaved: "2 files there aren't committed." },
+];
 
 export const ROOST_PLAN: RoostPlan = {
   card: "roost-3",

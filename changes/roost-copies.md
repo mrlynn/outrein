@@ -1,0 +1,1 @@
+- **Remove the copies Claude Code worked in.** The card's page and **Connections** in Roost remove a copy of a project when you ask. Roost keeps it while a session is open there or something in it isn't committed. The branch and its commits always stay.

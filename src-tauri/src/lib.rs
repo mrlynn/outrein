@@ -3723,6 +3723,39 @@ async fn roost_start(
     .await
 }
 
+#[tauri::command]
+async fn roost_copies(app: tauri::AppHandle) -> AppResult<Vec<roost::start::Copy>> {
+    on_worker(app, |state| roost::start::copies(&state.db.lock().unwrap())).await
+}
+
+/// Removes the copy a start made, when nobody is there and nothing is lost.
+#[tauri::command]
+async fn roost_remove_copy(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    card: String,
+) -> AppResult<()> {
+    use roost::start;
+    if window.label() != "main" {
+        return Err(AppError::Other("Remove it from Roost.".into()));
+    }
+    let _turn = start::TURN.lock().await;
+    let list = start::list().await?;
+    let now = chrono::Utc::now().timestamp_millis();
+    let of = card.clone();
+    let end = on_worker(app.clone(), move |state| {
+        start::free(&state.db.lock().unwrap(), &state.data_dir, &of, &list, now)
+    })
+    .await?;
+    if let Some(session) = end {
+        start::stop(&session).await?;
+    }
+    on_worker(app, move |state| {
+        start::remove(&state.db.lock().unwrap(), &card)
+    })
+    .await
+}
+
 /// Stops the session Roost started for a card. What it did stays.
 #[tauri::command]
 async fn roost_stop(app: tauri::AppHandle, card: String) -> AppResult<()> {
@@ -9256,6 +9289,8 @@ pub fn run() {
             roost_start_plan,
             roost_start,
             roost_stop,
+            roost_copies,
+            roost_remove_copy,
             roost_finish_card,
             roost_delete_card,
             roost_tools,

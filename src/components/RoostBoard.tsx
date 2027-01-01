@@ -308,6 +308,7 @@ export function RoostBoard({ fixture, openCard = null, plan, at, active, views, 
           }
           onStart={canStart(board, opened) ? () => setStarting(opened.id) : undefined}
           onSession={opened.started ? () => void change(() => api.roostGoTo("claude-code", opened.started!.session)) : undefined}
+          onGone={() => void look()}
           onBack={() => setPage(null)}
         />
       </>
