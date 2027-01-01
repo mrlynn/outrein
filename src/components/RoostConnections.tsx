@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Box, Button, FormControlLabel, Switch, Typography } from "@mui/material";
-import { api, type RoostCopy, type RoostTool } from "../api";
+import { api, type RoostCloud, type RoostCopy, type RoostTool } from "../api";
 import { cssVar, radius, typeScale } from "../design/tokens";
 import { notifyEnabled } from "../notify";
 import { NOTE_EXAMPLE, noteInstructions } from "../ui/roostNotes";
 import { ErrorState, SectionHeader } from "./design";
+import { RoostClouds } from "./RoostHand";
 import { RoostCopies } from "./RoostCopies";
 import { Page } from "./learn";
 import { RoostToken } from "./RoostToken";
@@ -112,7 +113,7 @@ function Source({ tool: t, now, busy, choose, tell, answers }: { tool: RoostTool
 }
 
 /** Everything Roost can show, with a way to turn each on or off and to add more. */
-export function RoostConnections({ tools, busy, error, choose, tell, answers, heard, folder: known, copies, now = Date.now(), onBack }: Tools & { heard: Set<string>; folder?: string; copies?: RoostCopy[]; now?: number; onBack: () => void }) {
+export function RoostConnections({ tools, busy, error, choose, tell, answers, heard, folder: known, copies, clouds, now = Date.now(), onBack }: Tools & { heard: Set<string>; folder?: string; copies?: RoostCopy[]; clouds?: RoostCloud[]; now?: number; onBack: () => void }) {
   const [folder, setFolder] = useState(known ?? "");
   const [copied, setCopied] = useState("");
   useEffect(() => {
@@ -141,6 +142,7 @@ export function RoostConnections({ tools, busy, error, choose, tell, answers, he
             {"Notifications are off. Turn them on under Settings › General."}
           </Typography>
         )}
+        <RoostClouds fixture={clouds} github={tools.some((t) => t.id === "github" && t.choice === "on")} />
         <RoostCopies fixture={copies} />
         <Box component="section" aria-label="Add another tool">
           <SectionHeader>Add another tool</SectionHeader>

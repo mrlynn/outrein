@@ -19,6 +19,7 @@ use serde_json::Value;
 
 use super::branches::{self, Branch, CardBranch};
 use super::github::{self, Pull, address, time};
+use super::hand::{self, Handed};
 use super::own::{self, Own};
 use super::proof::{self, Proof};
 use super::start::{self, Started};
@@ -138,6 +139,10 @@ pub struct Card {
     /// The session Roost started that is at work on it, or else the
     /// newest.
     pub started: Option<Started>,
+    /// `owner/name` on GitHub, where its work would go.
+    pub repo: Option<String>,
+    /// The assistant in the cloud that got it, while nothing was heard.
+    pub handed: Option<Handed>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -153,6 +158,8 @@ pub struct Board {
     pub projects: Vec<Place>,
     /// The assistants that can be started from a card.
     pub can_start: Vec<String>,
+    /// The assistants in the cloud that can get a card.
+    pub can_hand: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -681,6 +688,7 @@ pub fn board(
         &projects,
     );
     start::mark(&mut cards, started);
+    hand::mark(conn, &mut cards, &projects)?;
     Ok(Board {
         github: state.into(),
         cards,
@@ -688,6 +696,7 @@ pub fn board(
         choices: choices(conn)?,
         projects: places(conn)?,
         can_start: starters(conn)?,
+        can_hand: hand::ready(conn)?,
     })
 }
 
@@ -772,6 +781,8 @@ fn cards(
             work: Vec::new(),
             by: Vec::new(),
             started: None,
+            repo: None,
+            handed: None,
         }
     };
     let line = |p: &Pull| CardPull {
@@ -836,6 +847,8 @@ fn cards(
             work: Vec::new(),
             by: Vec::new(),
             started: None,
+            repo: None,
+            handed: None,
         };
         let mine =
             |repo: &str, branch: &str, title: &str| for_own(o, repo, branch, title, projects);
@@ -1027,6 +1040,8 @@ fn cards(
                 work: vec![s.work],
                 by: Vec::new(),
                 started: None,
+                repo: None,
+                handed: None,
             });
         }
     }

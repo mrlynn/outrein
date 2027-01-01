@@ -4,7 +4,7 @@ import Add from "@mui/icons-material/AddRounded";
 import ArrowBack from "@mui/icons-material/ArrowBackRounded";
 import ArrowForward from "@mui/icons-material/ArrowForwardRounded";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, type RoostBoard as Board, type RoostCard, type RoostJob, type RoostStartJob, type RoostPlan, type RoostWork } from "../api";
+import { api, type RoostBoard as Board, type RoostCard, type RoostCloud, type RoostJob, type RoostStartJob, type RoostPlan, type RoostWork } from "../api";
 import { GardenGate } from "../art/GardenGate";
 import { cssVar, radius, typeScale } from "../design/tokens";
 import { canOpen, midnight } from "../ui/roost";
@@ -12,6 +12,7 @@ import { COLUMNS, boardHeadline, boardSummary, canStart, chosen, STARTER, starte
 import { CardActions, CardLine, CardProof, CrewPicker, Faces, type CardDoes } from "./RoostCardParts";
 import { RoostCardDialog, type Draft } from "./RoostCardDialog";
 import { RoostCardPage } from "./RoostCardPage";
+import { RoostHand } from "./RoostHand";
 import { RoostStart } from "./RoostStart";
 import { RoostToken } from "./RoostToken";
 import { ErrorState, LoadingState } from "./design";
@@ -124,12 +125,13 @@ function Gate({ label, lit }: { label: string; lit: boolean }) {
  * All work on cards, in the stage it has reached. Cards move by themselves,
  * except from Ideas to Ready, which is the person's choice.
  */
-export function RoostBoard({ fixture, openCard = null, plan, at, active, views, problem, note, busy, onOpen, onAnswer, onConnections, children }: {
+export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, views, problem, note, busy, onOpen, onAnswer, onConnections, children }: {
   fixture?: Board;
   /** Starts on the page of this card. For previews. */
   openCard?: string | null;
   /** What the Start screen shows. For previews. */
   plan?: RoostPlan;
+  hand?: { card: string; to: RoostCloud };
   at?: number;
   active: boolean;
   /** The switch between Today and Board. */
@@ -150,6 +152,7 @@ export function RoostBoard({ fixture, openCard = null, plan, at, active, views, 
   const [long, setLong] = useState<Column[]>([]);
   const [page, setPage] = useState<string | null>(openCard);
   const [starting, setStarting] = useState<{ card: string; job: RoostStartJob } | null>(plan ?? null);
+  const [handing, setHanding] = useState<{ card: string; to: RoostCloud } | null>(hand ?? null);
   const [stopping, setStopping] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
   const [over, setOver] = useState<Column | null>(null);
@@ -285,11 +288,26 @@ export function RoostBoard({ fixture, openCard = null, plan, at, active, views, 
       onClose={() => setStarting(null)}
     />
   );
+  const given = handing === null ? undefined : all.find((c) => c.id === handing.card);
+  const cloud = given && (
+    <RoostHand
+      card={given}
+      to={handing!.to}
+      fixture={!!fixture}
+      onLink={link}
+      onHanded={() => {
+        setHanding(null);
+        void look();
+      }}
+      onClose={() => setHanding(null)}
+    />
+  );
   const opened = page === null ? undefined : all.find((c) => c.id === page);
   if (board && opened) {
     return (
       <>
         {start}
+        {cloud}
         <RoostCardPage
           card={opened}
           board={board}
@@ -310,6 +328,8 @@ export function RoostBoard({ fixture, openCard = null, plan, at, active, views, 
               : undefined
           }
           onStart={(job) => setStarting({ card: opened.id, job })}
+          onHand={(to) => setHanding({ card: opened.id, to })}
+          onHandBack={() => void change(() => api.roostHandBack(opened.id))}
           onSession={opened.started ? () => void change(() => api.roostGoTo(opened.started!.tool, opened.started!.session)) : undefined}
           onGone={() => void look()}
           onBack={() => setPage(null)}

@@ -226,7 +226,8 @@ pub fn plan(conn: &Connection, card: &Card, job: &str, tool: Tool) -> AppResult<
             && !card.branches.is_empty()
             && card.branches.iter().all(|b| b.name == s.branch)
     });
-    let free = job != "build" || again || matches!(card.column, Column::Ideas | Column::Ready);
+    let free = job != "build"
+        || card.handed.is_none() && (again || matches!(card.column, Column::Ideas | Column::Ready));
     if !free || !card.work.is_empty() {
         return no("Somebody is on this card already.");
     }
@@ -902,6 +903,8 @@ mod tests {
             work: Vec::new(),
             by: Vec::new(),
             started: None,
+            repo: None,
+            handed: None,
         }
     }
 
@@ -956,6 +959,12 @@ mod tests {
         };
         assert!(bad(&|c| c.mine = false).contains("issues you wrote"));
         assert!(bad(&|c| c.column = Column::Checking).contains("already"));
+        // Somebody in the cloud got it.
+        let handed = super::super::hand::Handed {
+            to: "claude".into(),
+            at: 1,
+        };
+        assert!(bad(&|c| c.handed = Some(handed.clone())).contains("already"));
         assert!(
             bad(&|c| c
                 .work

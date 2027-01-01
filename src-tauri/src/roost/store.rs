@@ -798,3 +798,51 @@ pub fn workspace_history(
     )?
     .collect::<Result<_, _>>()?)
 }
+
+const HANDED: &str = "handedOver";
+const HAND_ENDED: &str = "handoverEnded";
+
+/// Adds to the history of a card's task, which is made if there is none yet.
+fn append_for_card(
+    conn: &Connection,
+    card: &str,
+    kind: &str,
+    entity: &str,
+    at: i64,
+) -> AppResult<()> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "INSERT INTO roost_tasks(id,legacy_card_id) SELECT ?1,?2 WHERE NOT EXISTS(SELECT 1 FROM roost_tasks WHERE legacy_card_id=?2)",
+        params![id(), card],
+    )?;
+    tx.execute(
+        "INSERT INTO roost_history(task_id,kind,entity_id,at) SELECT id,?2,?3,?4 FROM roost_tasks WHERE legacy_card_id=?1",
+        params![card, kind, entity, at],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Records that the person took a card to an assistant in the cloud. It isn't an
+/// attempt: Roost has no workspace there and doesn't know that anything started.
+pub fn hand_over(conn: &Connection, card: &str, to: &str, at: i64) -> AppResult<()> {
+    append_for_card(conn, card, HANDED, to, at)
+}
+
+/// Its work was seen, or the person took it back.
+pub fn end_handover(conn: &Connection, card: &str, at: i64) -> AppResult<()> {
+    append_for_card(conn, card, HAND_ENDED, card, at)
+}
+
+/// The handovers that aren't over: the card, who got it and when.
+pub fn handovers(conn: &Connection) -> AppResult<Vec<(String, String, i64)>> {
+    let mut q = conn.prepare(
+        "SELECT t.legacy_card_id,h.entity_id,h.at FROM roost_history h JOIN roost_tasks t ON t.id=h.task_id
+         WHERE h.kind=?1 AND t.legacy_card_id IS NOT NULL AND NOT EXISTS(
+            SELECT 1 FROM roost_history l WHERE l.task_id=h.task_id AND l.sequence>h.sequence AND l.kind IN (?1,?2))",
+    )?;
+    Ok(q.query_map(params![HANDED, HAND_ENDED], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+    })?
+    .collect::<Result<_, _>>()?)
+}
