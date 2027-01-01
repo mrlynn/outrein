@@ -352,6 +352,32 @@ fn watch_for_stop(job: Weak<Mutex<Entry>>, asked: PathBuf) {
     });
 }
 
+// ---- The window, as other commands see it ----
+
+fn window_lock(data_dir: &Path) -> PathBuf {
+    data_dir.join("window.lock")
+}
+
+/// Marks the app's window as open until this process ends, however it ends.
+pub fn window_opens(data_dir: &Path) {
+    static OPEN: OnceLock<std::fs::File> = OnceLock::new();
+    if let Some(mark) = mark_window(data_dir) {
+        let _ = OPEN.set(mark);
+    }
+}
+
+pub(crate) fn mark_window(data_dir: &Path) -> Option<std::fs::File> {
+    let file = std::fs::File::create(window_lock(data_dir)).ok()?;
+    file.try_lock().ok()?;
+    Some(file)
+}
+
+/// Whether the app's window is open on `data_dir`. Only then is what
+/// activity_log.rs has as going really going.
+pub fn window_is_open(data_dir: &Path) -> bool {
+    locked(&window_lock(data_dir))
+}
+
 // ---- Jobs in a terminal ----
 
 fn dir(data_dir: &Path) -> PathBuf {
@@ -423,10 +449,12 @@ pub fn terminal_held(data_dir: &Path, id: &str) -> bool {
 
 /// Whether the process that lists `id` is still there.
 fn held(dir: &Path, id: &str) -> bool {
-    let Ok(f) = std::fs::OpenOptions::new()
-        .write(true)
-        .open(dir.join(format!("{id}.lock")))
-    else {
+    locked(&dir.join(format!("{id}.lock")))
+}
+
+/// Whether some process holds the lock on the file at `path`.
+fn locked(path: &Path) -> bool {
+    let Ok(f) = std::fs::OpenOptions::new().write(true).open(path) else {
         return false;
     };
     match f.try_lock() {

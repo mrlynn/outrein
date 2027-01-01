@@ -13,7 +13,7 @@ The `sleep` keeps the input open until the list has arrived.
 ## What it can't do
 
 - **No cloud.** Only a model on this Mac answers. If an assistant is set to a model somewhere else, a model on this Mac answers in its place.
-- **No tools.** A question goes to the model with no tools, files, hooks, skills, web or connected apps, and without your memories. A tool call the model makes anyway is ignored. There is nothing to approve.
+- **No tools.** Apart from "What needs me?", which Outrein answers itself, a question goes to the model with no tools, files, hooks, skills, web or connected apps, and without your memories. A tool call the model makes anyway is ignored. There is nothing to approve.
 - **No microphone and no speaker.** The other app turns speech into words and sends the words. It gets sound back and plays it, so it decides when to be quiet.
 
 ## Messages
@@ -42,7 +42,7 @@ Each message to Outrein has an `id`, a number the other app picks, and a `type`.
 | `think` | `true` lets the model think first. Off by default, because thinking is silence. The thinking itself is never sent. |
 | `save` | `true`, the default, keeps the chat in Outrein, in Recents. With `false` the chat is only in memory and is gone when the command stops. |
 
-The last `done` of an `ask` has `chat`, `saved`, `model` and `stopped`. If an answer is stopped partway, the part that was written is kept.
+The last `done` of an `ask` has `chat`, `saved`, `model` and `stopped`. `model` is null when Outrein answered by itself (see "What needs me?" below). If an answer is stopped partway, the part that was written is kept.
 
 `say` takes:
 
@@ -96,6 +96,7 @@ Within version 1 a message may gain a field, so ignore the ones you don't know. 
 
 ## Good to know
 
+- **"What needs me?"** Roost answers this question, and a few ways to say the same, without a model. The whole message has to be the question, with or without a name before it. The `text` says how many things wait, for which assistants, and what the first three are called. It never has what an assistant asks. With Outrein's window open, this is what Roost shows. Otherwise the tools that are turned on in Roost are asked at that moment, and one that doesn't answer within six seconds is named. If pull requests are turned on in Roost, GitHub is asked through the `gh` command. A saved chat keeps the counts in its words and the names in a step that no cloud model gets. With `standalone`, the answer is that it can't see this.
 - **Which model answers.** The assistant's own. Otherwise the one last used in a chat, or else the biggest one here, with the built-in engine's first. Those have to fit in a quarter of this Mac's memory, so the answer starts quickly. If none does, the smallest answers.
 - **One at a time.** Questions wait for each other, and so do sentences. Only one companion can be connected at a time. A second one waits five seconds for the first to close, then stops with an error.
 - **Its own engine, when it must.** With the built-in engine, the command looks for the one Outrein is already running and answers through that, so a model isn't loaded into memory twice. It never starts or stops that engine itself, only asks it questions. If Outrein isn't open, or its engine isn't running, the command starts one of its own, beside where Outrein's would be. An idle model unloads after ten minutes. Either way, access stays on this Mac: the engine only ever listens on `127.0.0.1`, behind the same random key Outrein wrote for its own use.

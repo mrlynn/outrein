@@ -17,6 +17,8 @@ pub const STEP: &str = "what_needs_you";
 
 /// More than this is for Roost itself.
 const LISTED: usize = 12;
+/// Someone who only hears the answer can't follow more than this.
+const SPOKEN: usize = 3;
 
 /// The whole message has to be the question, so that the same words inside a
 /// longer one are answered as usual.
@@ -64,6 +66,9 @@ pub struct Answer {
     pub text: String,
     /// For the model, if the person goes on about it.
     pub note: String,
+    /// What the first waits are called, for where no list is shown beside
+    /// `text`. Empty when nothing of an assistant's waits.
+    pub names: String,
 }
 
 fn who(w: &Work) -> String {
@@ -168,9 +173,18 @@ pub fn answer(work: &[Work], here: Option<&str>, now: i64) -> Answer {
             note.push(format!("- {} {word}: {}", who(w), title(w)));
         }
     }
+    let mut names: Vec<String> = waits
+        .iter()
+        .take(SPOKEN)
+        .map(|w| format!("{} asks about {}.", who(w), title(w)))
+        .collect();
+    if waits.len() > SPOKEN {
+        names.push(format!("And {} more.", waits.len() - SPOKEN));
+    }
     Answer {
         text: text.join(" "),
         note: note.join("\n"),
+        names: names.join(" "),
     }
 }
 
@@ -239,6 +253,14 @@ mod tests {
              One pull request needs you too. 1 job is going without you, from Robin."
         );
         assert!(said.note.contains("- Codex waits: “Title a”"));
+        assert_eq!(
+            said.names,
+            "Codex asks about “Title a”. Pip asks about “Title b”. Codex asks about “Title c”."
+        );
+        let five: Vec<Work> = (0..5)
+            .map(|n| work("w", Some("Codex"), Stage::Waiting, Some(n)))
+            .collect();
+        assert!(answer(&five, None, now).names.ends_with("And 2 more."));
         assert!(said.note.contains("- Robin works: “Title d”"));
         // Strangers can name a pull request, and a model reads this.
         assert!(!said.note.contains("Title g") && !said.note.contains("Title here"));

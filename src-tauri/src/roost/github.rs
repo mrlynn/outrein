@@ -19,7 +19,7 @@ use crate::error::AppResult;
 use crate::{db, gitops};
 
 pub const ID: &str = "github";
-const NAME: &str = "GitHub";
+pub const NAME: &str = "GitHub";
 const SETTING: &str = "roost_github";
 /// Older ones are left alone, or they would fill the list for ever.
 const DAYS: i64 = 14;
@@ -124,10 +124,11 @@ pub fn signed_in() -> bool {
     })
 }
 
-/// Asks GitHub. When it can't be reached, the last answer stays for a while.
-pub async fn look() {
+/// Asks GitHub, and says whether it answered. When it can't be reached, the
+/// last answer stays for a while.
+pub async fn look() -> bool {
     let Some(gh) = gitops::gh_path() else {
-        return;
+        return false;
     };
     let after = (chrono::Utc::now() - chrono::Duration::days(DAYS)).format("%Y-%m-%d");
     let base = format!("is:pr is:open archived:false updated:>={after} sort:updated-desc");
@@ -136,9 +137,11 @@ pub async fn look() {
         ("mine", format!("{base} author:@me")),
         ("asked", format!("{base} review-requested:@me")),
     ];
-    if let Some(all) = ask(&gh, &fields).await.and_then(|v| parse(&v)) {
-        *LAST.lock().unwrap() = Some((Instant::now(), all));
-    }
+    let Some(all) = ask(&gh, &fields).await.and_then(|v| parse(&v)) else {
+        return false;
+    };
+    *LAST.lock().unwrap() = Some((Instant::now(), all));
+    true
 }
 
 /// What GitHub answers to a query and its variables.

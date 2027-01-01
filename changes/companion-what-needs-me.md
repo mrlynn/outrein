@@ -1,0 +1,1 @@
+- **Ask Orbs "What needs me?"** Ask out loud or type it, and the bird tells you what waits across Outrein, Claude Code, Codex and every other tool in Roost. It works with Outrein's window open or closed, and no model is involved.

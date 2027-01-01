@@ -8870,6 +8870,7 @@ pub fn run() {
             let db_path = dir.join(rename::DB_FILE);
             let data_dir = dir.clone();
             let state = AppState::open(dir)?;
+            activity::window_opens(&state.data_dir);
             listen::notes::after_quitting(&state.db.lock().unwrap())?;
             {
                 let handle = app.handle().clone();
