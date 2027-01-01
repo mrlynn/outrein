@@ -942,6 +942,18 @@ export interface RoostTool {
   last: number | null;
   /** It joined by leaving notes, without code of Outrein's own for it. */
   reports: boolean;
+  /** The person is told when its work begins to wait. */
+  alerts: boolean;
+}
+
+/** Something that began to wait for the person (roost/alerts.rs). It never says what is asked. */
+export interface RoostAlert {
+  id: string;
+  /** Who asks. */
+  from: string;
+  title: string;
+  project: string | null;
+  chatId: string | null;
 }
 
 export interface ActivityNow {
@@ -4443,6 +4455,7 @@ export const api = {
   /** Refuses while somebody is there, or when something isn't committed. */
   roostRemoveCopy: (folder: string) => invoke<void>("roost_remove_copy", { folder }),
   roostTools: () => invoke<RoostTool[]>("roost_tools"),
+  roostSetAlerts: (id: string, on: boolean) => invoke<void>("roost_set_alerts", { id, on }),
   roostSetTool: (id: string, on: boolean) => invoke<void>("roost_set_tool", { id, on }),
   /** The folder where any tool can leave notes. */
   roostNotesFolder: () => invoke<string>("roost_notes_folder"),

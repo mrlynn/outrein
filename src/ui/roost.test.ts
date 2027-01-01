@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { RoostWork } from "../api";
-import { birds, headline, hours, needs, projectDays, spanLabel, spans, summary } from "./roost";
+import type { RoostAlert, RoostWork } from "../api";
+import { alertNotices, birds, headline, hours, needs, projectDays, spanLabel, spans, summary } from "./roost";
 import { ROOST_NOW as NOW, ROOST_OUTSIDE, ROOST_WORK } from "./roostFixture";
 
 const HOUR = 3_600_000;
@@ -14,6 +14,15 @@ describe("roost", () => {
     expect(summary(ROOST_WORK, NOW)).toBe(
       "Start with New database layout, in Seed catalog. It has waited 42 min. 2 jobs are going by themselves. One failed.",
     );
+  });
+
+  it("tells of one or two waits by name, and of more in one notification", () => {
+    const a = (id: string, from: string, more: Partial<RoostAlert> = {}): RoostAlert => ({ id, from, title: `Work ${id}`, project: null, chatId: null, ...more });
+    expect(alertNotices([a("1", "Codex", { project: "Site" }), a("2", "Wren", { chatId: "c" })])).toEqual([
+      { title: "Codex needs you", body: "Work 1 · Site" },
+      { title: "Wren needs you", body: "Work 2", chatId: "c" },
+    ]);
+    expect(alertNotices([a("1", "Codex"), a("2", "Wren"), a("3", "Codex")])).toEqual([{ title: "3 things need you", body: "Codex, Wren" }]);
   });
 
   it("says so plainly when nothing waits or nothing ran", () => {

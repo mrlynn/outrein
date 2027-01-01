@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Box, Button, Typography } from "@mui/material";
+import { Box, Button, FormControlLabel, Switch, Typography } from "@mui/material";
 import { api, type RoostCopy, type RoostTool } from "../api";
 import { cssVar, radius, typeScale } from "../design/tokens";
+import { notifyEnabled } from "../notify";
 import { NOTE_EXAMPLE, noteInstructions } from "../ui/roostNotes";
 import { ErrorState, SectionHeader } from "./design";
 import { RoostCopies } from "./RoostCopies";
@@ -51,7 +52,7 @@ function status(t: RoostTool, now: number): string {
   return `${t.choice === "off" ? "Turned off" : "Not shown yet"}. Nothing from it is read.${last}`;
 }
 
-function Source({ tool: t, now, busy, choose }: { tool: RoostTool; now: number } & Pick<Tools, "busy" | "choose">) {
+function Source({ tool: t, now, busy, choose, tell }: { tool: RoostTool; now: number } & Pick<Tools, "busy" | "choose" | "tell">) {
   const on = t.choice === "on";
   const setUp = !t.found || !t.choice;
   return (
@@ -65,6 +66,13 @@ function Source({ tool: t, now, busy, choose }: { tool: RoostTool; now: number }
           {status(t, now)}
         </Typography>
         <Typography sx={{ ...NOTE, mt: 0.5 }}>{shares(t)}</Typography>
+        {on && (
+          <FormControlLabel
+            sx={{ mt: 0.75, ml: -0.75, "& .MuiFormControlLabel-label": { ...NOTE, color: cssVar.label } }}
+            control={<Switch size="small" checked={t.alerts} onChange={(_, next) => void tell(t.id, next)} />}
+            label={t.id === "github" ? "Notify me when a pull request needs me" : `Notify me when ${t.name} waits for me`}
+          />
+        )}
         {setUp && (
           <Box component="ol" aria-label={`Set up ${t.name}`} sx={STEPS}>
             {steps(t).map((s) => (
@@ -90,7 +98,7 @@ function Source({ tool: t, now, busy, choose }: { tool: RoostTool; now: number }
 }
 
 /** Everything Roost can show, with a way to turn each on or off and to add more. */
-export function RoostConnections({ tools, busy, error, choose, heard, folder: known, copies, now = Date.now(), onBack }: Tools & { heard: Set<string>; folder?: string; copies?: RoostCopy[]; now?: number; onBack: () => void }) {
+export function RoostConnections({ tools, busy, error, choose, tell, heard, folder: known, copies, now = Date.now(), onBack }: Tools & { heard: Set<string>; folder?: string; copies?: RoostCopy[]; now?: number; onBack: () => void }) {
   const [folder, setFolder] = useState(known ?? "");
   const [copied, setCopied] = useState("");
   useEffect(() => {
@@ -111,9 +119,14 @@ export function RoostConnections({ tools, busy, error, choose, heard, folder: kn
         {error && <ErrorState>{error}</ErrorState>}
         <Box component="ul" aria-label="Sources" sx={{ listStyle: "none", m: 0, p: 0, borderRadius: `${radius.lg}px`, bgcolor: cssVar.elevated, boxShadow: cssVar.shadowCard }}>
           {tools.map((t) => (
-            <Source key={t.id} tool={{ ...t, heard: t.heard || heard.has(t.id) }} now={now} busy={busy} choose={choose} />
+            <Source key={t.id} tool={{ ...t, heard: t.heard || heard.has(t.id) }} now={now} busy={busy} choose={choose} tell={tell} />
           ))}
         </Box>
+        {!notifyEnabled() && tools.some((t) => t.choice === "on" && t.alerts) && (
+          <Typography role="status" sx={{ ...NOTE, mt: -2.5 }}>
+            {"Notifications are off. Turn them on under Settings › General."}
+          </Typography>
+        )}
         <RoostCopies fixture={copies} />
         <Box component="section" aria-label="Add another tool">
           <SectionHeader>Add another tool</SectionHeader>

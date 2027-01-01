@@ -330,10 +330,11 @@ export function GeneralSection({
           setNotifyOn(on);
           setNotifyEnabled(on);
         }}
-        title="Notify me when a reply finishes in the background"
+        title="Notify me in the background when something finishes or needs me"
       >
         Sends a macOS notification when a reply, agent run, download, recipe, dream or other long task finishes
-        while the window is not focused. Clicking it opens the result. Outrein never brings itself forward on its own.
+        while the window is not focused, or when work that Roost shows begins to wait for you. Clicking it opens the
+        result. Which assistants may do that is under Connections in Roost. Outrein never brings itself forward on its own.
       </Setting>
       <Setting
         id="accent-switch-help"

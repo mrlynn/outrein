@@ -93,6 +93,7 @@ import { type JournalTab } from "./components/DreamJournal";
 import { ConnectView } from "./components/ConnectView";
 import { MemoryView, type MemoryTab } from "./components/MemoryView";
 import { RoostView } from "./components/RoostView";
+import { alertNotices } from "./ui/roost";
 import { QuitConfirm } from "./components/QuitConfirm";
 import { ContextInspector } from "./components/ContextInspector";
 import type { ContextChip, ContextRecord } from "./api";
@@ -112,7 +113,7 @@ import WaveIcon from "@mui/icons-material/GraphicEqRounded";
 import MoonIcon from "@mui/icons-material/BedtimeOutlined";
 import ConnectIcon from "@mui/icons-material/CableOutlined";
 import BookIcon from "@mui/icons-material/AutoStoriesOutlined";
-import type { ActivityNeed, ActivityRecord, AssistantRun, Job, NightSummary, RatchetOverview, RoostWork, SleepSettings, StartSleep } from "./api";
+import type { ActivityNeed, ActivityRecord, AssistantRun, Job, NightSummary, RatchetOverview, RoostAlert, RoostWork, SleepSettings, StartSleep } from "./api";
 import { FirstRun, ONBOARDED_KEY } from "./firstrun/FirstRun";
 import { FirstChat } from "./firstrun/FirstChat";
 import { SetUpLater } from "./firstrun/SetUpLater";
@@ -254,6 +255,7 @@ type CommandId =
   | "toggle-lab"
   | "retry"
   | "go-journal"
+  | "go-roost"
   | "go-memory"
   | "go-connect"
   | "see-releases"
@@ -796,6 +798,10 @@ export default function App() {
         void notify(item.title, body, { activityId: item.id, chatId: item.chatId, kind: item.kind });
       }
     });
+    const unlistenWaits = listen<RoostAlert[]>("roost-waiting", (e) => {
+      if (document.hasFocus() || !notifyEnabled()) return;
+      for (const { title, body, chatId } of alertNotices(e.payload)) void notify(title, body, { chatId, kind: "roost" });
+    });
     const stopNotice = listenForNoticeOpen((target) => {
       void getCurrentWindow().show().catch(() => {});
       if (target.chatId) {
@@ -807,6 +813,7 @@ export default function App() {
     return () => {
       unlistenQuit.then((f) => f()).catch(() => {});
       unlistenDone.then((f) => f()).catch(() => {});
+      unlistenWaits.then((f) => f()).catch(() => {});
       unlistenNotes();
       void stopNotice.then((f) => f());
     };
@@ -2435,6 +2442,7 @@ export default function App() {
     },
     "toggle-lab": () => setLab(!lab),
     "go-journal": () => openJournal(),
+    "go-roost": () => go("activity"),
     "go-memory": () => openMemory(),
     "go-connect": openConnect,
     "see-releases": () => {

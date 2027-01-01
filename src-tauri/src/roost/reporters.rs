@@ -5,6 +5,7 @@ use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension};
 
+use super::alerts;
 use super::notes::{self, Note};
 use super::tools::{self, Status, Tool};
 use crate::db;
@@ -66,6 +67,7 @@ pub fn statuses(conn: &Connection, data_dir: &Path) -> AppResult<Vec<Status>> {
             heard: last.is_some(),
             last,
             reports: true,
+            alerts: alerts::wanted(conn, &id)?,
             id,
         });
     }

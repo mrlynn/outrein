@@ -22,7 +22,7 @@ Work keeps going when you switch chats or screens. Closing the window leaves Out
 
 ## Coming back
 
-When a long task finishes and the window is not focused, Outrein can send a macOS notification. The setting is **Settings › General › Notify me when a reply finishes in the background**. Clicking the notification opens the result. Outrein does not bring itself forward on its own.
+When a long task finishes and the window is not focused, Outrein can send a macOS notification. The setting is **Settings › General › Notify me in the background when something finishes or needs me**. Clicking the notification opens the result. Outrein does not bring itself forward on its own.
 
 Chats and recipes still use the reply notification they already had. Other kinds use the same setting.
 

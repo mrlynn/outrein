@@ -7,6 +7,7 @@
 //! outside.rs, which claude.rs, codex.rs and the notes (notes.rs) fill. Pull requests come from
 //! github.rs. board.rs puts all of it on cards, with the issues they are for.
 
+pub mod alerts;
 pub mod board;
 pub mod claude;
 pub mod codex;

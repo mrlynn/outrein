@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use super::proof::{self, Proof};
 use super::tools::Status;
-use super::{Project, Stage, Work, belongs_to_origin, blank, projects};
+use super::{Project, Stage, Work, alerts, belongs_to_origin, blank, projects};
 use crate::error::AppResult;
 use crate::{db, gitops};
 
@@ -106,6 +106,7 @@ pub fn status(conn: &Connection, signed_in: bool) -> AppResult<Status> {
         heard: ago.is_some(),
         last: ago.map(|a| now - i64::try_from(a.as_millis()).unwrap_or(0)),
         reports: false,
+        alerts: alerts::wanted(conn, ID)?,
     })
 }
 

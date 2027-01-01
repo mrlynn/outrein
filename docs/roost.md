@@ -18,6 +18,12 @@ Preview: `?preview=1#roost`, `?preview=1#roost-board`, `?preview=1#roost-card`, 
 
 Clearing finished work under All activity takes it off Roost too.
 
+## When something waits
+
+**Notifications.** When something begins to wait for you and Outrein's window isn't in front, a macOS notification says who needs you and for which work. It comes after 15 seconds, so you don't get one for what you answer at once, and once for each wait. It never says what is asked, because macOS keeps notifications. What already waited when Outrein opened isn't told. Each source under **Connections** has a switch. It is off for GitHub until you turn it on, because no assistant stands still for a pull request. **Settings › General** turns off all of them.
+
+**The menu bar.** Sessions of other tools that wait are under **Needs You** in Pip's menu too, without a notification's delay. Click one to go to it. Pull requests aren't listed there.
+
 ## Board
 
 The same work on cards, in the stage it has reached:
@@ -234,5 +240,7 @@ Outrein's part comes from the live jobs and `activity_log`. The time a job began
 Other tools' part is in `outside_work` (migration 61), one row for each stretch of work (`src-tauri/src/roost/outside.rs`). `tools.rs` finds the tools and adds the plugins. `claude.rs` puts Claude Code's list and notes together. The note starts a wait and the list ends it, because Claude Code runs no hook when you say no. When the list can't be read for a minute, its open work turns to not heard from. `codex.rs` does the same for Codex, where the notes say everything and the list only fills in. For threads that Roost started, `server.rs` asks Codex's background server instead, because Codex runs the plugin's hooks only once you allow them. `github.rs` keeps the last answer from GitHub in memory.
 
 `roost_board` puts the same work on cards (`src-tauri/src/roost/board.rs`), with the issues it asks GitHub for. `cards` decides the column and what belongs together. The cards under Ready are in `board_ready` (migration 62), and the assistants that were chosen in `board_crew` (migration 63). `src/ui/roostBoard.ts` works out what each card says.
+
+`alerts.rs` decides which waits are told, and keeps the list for the menu bar. The loop that watches the live jobs asks it every 2 seconds and sends `roost-waiting` to the window, which shows the notification. The switches are the settings `roost_alert:<source>`.
 
 `reporters.rs` knows the tools that only leave notes, and which of them are turned off (the setting `roost_notes_off`).
