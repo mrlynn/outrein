@@ -74,7 +74,7 @@ describe("Handing a card to the cloud", () => {
   it("says who has it and that nothing was heard, and takes it back", async () => {
     calls.roostBoard.mockResolvedValue(ROOST_BOARD_HANDED);
     const user = await open("Sort by sowing date");
-    expect(screen.getByText(/^Handed to Claude (at|on) .*, nothing heard yet$/)).toBeTruthy();
+    expect(within(screen.getByRole("complementary", { name: "Task details" })).getByText(/^Handed to Claude (at|on) .*, nothing heard yet$/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Hand to/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Take it back" }));
     expect(calls.roostHandBack).toHaveBeenCalledWith("you/seeds#37");

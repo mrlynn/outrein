@@ -71,7 +71,7 @@ function Proof({ pull, board, now, onLink }: { pull: RoostPull; board: RoostBoar
               <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.75 }}>
                 <ProofMark p={p} />
                 <Typography sx={{ fontSize: typeScale.body, fontWeight: 600 }}>{verdict(p, job)}</Typography>
-                <Typography sx={{ ...NOTE, flex: 1 }}>{said}</Typography>
+                <Typography sx={{ ...NOTE, flex: "1 1 160px" }}>{said}</Typography>
                 {p && (
                   <Button size="small" aria-label={job === "test" ? "Open the result of testing" : "Open the review"} onClick={() => onLink(p.link)}>
                     Open
@@ -124,7 +124,8 @@ function Way({ steps }: { steps: Step[] }) {
 }
 
 /** One card: what it waits for, who works on it, and its way across the board. */
-export function RoostCardPage({ card, board, problem, onReady, onChoose, own, onStart, onHand, onHandBack, onSession, onGone, onBack, ...does }: CardDoes & {
+export function RoostCardPage({ panel = false, card, board, problem, onReady, onChoose, own, onStart, onHand, onHandBack, onSession, onGone, onBack, ...does }: CardDoes & {
+  panel?: boolean;
   card: RoostCard;
   board: RoostBoard;
   problem: string | null;
@@ -153,7 +154,7 @@ export function RoostCardPage({ card, board, problem, onReady, onChoose, own, on
   const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => setCopied("Copied. Paste it to the assistant."), () => setCopied("Couldn't copy it."));
   return (
     <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
-      <Box sx={{ maxWidth: layout.settings, mx: "auto", px: { xs: 3, sm: 5 }, pt: 3, pb: 8, display: "flex", flexDirection: "column", gap: 3.5 }}>
+      <Box sx={{ maxWidth: layout.settings, mx: "auto", px: { xs: 3, sm: panel ? 3 : 5 }, pt: 3, pb: 8, display: "flex", flexDirection: "column", gap: 3.5 }}>
         <Box component="header">
           <Button size="small" startIcon={<ArrowBack />} onClick={onBack} sx={{ ml: -1, mb: 1.5 }}>
             Back to the board
@@ -187,7 +188,6 @@ export function RoostCardPage({ card, board, problem, onReady, onChoose, own, on
               </>
             )}
           </Box>
-          {card.note && <Typography sx={{ mt: 1.5, fontSize: typeScale.body, lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{card.note}</Typography>}
         </Box>
         {own && ask === "change" && <RoostCardDialog card={card} projects={board.projects} onSave={own.onSave} onClose={() => setAsk(null)} />}
         {own && ask === "delete" && (
@@ -209,6 +209,12 @@ export function RoostCardPage({ card, board, problem, onReady, onChoose, own, on
           </Dialog>
         )}
         {problem && <ErrorState>{problem}</ErrorState>}
+        <Box component="section" aria-label="Task brief">
+          <SectionHeader>Task brief</SectionHeader>
+          <Typography sx={{ ...PANEL, fontSize: typeScale.body, lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+            {card.note || (card.link ? "Open on GitHub for the full description and acceptance criteria." : "No details yet. Use Change to add the task and acceptance criteria.")}
+          </Typography>
+        </Box>
         {(card.work.length > 0 || card.pulls.length > 0 || pushed(card) || card.handed) && (
           <Box component="section" aria-label="Now" sx={{ ...PANEL, display: "flex", flexDirection: "column", gap: 1, ...(wait && { bgcolor: cssVar.lampSoft, boxShadow: `inset 0 0 0 1px ${cssVar.lampMark}` }) }}>
             <CardLine card={card} now={does.now} />
@@ -223,7 +229,7 @@ export function RoostCardPage({ card, board, problem, onReady, onChoose, own, on
             )}
           </Box>
         )}
-        {pull && (pull.proofs.length > 0 || pull.look.length > 0) && <Proof pull={pull} board={board} now={does.now} onLink={does.onLink} />}
+        {pull && <Proof pull={pull} board={board} now={does.now} onLink={does.onLink} />}
         {card.column !== "done" && (
           <Box component="section" aria-label="Who works on it">
             <SectionHeader

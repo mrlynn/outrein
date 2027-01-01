@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
-import { Box, Button, IconButton, InputBase, MenuItem, Select, Tooltip, Typography } from "@mui/material";
+import { Box, Button, Drawer, IconButton, InputBase, MenuItem, Select, Tooltip, Typography } from "@mui/material";
 import Add from "@mui/icons-material/AddRounded";
 import ArrowBack from "@mui/icons-material/ArrowBackRounded";
 import ArrowForward from "@mui/icons-material/ArrowForwardRounded";
@@ -7,7 +7,7 @@ import SearchIcon from "@mui/icons-material/SearchRounded";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, type RoostBoard as Board, type RoostCard, type RoostCloud, type RoostJob, type RoostStartJob, type RoostPlan, type RoostWork } from "../api";
 import { GardenGate } from "../art/GardenGate";
-import { cssVar, radius, typeScale } from "../design/tokens";
+import { cssVar, layout, radius, typeScale } from "../design/tokens";
 import { canOpen, midnight } from "../ui/roost";
 import { COLUMNS, boardHeadline, boardSummary, canStart, chosen, matching, STARTER, starter, crew, hands, inColumn, place, plan, waits, withHands, type Column } from "../ui/roostBoard";
 import { CardActions, CardLine, CardProof, CrewPicker, Faces, type CardDoes } from "./RoostCardParts";
@@ -16,7 +16,7 @@ import { RoostCardPage } from "./RoostCardPage";
 import { RoostHand } from "./RoostHand";
 import { RoostStart } from "./RoostStart";
 import { RoostToken } from "./RoostToken";
-import { ErrorState, LoadingState } from "./design";
+import { ErrorState, LoadingState, StatusPill } from "./design";
 
 const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2 } as const;
 const RING = { outline: `3px solid ${cssVar.accentRing}`, outlineOffset: 1 } as const;
@@ -45,7 +45,7 @@ function CardView({ card, board, onPage, onReady, onStart, ...does }: CardDoes &
   const waiting = card.column === "ready";
   const will = (["build", "test", "review"] as const).flatMap((job) => chosen(board, card.id, job).hands);
   const on = waiting ? will.filter((h, i) => will.findIndex((o) => o.key === h.key) === i) : hands(card);
-  const meant = waiting ? plan(board, card) : "";
+  const meant = card.number !== null && card.column !== "done" ? plan(board, card) : "";
   // A session without an issue or a pull request has no page. It is opened instead.
   const openTitle = card.number !== null ? onPage : session && canOpen(session) ? () => does.onOpen(session) : undefined;
   const move = movable(card) ? (card.column === "ideas" ? { label: "Move to Ready", icon: <ArrowForward fontSize="inherit" /> } : { label: "Back to Ideas", icon: <ArrowBack fontSize="inherit" /> }) : null;
@@ -61,14 +61,18 @@ function CardView({ card, board, onPage, onReady, onStart, ...does }: CardDoes &
       sx={{
         display: "flex",
         flexDirection: "column",
-        gap: 0.75,
-        p: "11px 13px",
-        borderRadius: `${radius.md}px`,
+        gap: 1,
+        p: 2,
+        borderRadius: `${radius.lg}px`,
+        boxShadow: cssVar.shadowCard,
         bgcolor: wait ? cssVar.lampSoft : cssVar.elevated,
         border: `1px solid ${wait ? cssVar.lampMark : cssVar.separator}`,
         cursor: move ? "grab" : "default",
       }}
     >
+      <Box sx={{ alignSelf: "flex-start" }}>
+        <StatusPill tone={wait ? "lamp" : "quiet"}>{wait ? "Needs you" : COLUMNS.find((c) => c.id === card.column)?.name}</StatusPill>
+      </Box>
       <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}>
         <Typography component="h3" sx={{ flex: 1, minWidth: 0, fontSize: typeScale.body, fontWeight: 600, lineHeight: 1.35, overflowWrap: "anywhere" }}>
           {openTitle ? (
@@ -96,7 +100,8 @@ function CardView({ card, board, onPage, onReady, onStart, ...does }: CardDoes &
           </Tooltip>
         )}
       </Box>
-      {meant && <Typography sx={NOTE}>{meant}</Typography>}
+      {card.note && <Typography sx={{ ...NOTE, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" }}>{card.note}</Typography>}
+      {meant && <Typography sx={{ ...NOTE, borderTop: `1px solid ${cssVar.separator}`, pt: 1 }}>{meant}</Typography>}
       <CardLine card={card} now={does.now} />
       {card.column === "checking" && card.pulls[0] && <CardProof pull={card.pulls[0]} />}
       <CardActions card={card} {...does} />
@@ -306,44 +311,49 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
     />
   );
   const opened = page === null ? undefined : all.find((c) => c.id === page);
-  if (board && opened) {
-    return (
-      <>
-        {start}
-        {cloud}
-        <RoostCardPage
-          card={opened}
-          board={board}
-          problem={trouble}
-          {...does}
-          onReady={movable(opened) ? (to) => void ready(opened, to) : undefined}
-          onChoose={(job, who) => void choose(opened.id, job, who)}
-          own={
-            opened.kind === "own" && opened.number !== null
-              ? {
-                  onSave: (d) => save(opened.number, d),
-                  onDone: (done) => void change(() => api.roostFinishCard(opened.number!, done)),
-                  onDelete: () => {
-                    setPage(null);
-                    void change(() => api.roostDeleteCard(opened.number!));
-                  },
-                }
-              : undefined
-          }
-          onStart={(job) => setStarting({ card: opened.id, job })}
-          onHand={(to) => setHanding({ card: opened.id, to })}
-          onHandBack={() => void change(() => api.roostHandBack(opened.id))}
-          onSession={opened.started ? () => void change(() => api.roostGoTo(opened.started!.tool, opened.started!.session)) : undefined}
-          onGone={() => void look()}
-          onBack={() => setPage(null)}
-        />
-      </>
-    );
-  }
+  const detail = board && opened && (
+    <Drawer
+      anchor="right"
+      open
+      onClose={() => setPage(null)}
+      slotProps={{ paper: { component: "aside", role: "complementary", "aria-modal": undefined, "aria-label": "Task details", sx: { width: { xs: "100%", sm: layout.reading }, maxWidth: "100%", bgcolor: cssVar.content } } }}
+    >
+      <RoostCardPage
+        key={opened.id}
+        panel
+        card={opened}
+        board={board}
+        problem={trouble}
+        {...does}
+        onReady={movable(opened) ? (to) => void ready(opened, to) : undefined}
+        onChoose={(job, who) => void choose(opened.id, job, who)}
+        own={
+          opened.kind === "own" && opened.number !== null
+            ? {
+                onSave: (d) => save(opened.number, d),
+                onDone: (done) => void change(() => api.roostFinishCard(opened.number!, done)),
+                onDelete: () => {
+                  setPage(null);
+                  void change(() => api.roostDeleteCard(opened.number!));
+                },
+              }
+            : undefined
+        }
+        onStart={(job) => setStarting({ card: opened.id, job })}
+        onHand={(to) => setHanding({ card: opened.id, to })}
+        onHandBack={() => void change(() => api.roostHandBack(opened.id))}
+        onSession={opened.started ? () => void change(() => api.roostGoTo(opened.started!.tool, opened.started!.session)) : undefined}
+        onGone={() => void look()}
+        onBack={() => setPage(null)}
+      />
+    </Drawer>
+  );
 
   return (
     <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+      {detail}
       {start}
+      {cloud}
       {writing && board && (
         <RoostCardDialog projects={board.projects} project={board.projects.find((p) => p.name === inside)?.id} onSave={(d) => save(null, d)} onClose={() => setWriting(false)} />
       )}
