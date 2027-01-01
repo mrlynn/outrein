@@ -846,12 +846,24 @@ export interface RoostCard {
   projectId: string | null;
   projectName: string | null;
   pulls: RoostPull[];
+  /** Its branches on GitHub, while there is no pull request. The newest comes first. */
+  branches: RoostBranch[];
   /** The sessions at work on it now. */
   work: RoostWork[];
   /** Assistants that its newest commit names as an author. */
   by: { source: string; app: string }[];
   /** The session that Roost started and that is at work on it, or else the newest. */
   started: { tool: RoostStarter; job: RoostStartJob; session: string; folder: string; branch: string; running: boolean } | null;
+}
+
+export interface RoostBranch {
+  /** `owner/name`. */
+  repo: string;
+  /** The branch that pull requests go to. */
+  base: string;
+  name: string;
+  /** When its newest commit was made. */
+  at: number;
 }
 
 export interface RoostPull {

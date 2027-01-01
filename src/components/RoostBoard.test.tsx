@@ -2,7 +2,8 @@ import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@t
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoostCard } from "../api";
-import { ROOST_ASK, ROOST_BOARD, ROOST_BOARD_BOTH, ROOST_PLAN_CODEX, ROOST_COPIES, ROOST_PLAN, ROOST_NOW, ROOST_WORK } from "../ui/roostFixture";
+import { ROOST_ASK, ROOST_BOARD, ROOST_BOARD_BOTH, ROOST_BOARD_PUSHED, ROOST_PLAN_CODEX, ROOST_COPIES, ROOST_PLAN, ROOST_NOW, ROOST_WORK } from "../ui/roostFixture";
+import { canStart, newPull } from "../ui/roostBoard";
 
 const calls = {
   roostFeed: vi.fn(() => Promise.resolve([])),
@@ -389,6 +390,40 @@ describe("Roost's board", () => {
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
     expect(calls.roostRemoveCopy).toHaveBeenCalledWith(ROOST_COPIES[0].folder);
     await waitFor(() => expect(screen.queryByRole("region", { name: "Copies of your projects" })).toBeNull());
+  });
+
+  it("shows a branch without a pull request, and opens GitHub's form for one", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("oh.roostView", "board");
+    calls.roostBoard.mockResolvedValue(ROOST_BOARD_PUSHED);
+    render(<RoostView {...handlers()} />);
+    const card = within(await screen.findByRole("listitem", { name: "Warn when seeds get old" }));
+    expect(titles("Working")).toContain("Warn when seeds get old");
+    expect(card.getByText(/^No pull request yet\. The last commit on claude\/36-warn-when-seeds-get-old was .+ ago\.$/)).toBeTruthy();
+    // Somebody is on it already.
+    expect(card.queryByRole("button", { name: /^Start/ })).toBeNull();
+    await user.click(card.getByRole("button", { name: "Make a pull request: Warn when seeds get old" }));
+    const to = new URL(openUrl.mock.calls[0][0]);
+    expect(to.origin + to.pathname).toBe("https://github.com/you/seeds/compare/main...claude/36-warn-when-seeds-get-old");
+    expect(Object.fromEntries(to.searchParams)).toEqual({ quick_pull: "1", title: "Warn when seeds get old", body: "Closes #36" });
+    await user.click(card.getByRole("button", { name: "Warn when seeds get old" }));
+    expect(screen.getByText("Its branch is on GitHub, without a pull request yet")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Copy the task to build it" }));
+    const text = await navigator.clipboard.readText();
+    expect(text).toContain("`claude/36-warn-when-seeds-get-old` of you/seeds");
+    expect(text).toContain("Closes #36");
+  });
+
+  it("goes on with a card whose branch Roost's own session pushed, and keeps the note out of the link", () => {
+    const own = ROOST_BOARD.cards.find((c) => c.id === "roost-3")!;
+    const at = { repo: "you/seeds", base: "main", name: "outrein/roost-3-labels", at: ROOST_NOW };
+    const card: RoostCard = { ...own, note: "Only for me & you", column: "working", branches: [at], started: { tool: "claude-code", job: "build", session: "aaaaaaaa", folder: "/c", branch: at.name, running: false } };
+    expect(canStart(ROOST_BOARD, card)).toBe(true);
+    expect(canStart(ROOST_BOARD, { ...card, branches: [{ ...at, name: "cursor/roost-3-labels" }] })).toBe(false);
+    const to = new URL(newPull({ ...card, title: "Peas & beans #1" }, at));
+    expect(to.searchParams.get("title")).toBe("Peas & beans #1");
+    expect(to.searchParams.get("body")).toBe("For card roost-3");
+    expect(to.href).not.toContain("Only");
   });
 
   it("says why there are no issues, and when it can't look", async () => {
