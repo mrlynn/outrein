@@ -122,6 +122,8 @@ pub mod rename;
 mod repo_map;
 mod repro;
 mod roost;
+/// Embedded Roost persistence API; this does not register any IPC commands.
+pub use roost::store as roost_store;
 mod roster;
 mod router;
 mod rules;

@@ -21,6 +21,7 @@ pub mod proof;
 pub mod reporters;
 pub mod server;
 pub mod start;
+pub mod store;
 pub mod tools;
 
 use std::collections::HashMap;
@@ -609,3 +610,7 @@ mod tests {
         assert_eq!(on[0].detail, "It waits for you");
     }
 }
+
+#[cfg(test)]
+#[path = "roost/store_tests.rs"]
+mod store_tests;
