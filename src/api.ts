@@ -885,6 +885,8 @@ export interface RoostPull {
   rounds: number;
   /** What deserves a look before it is merged. */
   look: string[];
+  /** The question an assistant waits with (roost/status.rs). Only for the person to read. */
+  asks: { text: string; link: string } | null;
 }
 
 /** A result of testing or reviewing that somebody left on a pull request (roost/proof.rs). The newest comes last. */

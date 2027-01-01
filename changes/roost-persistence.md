@@ -1,0 +1,1 @@
+- Roost now retains local card revisions, assignments and start observations in durable storage. Removing a card or workspace reference keeps its history for the upcoming central board.
