@@ -1,14 +1,15 @@
 import { Fragment, useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
-import { Box, Button, IconButton, MenuItem, Select, Tooltip, Typography } from "@mui/material";
+import { Box, Button, IconButton, InputBase, MenuItem, Select, Tooltip, Typography } from "@mui/material";
 import Add from "@mui/icons-material/AddRounded";
 import ArrowBack from "@mui/icons-material/ArrowBackRounded";
 import ArrowForward from "@mui/icons-material/ArrowForwardRounded";
+import SearchIcon from "@mui/icons-material/SearchRounded";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, type RoostBoard as Board, type RoostCard, type RoostCloud, type RoostJob, type RoostStartJob, type RoostPlan, type RoostWork } from "../api";
 import { GardenGate } from "../art/GardenGate";
 import { cssVar, radius, typeScale } from "../design/tokens";
 import { canOpen, midnight } from "../ui/roost";
-import { COLUMNS, boardHeadline, boardSummary, canStart, chosen, STARTER, starter, crew, hands, inColumn, place, plan, waits, withHands, type Column } from "../ui/roostBoard";
+import { COLUMNS, boardHeadline, boardSummary, canStart, chosen, matching, STARTER, starter, crew, hands, inColumn, place, plan, waits, withHands, type Column } from "../ui/roostBoard";
 import { CardActions, CardLine, CardProof, CrewPicker, Faces, type CardDoes } from "./RoostCardParts";
 import { RoostCardDialog, type Draft } from "./RoostCardDialog";
 import { RoostCardPage } from "./RoostCardPage";
@@ -149,6 +150,7 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
   const [now, setNow] = useState(at ?? Date.now());
   const [picked, setPicked] = useState<string[]>([]);
   const [project, setProject] = useState(EVERYTHING);
+  const [query, setQuery] = useState("");
   const [long, setLong] = useState<Column[]>([]);
   const [page, setPage] = useState<string | null>(openCard);
   const [starting, setStarting] = useState<{ card: string; job: RoostStartJob } | null>(plan ?? null);
@@ -184,7 +186,8 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
   // One picked earlier may have left the board.
   const on = picked.filter((k) => everyone.some((h) => h.key === k));
   const inside = names.includes(project) ? project : EVERYTHING;
-  const cards = (board ? withHands(board, on) : []).filter((c) => !inside || c.projectName === inside);
+  const cards = matching((board ? withHands(board, on) : []).filter((c) => !inside || c.projectName === inside), query);
+  const searching = query.trim() !== "";
 
   const link = (url: string) => {
     if (!fixture) openUrl(url).then(() => setMiss(null), (e) => setMiss(plain(e)));
@@ -397,8 +400,24 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
             </Button>
           )}
           <Typography role="status" sx={{ ...NOTE, flex: 1 }}>
-            {note}
+            {searching && !cards.length ? "No card has that title or number." : note}
           </Typography>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, px: 1.25, height: 36, width: 220, borderRadius: "10px", bgcolor: "var(--oh-fill)", "&:focus-within": RING }}>
+            <SearchIcon aria-hidden sx={{ fontSize: 18, color: cssVar.label2 }} />
+            <InputBase
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Escape" || !query) return;
+                e.stopPropagation();
+                setQuery("");
+              }}
+              placeholder="Find a card"
+              inputProps={{ "aria-label": "Find a card" }}
+              sx={{ flex: 1, fontSize: typeScale.small }}
+            />
+          </Box>
           {names.length > 1 && (
             <Select size="small" displayEmpty value={inside} onChange={(e) => setProject(e.target.value)} inputProps={{ "aria-label": "Project" }} sx={{ fontSize: typeScale.small, maxWidth: 240 }}>
               <MenuItem value={EVERYTHING}>All projects</MenuItem>
@@ -415,7 +434,8 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
             {COLUMNS.map((col) => {
               const mine = inColumn(cards, col.id);
               const jobs = JOBS[col.id] ?? [];
-              const shown = long.includes(col.id) ? mine : mine.slice(0, FEW);
+              // What is searched for is never behind "Show all".
+              const shown = searching || long.includes(col.id) ? mine : mine.slice(0, FEW);
               return (
                 <Fragment key={col.id}>
                   {col.id === "working" && <Gate label="You say start" lit={false} />}
@@ -462,7 +482,7 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
                         <CardView key={c.id} card={c} board={board!} {...does} onPage={() => setPage(c.id)} onStart={canStart(board!, c) ? () => setStarting({ card: c.id, job: "build" }) : undefined} onReady={(to) => void ready(c, to)} />
                       ))}
                     </Box>
-                    {mine.length > FEW && (
+                    {!searching && mine.length > FEW && (
                       <Button size="small" sx={{ alignSelf: "flex-start" }} onClick={() => setLong((l) => (l.includes(col.id) ? l.filter((x) => x !== col.id) : [...l, col.id]))}>
                         {long.includes(col.id) ? "Show fewer" : `Show all ${mine.length}`}
                       </Button>

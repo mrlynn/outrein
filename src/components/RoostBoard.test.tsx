@@ -66,6 +66,32 @@ describe("Roost's board", () => {
     expect(titles("Ideas")).toHaveLength(3);
   });
 
+  it("finds a card by its title or number, also one behind Show all", async () => {
+    const more = Array.from({ length: 12 }, (_, i): RoostCard => ({ ...ROOST_BOARD.cards.find((c) => c.id === "you/seeds#32")!, id: `you/seeds#${200 + i}`, number: 200 + i, title: `Idea ${i + 1} for the garden` }));
+    render(<RoostView fixture={ROOST_WORK} board={{ ...ROOST_BOARD, cards: [...ROOST_BOARD.cards, ...more] }} at={ROOST_NOW} {...handlers()} />);
+    const box = screen.getByRole("searchbox", { name: "Find a card" });
+    expect(titles("Ideas")).toHaveLength(8);
+    expect(titles("Ideas")).not.toContain("Idea 12 for the garden");
+    await userEvent.type(box, "garden IDEA 12");
+    expect(titles("Ideas")).toEqual(["Idea 12 for the garden"]);
+    expect(titles("Working")).toEqual([]);
+    await userEvent.clear(box);
+    await userEvent.type(box, "#211");
+    expect(titles("Ideas")).toEqual(["Idea 12 for the garden"]);
+    await userEvent.clear(box);
+    // The number of its pull request finds a card too.
+    await userEvent.type(box, "41");
+    expect(titles("Checking").filter(Boolean)).toEqual(["Faster search"]);
+    await userEvent.clear(box);
+    await userEvent.type(box, "garden");
+    expect(titles("Ideas").length).toBeGreaterThan(8);
+    expect(screen.queryByRole("button", { name: /^Show all/ })).toBeNull();
+    await userEvent.type(box, " nowhere");
+    expect(screen.getByText("No card has that title or number.")).toBeTruthy();
+    await userEvent.type(box, "{Escape}");
+    expect(titles("Ideas")).toHaveLength(8);
+  });
+
   it("says on the card what goes on right now, or when it was last heard", () => {
     const text = () => screen.getByRole("listitem", { name: "Tidy the parser" }).textContent;
     const { unmount } = shown();
