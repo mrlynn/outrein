@@ -666,7 +666,7 @@ pub fn board(
         _ => "silent",
     };
     let answer = answer.filter(|_| on).unwrap_or_default();
-    let pulls = if on { github::last() } else { Vec::new() };
+    let pulls = if on { github::seen(conn)? } else { Vec::new() };
     let started = start::all(conn)?;
     let work = work
         .into_iter()
@@ -891,6 +891,10 @@ fn cards(
         c.mine = i.mine;
         let done = i.closed.is_some();
         let mut open = Vec::new();
+        let draft = |l: &Linked| {
+            let known = pulls.iter().find(|p| p.id == l.id);
+            known.map_or(l.draft, |p| p.draft)
+        };
         for l in &i.pulls {
             if let Some(m) = answer.merged.iter().find(|m| done && m.id == l.id) {
                 c.by.extend(by(&m.authors));
@@ -946,7 +950,7 @@ fn cards(
         }
         c.column = if done {
             Column::Done
-        } else if open.iter().any(|l| !l.draft) || named.iter().any(|p| !p.draft) {
+        } else if open.iter().any(|l| !draft(l)) || named.iter().any(|p| !p.draft) {
             Column::Checking
         } else if !c.pulls.is_empty() {
             Column::Working
@@ -1204,6 +1208,9 @@ mod tests {
         assert_eq!(four.by[0].app, "Claude Code");
         assert_eq!(four.project_name.as_deref(), Some("Garden"));
         assert_eq!(of(&all, "me/garden#6").work.len(), 1);
+        // The issue still calls it a draft, and its work is done (github.rs).
+        let all = cards(&a, &[pull(30, false)], &[], vec![], &ready, day, &[]);
+        assert_eq!(of(&all, "me/garden#3").column, Column::Checking);
     }
 
     #[test]

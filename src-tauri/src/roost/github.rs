@@ -13,6 +13,7 @@ use rusqlite::Connection;
 use serde_json::Value;
 
 use super::proof::{self, Proof};
+use super::start::{self, Started};
 use super::status::{self, Asks};
 use super::tools::Status;
 use super::{Project, Stage, Work, alerts, belongs_to_origin, blank, projects};
@@ -251,7 +252,10 @@ fn pull(n: &Value, asked: bool) -> Option<Pull> {
                 (Stage::Working, "Its checks are running".into(), pushed)
             }
             // A draft that is fine isn't ready for anyone yet.
-            _ if draft => return None,
+            _ if draft => {
+                let (detail, _, at) = proof::verdict(&proof::proofs(n)).filter(|v| v.1)?;
+                (Stage::Waiting, detail, at.max(done))
+            }
             checked => {
                 let blocked =
                     n["mergeable"] == "CONFLICTING" || n["reviewDecision"] == "CHANGES_REQUESTED";
@@ -348,13 +352,47 @@ pub fn pulls(conn: &Connection) -> AppResult<Vec<Work>> {
         return Ok(Vec::new());
     }
     let projects = projects(conn)?;
-    let all = last();
+    let all = seen(conn)?;
     let loud = all.iter().filter(|p| !p.quiet());
     Ok(loud.map(|p| work(p, &projects)).collect())
 }
 
-/// Every open one, quiet drafts too.
-pub(super) fn last() -> Vec<Pull> {
+/// Every open one, quiet drafts too. A draft that an assistant left when it was
+/// done with what Roost started waits for the person, like any other.
+pub(super) fn seen(conn: &Connection) -> AppResult<Vec<Pull>> {
+    let mut all = last();
+    if all.iter().any(Pull::quiet) {
+        let done = start::done(conn, chrono::Utc::now().timestamp_millis())?;
+        for p in &mut all {
+            finished(p, &done);
+        }
+    }
+    Ok(all)
+}
+
+fn finished(p: &mut Pull, done: &[(Started, i64)]) {
+    if !p.quiet() || !p.mine || p.fork {
+        return;
+    }
+    let here = |s: &Started| {
+        // `owner/name#12`, or a card of the person's own.
+        let repo = s.card.rsplit_once('#').map(|(repo, _)| repo);
+        s.branch == p.branch && repo.is_none_or(|r| r.eq_ignore_ascii_case(&p.repo))
+    };
+    let Some((_, at)) = done.iter().find(|(s, _)| here(s)) else {
+        return;
+    };
+    let checked = proof::verdict(&p.proofs);
+    p.draft = false;
+    p.stage = Stage::Waiting;
+    p.since = Some(*at).max(checked.as_ref().and_then(|c| c.2));
+    p.detail = checked.map_or_else(
+        || "The work is done, and its draft waits for you".into(),
+        |c| c.0,
+    );
+}
+
+fn last() -> Vec<Pull> {
     match LAST.lock().unwrap().as_ref() {
         Some((at, all)) if at.elapsed() < STALE => all.clone(),
         _ => Vec::new(),
@@ -422,6 +460,43 @@ mod tests {
             "It conflicts with newer work"
         );
         assert_eq!(says(&going, true).unwrap().1, "It asks for your review");
+    }
+
+    #[test]
+    fn a_draft_waits_once_what_roost_started_is_done() {
+        use super::super::start;
+        let conn = db::open_in_memory().unwrap();
+        for (card, at) in [("me/garden#12", 5), ("me/other#12", 6), ("roost-7", 7)] {
+            conn.execute("INSERT INTO board_starts (folder, card, job, session, branch, at) VALUES (?1, ?1, 'build', 'aaaaaaaa', 'outrein/' || ?1, ?2)", rusqlite::params![card, at]).unwrap();
+        }
+        let done = start::done(&conn, 1_000_000).unwrap();
+        let on = |branch: &str, more: Value| {
+            let mut n = node("1", more);
+            (n["isDraft"], n["isCrossRepository"]) = (json!(true), json!(false));
+            n["headRefName"] = json!(branch);
+            let mut p = pull(&n, false).or_else(|| draft(&n)).unwrap();
+            p.mine = true;
+            finished(&mut p, &done);
+            p
+        };
+        for (branch, at) in [("outrein/me/garden#12", 5), ("outrein/roost-7", 7)] {
+            let p = on(branch, json!({}));
+            assert_eq!(
+                (p.stage, p.since, p.draft),
+                (Stage::Waiting, Some(at), false)
+            );
+        }
+        // Somebody else's branch, and one that only looks the same.
+        for branch in ["codex/x", "outrein/me/other#12"] {
+            assert!(on(branch, json!({})).quiet());
+        }
+        let going = json!({ "commits": checks("PENDING", json!([])) });
+        assert!(on("outrein/roost-7", going).draft);
+        // A result that found something waits in any draft.
+        let bad = json!({ "headRefOid": "bbbbbbb222", "comments": { "nodes": [{ "body": "<!-- roost:test fail bbbbbbb -->",
+            "authorAssociation": "OWNER", "createdAt": "2026-01-01T12:00:00Z", "url": "https://github.com/Me/Garden/pull/1" }] } });
+        let p = on("codex/x", bad);
+        assert!(p.stage == Stage::Waiting && p.detail.starts_with("Testing found"));
     }
 
     #[test]

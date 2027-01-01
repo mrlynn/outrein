@@ -1,0 +1,1 @@
+- **Roost carries a card to the end.** What you start from a card begins at the newest `main` on GitHub. Claude Code and Codex are told to ask in a way you can answer in Roost, also for the last step, when they open the pull request. When they are done and leave a draft, the card moves to **Checking** and says that it waits for you.

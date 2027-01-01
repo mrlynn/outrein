@@ -3785,6 +3785,9 @@ async fn roost_start(
                     "Couldn't get the pull request's newest commit: {e}"
                 ))
             })?;
+    } else if plan.copy.is_none() {
+        // Without GitHub, it begins at the newest this Mac knows.
+        let _ = git::newest(std::path::Path::new(&plan.folder)).await;
     }
     let (plan, folder) = on_worker(app.clone(), move |state| {
         let conn = state.db.lock().unwrap();
