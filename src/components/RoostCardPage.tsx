@@ -5,7 +5,7 @@ import type { RoostBoard, RoostCard, RoostJob, RoostPull } from "../api";
 import { GardenGate } from "../art/GardenGate";
 import { cssVar, layout, radius, typeScale } from "../design/tokens";
 import { duration } from "../ui/activityFeed";
-import { STARTER, starter, canStart, chosen, place, proof, task, waits, way, type Step } from "../ui/roostBoard";
+import { STARTER, starter, canStart, chosen, place, proof, pushed, task, waits, way, type Step } from "../ui/roostBoard";
 import { RemoveCopy } from "./RoostCopies";
 import { RoostCardDialog, type Draft } from "./RoostCardDialog";
 import { CardActions, CardLine, CrewPicker, Faces, ProofMark, verdict, type CardDoes } from "./RoostCardParts";
@@ -203,7 +203,7 @@ export function RoostCardPage({ card, board, problem, onReady, onChoose, own, on
           </Dialog>
         )}
         {problem && <ErrorState>{problem}</ErrorState>}
-        {(card.work.length > 0 || card.pulls.length > 0) && (
+        {(card.work.length > 0 || card.pulls.length > 0 || pushed(card)) && (
           <Box component="section" aria-label="Now" sx={{ ...PANEL, display: "flex", flexDirection: "column", gap: 1, ...(wait && { bgcolor: cssVar.lampSoft, boxShadow: `inset 0 0 0 1px ${cssVar.lampMark}` }) }}>
             <CardLine card={card} now={does.now} />
             <CardActions card={card} {...does} />

@@ -7,7 +7,7 @@ import type { RoostCard, RoostHand, RoostProof, RoostPull, RoostWork } from "../
 import { cssVar, typeScale } from "../design/tokens";
 import { duration } from "../ui/activityFeed";
 import { canOpen, yesWord } from "../ui/roost";
-import { proof, waits } from "../ui/roostBoard";
+import { newPull, proof, pushed, waits } from "../ui/roostBoard";
 import { RoostAskButton } from "./RoostAsk";
 import { RoostToken } from "./RoostToken";
 
@@ -46,6 +46,14 @@ export function CardLine({ card, now }: { card: RoostCard; now: number }) {
   const going = card.work.find((w) => w.stage === "working");
   const line = wait?.detail ?? (going ? going.detail || "Working on it" : card.pulls[0]?.detail);
   const since = wait ? wait.since : (going?.startedAt ?? null);
+  const branch = pushed(card);
+  if (branch) {
+    return (
+      <Box component="p" sx={{ m: 0, fontSize: typeScale.small, lineHeight: 1.4, overflowWrap: "anywhere", color: cssVar.label2 }}>
+        No pull request yet. The last commit on {branch.name} was {duration(branch.at, now)} ago.
+      </Box>
+    );
+  }
   if (!line) return null;
   return (
     <Box component="p" sx={{ m: 0, fontSize: typeScale.small, lineHeight: 1.4, overflowWrap: "anywhere", color: wait ? cssVar.lamp : cssVar.label2 }}>
@@ -93,14 +101,15 @@ export function CardProof({ pull }: { pull: RoostPull }) {
   );
 }
 
-/** Answer it, go to the session, or open the pull request. */
+/** Answer it, go to the session, open the pull request, or make one. */
 export function CardActions({ card, busy, onOpen, onAnswer, onLink, onStop, onFix, canFix }: { card: RoostCard } & Omit<CardDoes, "now">) {
   const wait = waits(card);
   const session = wait?.work ?? card.work.find((w) => w.stage === "working");
   const pull = card.pulls.find((p) => p.waiting) ?? card.pulls[0];
   const yes = wait?.work ? yesWord(wait.work) : null;
   const ask = wait?.work?.ask ?? null;
-  if (!yes && !(session && canOpen(session)) && !(pull && card.column !== "done")) return null;
+  const branch = pushed(card);
+  if (!yes && !branch && !(session && canOpen(session)) && !(pull && card.column !== "done")) return null;
   return (
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, ml: yes || ask ? 0 : -1, "& button": { minWidth: 0, px: 1, whiteSpace: "nowrap" } }}>
         {yes && (
@@ -127,6 +136,11 @@ export function CardActions({ card, busy, onOpen, onAnswer, onLink, onStop, onFi
         {canFix(card) && (
           <Button size="small" aria-label={`Send it back: ${card.title}`} onClick={() => onFix(card)}>
             Send it back
+          </Button>
+        )}
+        {branch && (
+          <Button size="small" aria-label={`Make a pull request: ${card.title}`} onClick={() => onLink(newPull(card, branch))}>
+            Make a pull request
           </Button>
         )}
         {pull && card.column !== "done" && (

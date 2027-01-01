@@ -219,7 +219,14 @@ pub fn plan(conn: &Connection, card: &Card, job: &str, tool: Tool) -> AppResult<
             "Roost starts work only on your own cards and on issues you wrote. Anyone can write an issue, and {who} would follow it."
         ));
     }
-    let free = job != "build" || matches!(card.column, Column::Ideas | Column::Ready);
+    // Its own branch, pushed by a session that Roost started before, can go on.
+    let again = card.started.as_ref().is_some_and(|s| {
+        s.tool == tool.id()
+            && card.pulls.is_empty()
+            && !card.branches.is_empty()
+            && card.branches.iter().all(|b| b.name == s.branch)
+    });
+    let free = job != "build" || again || matches!(card.column, Column::Ideas | Column::Ready);
     if !free || !card.work.is_empty() {
         return no("Somebody is on this card already.");
     }
@@ -891,6 +898,7 @@ mod tests {
             project_id: Some("p".into()),
             project_name: None,
             pulls: Vec::new(),
+            branches: Vec::new(),
             work: Vec::new(),
             by: Vec::new(),
             started: None,
@@ -954,6 +962,22 @@ mod tests {
                 .push(blank("x".into(), "x".into(), "x".into(), Stage::Working)))
             .contains("already")
         );
+        // A branch is somebody's work, unless Roost's own session pushed it.
+        let mut pushed = good.clone();
+        pushed.column = Column::Working;
+        pushed.branches.push(super::super::branches::CardBranch {
+            repo: "me/garden".into(),
+            base: "main".into(),
+            name: "outrein/roost-7-print-labels".into(),
+            at: 1,
+        });
+        assert!(plan(&conn, &pushed, "build").is_err());
+        conn.execute("INSERT INTO board_starts (folder, card, job, session, branch, at) VALUES ('/c', 'roost-7', 'build', 'aaaaaaaa', 'outrein/roost-7-print-labels', 1)", []).unwrap();
+        pushed.started = all(&conn).unwrap().pop();
+        assert!(plan(&conn, &pushed, "build").is_ok());
+        pushed.branches[0].name = "cursor/roost-7".into();
+        assert!(plan(&conn, &pushed, "build").is_err());
+        conn.execute("DELETE FROM board_starts", []).unwrap();
         assert!(bad(&|c| c.project_id = None).contains("project"));
         std::fs::create_dir_all(t.0.join("plain")).unwrap();
         conn.execute(

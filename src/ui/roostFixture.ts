@@ -87,7 +87,7 @@ export const ROOST_WORK: RoostWork[] = [
 
 const card = (c: Partial<RoostCard> & Pick<RoostCard, "id" | "column" | "title">): RoostCard => {
   const number = c.number === undefined ? Number(c.id.split("#")[1]) : c.number;
-  return { kind: "issue", note: "", mine: true, started: null, number, link: number === null || c.kind === "own" ? null : `https://github.com/you/repo/issues/${number}`, projectId: null, projectName: null, pulls: [], work: [], by: [], ...c };
+  return { kind: "issue", note: "", mine: true, started: null, number, link: number === null || c.kind === "own" ? null : `https://github.com/you/repo/issues/${number}`, projectId: null, projectName: null, pulls: [], branches: [], work: [], by: [], ...c };
 };
 const CLAUDE = { source: "claude-code", app: "Claude Code" };
 const CODEX = { source: "codex", app: "Codex" };
@@ -171,4 +171,13 @@ export const ROOST_BOARD_BOTH: RoostBoard = {
   ...ROOST_BOARD,
   canStart: ["claude-code", "codex"],
   choices: [...ROOST_BOARD.choices, { card: "roost-3", job: "build", who: ["codex"] }],
+};
+
+/** An assistant in the cloud has pushed a branch, and nothing else yet. */
+export const ROOST_BOARD_PUSHED: RoostBoard = {
+  ...ROOST_BOARD,
+  cards: [
+    card({ id: "you/seeds#36", column: "working", title: "Warn when seeds get old", ...GARDEN, branches: [{ repo: "you/seeds", base: "main", name: "claude/36-warn-when-seeds-get-old", at: at(13, 50) }], by: [CLAUDE] }),
+    ...ROOST_BOARD.cards,
+  ],
 };

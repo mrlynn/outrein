@@ -36,7 +36,7 @@ The same work on cards, in the stage it has reached:
 | --- | --- |
 | **Ideas** | Your own cards, and open issues. |
 | **Ready** | What you want next. Drag a card there, or use its arrow. |
-| **Working** | An assistant is at work on it, or its pull request is a draft. |
+| **Working** | An assistant is at work on it, its branch is on GitHub without a pull request, or its pull request is a draft. |
 | **Checking** | Its pull request is open. |
 | **Done** | The issue was closed as completed, the pull request merged, or you marked your card as done, today. |
 
@@ -55,6 +55,8 @@ Your card is done when its pull request merges and no other one for it is open. 
 - it is on the branch of the pull request
 - its branch is named after the issue, such as `12-sort-seeds` or `fix/issue-12`
 - its title has the number in it, as `#12`
+
+A branch on GitHub belongs to a card by the same names. That is how you see the work of an assistant in the cloud before it opens a pull request. The card says when the last commit was made, and **Make a pull request** opens GitHub's form, filled in, for you to send. A branch counts when it is in the repository itself, where only people with write access can push, its last commit is from the last 14 days, and it never had a pull request. Roost reads up to 500 branches in each repository. A branch without a card's name isn't shown.
 
 Everything else would be a guess, so such a session gets a card of its own. When it ends without a pull request, the card goes back to where it was.
 
