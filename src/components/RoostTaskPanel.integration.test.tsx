@@ -20,12 +20,12 @@ it("keeps the board mounted and restores keyboard focus when task details close"
   const boardColumn = screen.getByRole("region", { name: "Ideas" });
   const title = screen.getByRole("button", { name: "Share a garden plan by link" });
   await user.click(title);
-  const panel = screen.getByRole("complementary", { name: "Task details" });
+  const panel = screen.getByRole("dialog", { name: "Task details" });
   expect(boardColumn.isConnected).toBe(true);
   expect(within(panel).getByRole("region", { name: "Who works on it" })).toBeTruthy();
   expect(within(panel).getByRole("button", { name: "Start Codex" })).toBeTruthy();
   await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("complementary", { name: "Task details" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Task details" })).toBeNull());
   expect(screen.getByRole("region", { name: "Ideas" })).toBe(boardColumn);
   expect(document.activeElement).toBe(title);
 });
@@ -37,8 +37,8 @@ it("updates the card's assignment from the panel without starting work", async (
   await user.click(screen.getByRole("button", { name: "Who builds it: Codex" }));
   await user.click(screen.getByRole("menuitemcheckbox", { name: "Claude Code" }));
   await user.keyboard("{Escape}");
-  expect(screen.getByRole("complementary", { name: "Task details" })).toBeTruthy();
-  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("dialog", { name: "Task details" })).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name: /^Start / })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Back to the board" }));
   const card = within(await screen.findByRole("listitem", { name: "Share a garden plan by link" }));
   expect(card.getByText(/Claude Code and Codex build/)).toBeTruthy();

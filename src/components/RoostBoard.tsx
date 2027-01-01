@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Box, Button, Drawer, IconButton, InputBase, MenuItem, Select, Tooltip, Typography } from "@mui/material";
 import Add from "@mui/icons-material/AddRounded";
 import ArrowBack from "@mui/icons-material/ArrowBackRounded";
@@ -78,6 +78,7 @@ function CardView({ card, board, onPage, onReady, onStart, ...does }: CardDoes &
           {openTitle ? (
             <Box
               component="button"
+              data-roost-card={card.id}
               type="button"
               onClick={openTitle}
               sx={{ p: 0, border: 0, bgcolor: "transparent", color: "inherit", font: "inherit", textAlign: "left", cursor: "pointer", "&:hover": { color: cssVar.accent }, "&:focus-visible": RING }}
@@ -151,6 +152,8 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
   onConnections: () => void;
   children?: ReactNode;
 }) {
+  const boardElement = useRef<HTMLDivElement>(null);
+  const lastDetail = useRef<string | null>(null);
   const [board, setBoard] = useState<Board | null>(fixture ?? null);
   const [now, setNow] = useState(at ?? Date.now());
   const [picked, setPicked] = useState<string[]>([]);
@@ -193,6 +196,23 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
   const inside = names.includes(project) ? project : EVERYTHING;
   const cards = matching((board ? withHands(board, on) : []).filter((c) => !inside || c.projectName === inside), query);
   const searching = query.trim() !== "";
+  const opened = page === null ? undefined : all.find((c) => c.id === page);
+
+  useEffect(() => {
+    if (opened) {
+      lastDetail.current = opened.id;
+      return;
+    }
+    const id = lastDetail.current;
+    if (id === null) return;
+    lastDetail.current = null;
+    setPage(null);
+    // A stage change remounts the card in another column. Find its current
+    // title instead of asking the Drawer to focus a detached opener.
+    const titles = boardElement.current?.querySelectorAll<HTMLButtonElement>("button[data-roost-card]");
+    const title = Array.from(titles ?? []).find((button) => button.dataset.roostCard === id);
+    (title ?? boardElement.current?.querySelector<HTMLElement>("h1"))?.focus();
+  }, [opened?.id]);
 
   const link = (url: string) => {
     if (!fixture) openUrl(url).then(() => setMiss(null), (e) => setMiss(plain(e)));
@@ -310,13 +330,13 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
       onClose={() => setHanding(null)}
     />
   );
-  const opened = page === null ? undefined : all.find((c) => c.id === page);
   const detail = board && opened && (
     <Drawer
       anchor="right"
+      disableRestoreFocus
       open
       onClose={() => setPage(null)}
-      slotProps={{ paper: { component: "aside", role: "complementary", "aria-modal": undefined, "aria-label": "Task details", sx: { width: { xs: "100%", sm: layout.reading }, maxWidth: "100%", bgcolor: cssVar.content } } }}
+      slotProps={{ paper: { role: "dialog", "aria-modal": true, "aria-label": "Task details", sx: { width: { xs: "100%", sm: layout.reading }, maxWidth: "100%", bgcolor: cssVar.content } } }}
     >
       <RoostCardPage
         key={opened.id}
@@ -350,7 +370,7 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
   );
 
   return (
-    <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+    <Box ref={boardElement} sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
       {detail}
       {start}
       {cloud}
@@ -360,7 +380,7 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
       <Box sx={{ maxWidth: 1560, mx: "auto", px: { xs: 3, sm: 4 }, pt: 4.5, pb: 6, display: "flex", flexDirection: "column", gap: 2.5 }}>
         <Box component="header" sx={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: "12px 24px" }}>
           <Box sx={{ flex: "1 1 420px", display: "flex", flexDirection: "column", gap: 1 }}>
-            <Typography component="h1" sx={{ fontSize: typeScale.large, fontWeight: 600, letterSpacing: "-0.022em", lineHeight: 1.1 }}>
+            <Typography component="h1" tabIndex={-1} sx={{ fontSize: typeScale.large, fontWeight: 600, letterSpacing: "-0.022em", lineHeight: 1.1 }}>
               {board ? boardHeadline(all) : "Roost"}
             </Typography>
             {board && <Typography sx={{ fontSize: typeScale.callout, lineHeight: 1.45, textWrap: "pretty" }}>{boardSummary(all, now)}</Typography>}

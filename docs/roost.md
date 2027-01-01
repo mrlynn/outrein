@@ -50,6 +50,8 @@ Cards show their stage, a two-line preview of local task details, and the chosen
 
 The panel brings together the task brief, current activity, proof, assignments and the task's path across the board. For GitHub tasks, **Open on GitHub** leads to the full description and acceptance criteria. Missing test or review evidence is shown explicitly. Choosing an assistant still starts nothing; the existing Start confirmation shows the exact task before launching it.
 
+Assistive technology announces the panel as the **Task details** modal dialog. Closing it returns focus to the task's current title, even after a column change. If that title is no longer visible, focus returns to the board heading.
+
 **Your own cards.** **New card** under **Ideas** writes down anything you want done: a title, details, and a project if you like. It needs no GitHub, and GitHub never sees it. Each card has a name, such as `roost-7`. A session or a pull request belongs to it when its branch or its title has that name, such as `roost-7-print-labels`. **Copy the task** gives your details and that branch. A card for a project takes only work from that project.
 
 Your card is done when its pull request merges and no other one for it is open. That is found for a week after the merge. For everything else, open the card and choose **Mark as done**. A finished card leaves the board the next day. You can also change a card or delete it there.

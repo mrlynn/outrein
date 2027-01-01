@@ -1,0 +1,1 @@
+- Restore keyboard focus to a task after it changes board columns, with a board fallback when the task is no longer visible. Announce the task panel as a named modal dialog to assistive technology.

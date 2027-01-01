@@ -51,7 +51,7 @@ describe("Handing a card to the cloud", () => {
     expect(calls.roostHand).not.toHaveBeenCalled();
     expect(openUrl).not.toHaveBeenCalled();
     await user.click(dialog.getByRole("button", { name: "Copy and open Claude" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Hand it to Claude?" })).toBeNull());
     expect(calls.roostHand.mock.calls).toEqual([["you/seeds#37", "claude"]]);
     expect(await navigator.clipboard.readText()).toBe(words);
     const to = new URL(openUrl.mock.calls[0][0]);
@@ -67,14 +67,14 @@ describe("Handing a card to the cloud", () => {
     await user.click(screen.getByRole("button", { name: "Copy and open ChatGPT" }));
     expect((await screen.findByRole("alert")).textContent).toContain("already");
     await user.click(screen.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Hand it to ChatGPT?" })).toBeNull());
     expect(openUrl).not.toHaveBeenCalled();
   });
 
   it("says who has it and that nothing was heard, and takes it back", async () => {
     calls.roostBoard.mockResolvedValue(ROOST_BOARD_HANDED);
     const user = await open("Sort by sowing date");
-    expect(within(screen.getByRole("complementary", { name: "Task details" })).getByText(/^Handed to Claude (at|on) .*, nothing heard yet$/)).toBeTruthy();
+    expect(within(screen.getByRole("dialog", { name: "Task details" })).getByText(/^Handed to Claude (at|on) .*, nothing heard yet$/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Hand to/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Take it back" }));
     expect(calls.roostHandBack).toHaveBeenCalledWith("you/seeds#37");
