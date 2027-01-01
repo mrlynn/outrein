@@ -660,7 +660,7 @@ pub fn board(
     let started = start::all(conn)?;
     let work = work
         .into_iter()
-        .filter(|w| matches!(w.stage, Stage::Working | Stage::Waiting))
+        .filter(|w| going(w, chrono::Utc::now().timestamp_millis()))
         .filter(|w| w.app.is_some() || KINDS.contains(&w.kind.as_str()))
         .map(|w| session(w, &started))
         .collect();
@@ -686,6 +686,18 @@ pub fn board(
         projects: places(conn)?,
         can_start: starters(conn)?,
     })
+}
+
+/// How long after it was last heard an assistant still counts as at work, when
+/// it can't say so itself. Codex can't until its hooks are trusted.
+const LATELY: i64 = 10 * 60_000;
+
+fn going(w: &Work, now: i64) -> bool {
+    match w.stage {
+        Stage::Working | Stage::Waiting => true,
+        Stage::Unheard => w.ended_at.is_some_and(|at| now - at < LATELY),
+        _ => false,
+    }
 }
 
 /// Who can be started from a card.
@@ -1152,6 +1164,21 @@ mod tests {
         assert_eq!(four.by[0].app, "Claude Code");
         assert_eq!(four.project_name.as_deref(), Some("Garden"));
         assert_eq!(of(&all, "me/garden#6").work.len(), 1);
+    }
+
+    #[test]
+    fn one_that_was_heard_lately_is_on_the_board_and_one_that_ended_isnt() {
+        let on = |stage, ended_at| {
+            let w = Work {
+                ended_at,
+                ..blank("w".into(), "outside".into(), "w".into(), stage)
+            };
+            going(&w, LATELY + 100)
+        };
+        assert!(on(Stage::Working, None) && on(Stage::Waiting, None));
+        assert!(on(Stage::Unheard, Some(101)));
+        assert!(!on(Stage::Unheard, Some(100)) && !on(Stage::Unheard, None));
+        assert!(!on(Stage::Finished, Some(LATELY + 99)));
     }
 
     #[test]

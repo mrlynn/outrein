@@ -63,7 +63,7 @@ function offer(t: RoostTool): string {
     return "Roost can show open pull requests that need you: a review, a failed check, or one that is ready. Your open issues become cards on its board. It asks GitHub with the sign-in you already have, and only reads.";
   }
   const review = t.id === "codex" ? ", which asks you once to review it" : "";
-  return `Roost can show its sessions and what they wait for. This adds a small plugin to ${t.name}${review}. What you say there is never kept, and nothing leaves this Mac.`;
+  return `Roost can show its sessions, what they do and what they wait for. This adds a small plugin to ${t.name}${review}. What you say there is never kept, and nothing leaves this Mac.`;
 }
 
 /** Asks once for each tool, and says plainly what it does. */

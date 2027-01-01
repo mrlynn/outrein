@@ -65,6 +65,29 @@ describe("Roost", () => {
     expect(did.onOpenProject).toHaveBeenCalledWith("p1");
   });
 
+  it("shows what each assistant does right now, and keeps that up to date", async () => {
+    vi.useFakeTimers({ now: ROOST_NOW });
+    try {
+      const busy = ROOST_OUTSIDE.find((w) => w.id === "c2")!;
+      calls.roostFeed.mockResolvedValue([busy]);
+      render(<RoostView {...handlers()} />);
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      const row = () => within(screen.getByRole("region", { name: "Working now" })).getByRole("listitem", { name: "Tidy the parser" });
+      expect(row().textContent).toContain("Editing parser.rs, 12 s ago");
+      calls.roostFeed.mockResolvedValue([{ ...busy, step: { text: "Running a command", at: ROOST_NOW + 1000 } }]);
+      await act(() => vi.advanceTimersByTimeAsync(1600));
+      expect(row().textContent).toContain("Running a command, just now");
+      calls.roostFeed.mockResolvedValue([{ ...busy, step: null }]);
+      await act(() => vi.advanceTimersByTimeAsync(1600));
+      expect(row().textContent).toContain("Working on it");
+      calls.roostFeed.mockResolvedValue([{ ...busy, step: null, stage: "finished", endedAt: ROOST_NOW }]);
+      await act(() => vi.advanceTimersByTimeAsync(1600));
+      expect(screen.queryByRole("region", { name: "Working now" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("answers in place, and says what was answered", async () => {
     calls.roostFeed.mockResolvedValue(ROOST_WORK);
     render(<RoostView {...handlers()} />);

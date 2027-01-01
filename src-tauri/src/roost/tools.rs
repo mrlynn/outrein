@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::json;
 
@@ -16,6 +16,8 @@ use crate::db;
 use crate::error::{AppError, AppResult};
 
 const PLUGIN: &str = "outrein-roost";
+/// Raised when the hooks change, so that the tools take the new ones.
+const VERSION: &str = "1.1.0";
 /// Only there while the person lets Roost pass on answers (answer.rs).
 const ANSWERS: &str = "outrein-roost-answers";
 const MARKET: &str = "outrein-app";
@@ -110,20 +112,35 @@ impl Tool {
         Ok(db::get_setting(conn, self.setting_plugin())?.is_some())
     }
 
+    /// Whether the tool has the plugin as it is now. It keeps a copy.
+    pub fn has_this_plugin(self, conn: &Connection) -> AppResult<bool> {
+        Ok(db::get_setting(conn, self.setting_plugin())?.as_deref() == Some(VERSION))
+    }
+
     pub fn set_plugin(self, conn: &Connection, there: bool) -> AppResult<()> {
         if there {
-            db::set_setting(conn, self.setting_plugin(), "1")
+            db::set_setting(conn, self.setting_plugin(), VERSION)
         } else {
             db::delete_setting(conn, self.setting_plugin())
         }
     }
 
+    /// Whether the plugin spoke for the last piece of work. Codex stops running
+    /// hooks that changed until the person trusts them again.
+    fn speaks(self, conn: &Connection) -> AppResult<bool> {
+        Ok(conn
+            .query_row(
+                "SELECT stage <> 'unheard' FROM outside_work WHERE source = ?1
+                 ORDER BY started_at DESC LIMIT 1",
+                [self.id()],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(false))
+    }
+
     pub fn status(self, conn: &Connection) -> AppResult<Status> {
-        let heard = conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM outside_work WHERE source = ?1 AND stage <> 'unheard')",
-            [self.id()],
-            |r| r.get(0),
-        )?;
+        let heard = self.speaks(conn)?;
         Ok(Status {
             id: self.id().into(),
             name: self.name().into(),
@@ -233,6 +250,7 @@ impl Tool {
         match self {
             Self::Claude => &[
                 "UserPromptSubmit",
+                "PreToolUse",
                 "PermissionRequest",
                 "Stop",
                 "StopFailure",
@@ -240,6 +258,7 @@ impl Tool {
             ],
             Self::Codex => &[
                 "UserPromptSubmit",
+                "PreToolUse",
                 "PermissionRequest",
                 "PostToolUse",
                 "Stop",
@@ -262,17 +281,17 @@ impl Tool {
                 let command = format!(
                     "s={}; [ ! -f \"$s\" ] || sh \"$s\" {} \"$PPID\"",
                     quoted(&script),
-                    if *event == "PostToolUse" {
-                        "after"
-                    } else {
-                        "tell"
+                    match *event {
+                        "PreToolUse" => "step",
+                        "PostToolUse" => "after",
+                        _ => "tell",
                     },
                 );
                 let hook = json!({ "type": "command", "command": command, "timeout": 5 });
                 ((*event).to_string(), json!([{ "hooks": [hook] }]))
             })
             .collect();
-        let manifest = json!({ "name": PLUGIN, "version": "1.0.0", "description": ABOUT });
+        let manifest = json!({ "name": PLUGIN, "version": VERSION, "description": ABOUT });
         let (market, manifest_at) = match self {
             Self::Claude => (
                 (
@@ -319,7 +338,9 @@ impl Tool {
             &script,
             format!(
                 "#!/bin/sh\n# Written by Outrein. Leaves a note for Roost, and never holds up the tool that runs it.\n\
-                 {skip}a={}\n[ -x \"$a\" ] && \"$a\" --data-dir {} note {} --pid \"$2\" >/dev/null 2>&1\nexit 0\n",
+                 {skip}a={}\n[ -x \"$a\" ] || exit 0\nn() {{ \"$a\" --data-dir {} note {} --pid \"$2\" >/dev/null 2>&1; }}\n\
+                 # A step is told on the side, so that the tool goes on at once.\n\
+                 if [ \"$1\" = step ]; then exec 3<&0; (exec <&3 >/dev/null 2>&1; n \"$@\") & else n \"$@\"; fi\nexit 0\n",
                 quoted(app),
                 quoted(data_dir),
                 self.id(),
@@ -395,6 +416,20 @@ impl Tool {
         };
         self.plugins(&[add], format!("{PLUGIN}@{MARKET}").as_ref())
             .await
+    }
+
+    /// Has the tool copy the plugin again, after it changed.
+    pub async fn renew_plugin(self, data_dir: &Path) -> Result<(), String> {
+        match self {
+            Self::Claude => {
+                let app = crate::cli_install::running_binary()?;
+                self.write_plugin(data_dir, &app)
+                    .map_err(|e| format!("Couldn't write the plugin: {e}"))?;
+                self.plugins(&["update"], format!("{PLUGIN}@{MARKET}").as_ref())
+                    .await
+            }
+            Self::Codex => self.add_plugin(data_dir).await,
+        }
     }
 
     pub async fn remove_plugin(self, data_dir: &Path) -> Result<(), String> {
@@ -617,6 +652,54 @@ mod tests {
         assert_eq!(run(), "answer claude-code\n");
         std::fs::remove_file(Tool::answers_script(&t.0)).unwrap();
         assert_eq!(run(), "");
+    }
+
+    #[test]
+    fn codex_isnt_heard_any_more_once_its_last_work_came_without_a_hook() {
+        let conn = crate::db::open_in_memory().unwrap();
+        let add = |stage: &str, at: i64| {
+            conn.execute(
+                "INSERT INTO outside_work (id, source, app, session, folder, title, stage, started_at, seen_at)
+                 VALUES (?2, 'codex', 'Codex', ?2, '/g', '', ?1, ?2, ?2)",
+                rusqlite::params![stage, at],
+            )
+            .unwrap();
+            Tool::Codex.speaks(&conn).unwrap()
+        };
+        assert!(!Tool::Codex.speaks(&conn).unwrap());
+        assert!(add("finished", 1));
+        assert!(!add("unheard", 2));
+        assert!(add("working", 3));
+    }
+
+    /// The app gets a step on the side, whole, while the script is done.
+    #[cfg(unix)]
+    #[test]
+    fn a_step_doesnt_hold_up_the_tool() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = Temp::new();
+        let app = t.0.join("app");
+        std::fs::write(&app, "#!/bin/sh\nsleep 1\ncat > \"$2/got\"\n").unwrap();
+        std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Tool::Claude.write_plugin(&t.0, &app).unwrap();
+        let mut run = std::process::Command::new("sh")
+            .arg(Tool::Claude.script(&t.0))
+            .args(["step", "1"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::io::Write::write_all(&mut run.stdin.take().unwrap(), b"{}").unwrap();
+        assert!(run.wait_with_output().unwrap().status.success());
+        let got = t.0.join("got");
+        assert!(!got.exists());
+        for _ in 0..100 {
+            if std::fs::read(&got).is_ok_and(|g| g == b"{}") {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        panic!("the step never came");
     }
 
     #[cfg(unix)]

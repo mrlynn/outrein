@@ -62,6 +62,31 @@ pub struct Note {
     pub pid: Option<u32>,
 }
 
+/// What a session does right now, in words of ours, beside its note. It has a
+/// file of its own, so that it can never end a wait or start one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Step {
+    pub text: String,
+    /// When it began, in Unix milliseconds.
+    pub at: i64,
+}
+
+fn step_path(data_dir: &Path, from: &str, id: &str) -> PathBuf {
+    dir(data_dir).join(format!("{from}.{id}.step"))
+}
+
+/// The last step of a session, when one was told since `started`.
+pub fn step(data_dir: &Path, from: &str, id: &str, started: i64) -> Option<Step> {
+    if !plain_id(from) || !plain_id(id) {
+        return None;
+    }
+    let step: Step = serde_json::from_slice(&small(&step_path(data_dir, from, id))?).ok()?;
+    (step.at >= started && !step.text.is_empty()).then(|| Step {
+        text: line(&step.text, MAX_LINE),
+        ..step
+    })
+}
+
 pub fn dir(data_dir: &Path) -> PathBuf {
     data_dir.join("roost").join("notes")
 }
@@ -107,42 +132,49 @@ impl Note {
     }
 
     pub fn write(&self, data_dir: &Path) -> std::io::Result<()> {
-        let dir = dir(data_dir);
-        std::fs::create_dir_all(&dir)?;
-        let path = self.path(data_dir);
-        // Moved into place, so a reader never sees half of it.
-        let part = dir.join(format!("{}.part", uuid::Uuid::new_v4()));
-        let mut open = std::fs::OpenOptions::new();
-        open.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-            open.mode(0o600);
-            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
-        }
-        let done = open
-            .open(&part)
-            .and_then(|mut f| std::io::Write::write_all(&mut f, &serde_json::to_vec(self)?))
-            .and_then(|()| std::fs::rename(&part, path));
-        if done.is_err() {
-            let _ = std::fs::remove_file(&part);
-        }
-        done
+        put(data_dir, &self.path(data_dir), self)
     }
 
     pub fn remove(&self, data_dir: &Path) {
         let _ = std::fs::remove_file(self.path(data_dir));
+        let _ = std::fs::remove_file(step_path(data_dir, &self.from, &self.id));
     }
 }
 
-fn read(path: &Path) -> Option<Note> {
+/// Writes a small file that only the person's account can read.
+fn put(data_dir: &Path, path: &Path, what: &impl Serialize) -> std::io::Result<()> {
+    let dir = dir(data_dir);
+    std::fs::create_dir_all(&dir)?;
+    // Moved into place, so a reader never sees half of it.
+    let part = dir.join(format!("{}.part", uuid::Uuid::new_v4()));
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        open.mode(0o600);
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    let done = open
+        .open(&part)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, &serde_json::to_vec(what)?))
+        .and_then(|()| std::fs::rename(&part, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    done
+}
+
+fn small(path: &Path) -> Option<Vec<u8>> {
     let about = std::fs::symlink_metadata(path).ok()?;
     if !about.is_file() || about.len() > MAX_BYTES {
         return None;
     }
-    serde_json::from_slice::<Note>(&std::fs::read(path).ok()?)
-        .ok()?
-        .tidy()
+    std::fs::read(path).ok()
+}
+
+fn read(path: &Path) -> Option<Note> {
+    serde_json::from_slice::<Note>(&small(path)?).ok()?.tidy()
 }
 
 /// Every note that can be read. A file that isn't one is left alone.
@@ -187,17 +219,52 @@ pub fn settle(data_dir: &Path, note: &Note) {
     .write(data_dir);
 }
 
+/// The files in a patch. Its command is the whole patch.
+fn patched(input: &Value) -> Vec<&str> {
+    input["command"]
+        .as_str()
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.strip_prefix("*** ")?.split_once(" File: "))
+        .map(|(_, file)| file.trim())
+        .collect()
+}
+
+/// The kind of step that a tool is, with the name of the file it is on. What
+/// it runs, looks for or writes could hold anything, so that is never said.
+fn doing(tool: &str, input: &Value) -> Option<String> {
+    let name = |path: &str| {
+        let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
+        line(name, 60)
+    };
+    let file = input["file_path"]
+        .as_str()
+        .or_else(|| input["notebook_path"].as_str());
+    let on = |verb: &str, files: &[&str]| match files {
+        [one] if !name(one).is_empty() => format!("{verb} {}", name(one)),
+        [] | [_] => format!("{verb} a file"),
+        many => format!("{verb} {} files", many.len()),
+    };
+    let one: Vec<&str> = file.into_iter().collect();
+    Some(match tool {
+        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => on("Editing", &one),
+        "apply_patch" => on("Editing", &patched(input)),
+        "Read" => on("Reading", &one),
+        "Grep" | "Glob" | "LS" => "Looking through the files".into(),
+        "Bash" => "Running a command".into(),
+        "WebFetch" | "WebSearch" => "Looking something up on the web".into(),
+        "Task" | "Agent" => "Handing work to a helper".into(),
+        // Those ask the person, and then it waits.
+        "AskUserQuestion" | "ExitPlanMode" => return None,
+        t if t.starts_with("mcp__") => "Using a connected app".into(),
+        _ => "Using one of its tools".into(),
+    })
+}
+
 /// What a tool asks for, in a line.
 fn asked_for(tool: &str, input: &Value) -> String {
     if tool == "apply_patch" {
-        // Its command is the whole patch. The files say enough.
-        let files: Vec<&str> = input["command"]
-            .as_str()
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|l| l.strip_prefix("*** ")?.split_once(" File: "))
-            .map(|(_, file)| file.trim())
-            .collect();
+        let files = patched(input);
         return match files.is_empty() {
             true => "Change files".into(),
             false => format!("Change {}", files.join(", ")),
@@ -294,6 +361,18 @@ pub fn take(data_dir: &Path, from: &str, pid: Option<u32>, input: impl std::io::
     if read_all.is_err() {
         return;
     }
+    if input["hook_event_name"] == "PreToolUse" {
+        let id = input["session_id"].as_str().filter(|id| plain_id(id));
+        let text = doing(
+            input["tool_name"].as_str().unwrap_or_default(),
+            &input["tool_input"],
+        );
+        if let (Some(id), Some(text)) = (id, text) {
+            let at = chrono::Utc::now().timestamp_millis();
+            let _ = put(data_dir, &step_path(data_dir, from, id), &Step { text, at });
+        }
+        return;
+    }
     let before = input["session_id"]
         .as_str()
         .filter(|id| plain_id(id))
@@ -366,6 +445,83 @@ pub(crate) mod tests {
             let mode = files[0].metadata().unwrap().permissions().mode();
             assert_eq!(mode & 0o077, 0);
         }
+    }
+
+    #[test]
+    fn a_step_says_its_kind_and_file_and_nothing_else() {
+        let t = Temp::new();
+        let began = take_it(&t, &hook("UserPromptSubmit", json!({}))).unwrap();
+        let now = |tool: &str, input: Value| {
+            let h = json!({ "tool_name": tool, "tool_input": input });
+            take_it(&t, &hook("PreToolUse", h));
+            step(&t.0, CLAUDE, "s-1", began.time).map(|s| s.text)
+        };
+        for (tool, input, says) in [
+            (
+                "Edit",
+                json!({"file_path": "/g/PRIVATE/search.rs", "new_string": "PRIVATE"}),
+                "Editing search.rs",
+            ),
+            ("Read", json!({"file_path": "C:\\g\\a.md"}), "Reading a.md"),
+            (
+                "apply_patch",
+                json!({"command": "*** Begin Patch\n*** Update File: PRIVATE/a.md\n+PRIVATE\n*** End Patch"}),
+                "Editing a.md",
+            ),
+            (
+                "apply_patch",
+                json!({"command": "*** Update File: a\n*** Add File: b"}),
+                "Editing 2 files",
+            ),
+            (
+                "Bash",
+                json!({"command": "echo PRIVATE", "description": "PRIVATE"}),
+                "Running a command",
+            ),
+            (
+                "Grep",
+                json!({"pattern": "PRIVATE"}),
+                "Looking through the files",
+            ),
+            (
+                "WebFetch",
+                json!({"url": "https://PRIVATE"}),
+                "Looking something up on the web",
+            ),
+            (
+                "mcp__PRIVATE__send",
+                json!({"to": "PRIVATE"}),
+                "Using a connected app",
+            ),
+            (
+                "Brandnew",
+                json!({"x": "PRIVATE"}),
+                "Using one of its tools",
+            ),
+            ("Edit", json!({}), "Editing a file"),
+        ] {
+            assert_eq!(now(tool, input).as_deref(), Some(says));
+            for f in std::fs::read_dir(dir(&t.0)).unwrap().flatten() {
+                let text = std::fs::read_to_string(f.path()).unwrap();
+                assert!(!text.contains("PRIVATE"), "{text}");
+            }
+        }
+        // One from before this turn says nothing about it.
+        let later = chrono::Utc::now().timestamp_millis() + 1;
+        assert_eq!(step(&t.0, CLAUDE, "s-1", later), None);
+        assert_eq!(step(&t.0, CLAUDE, "../s-1", 0), None);
+    }
+
+    #[test]
+    fn a_step_never_touches_a_wait_and_goes_with_its_note() {
+        let t = Temp::new();
+        let ask = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}});
+        let waits = take_it(&t, &hook("PermissionRequest", ask.clone())).unwrap();
+        // A helper goes on meanwhile.
+        assert_eq!(take_it(&t, &hook("PreToolUse", ask)).unwrap(), waits);
+        assert!(step(&t.0, CLAUDE, "s-1", 0).is_some());
+        waits.remove(&t.0);
+        assert_eq!(std::fs::read_dir(dir(&t.0)).unwrap().count(), 0);
     }
 
     #[test]
