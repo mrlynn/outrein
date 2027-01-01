@@ -57,6 +57,8 @@ pub enum Column {
 #[serde(rename_all = "camelCase")]
 pub struct CardPull {
     pub number: i64,
+    /// The person opened it, so an assistant may be started on it.
+    pub mine: bool,
     pub link: String,
     pub detail: String,
     /// It can't go on without the person.
@@ -122,7 +124,8 @@ pub struct Card {
     /// The sessions at work on it now.
     pub work: Vec<Work>,
     pub by: Vec<By>,
-    /// The session Roost started for it last.
+    /// The session Roost started that is at work on it, or else the
+    /// newest.
     pub started: Option<Started>,
 }
 
@@ -634,11 +637,12 @@ pub fn board(
     };
     let answer = answer.filter(|_| on).unwrap_or_default();
     let pulls = if on { github::last() } else { Vec::new() };
+    let started = start::all(conn)?;
     let work = work
         .into_iter()
         .filter(|w| matches!(w.stage, Stage::Working | Stage::Waiting))
         .filter(|w| w.app.is_some() || KINDS.contains(&w.kind.as_str()))
-        .map(session)
+        .map(|w| session(w, &started))
         .collect();
     let projects = projects(conn)?;
     let mut own = own::list(conn, day_start)?;
@@ -653,7 +657,7 @@ pub fn board(
         day_start,
         &projects,
     );
-    start::mark(&mut cards, start::all(conn)?);
+    start::mark(&mut cards, started);
     Ok(Board {
         github: state.into(),
         cards,
@@ -669,9 +673,12 @@ struct Session {
     work: Work,
     repo: Option<String>,
     branch: Option<String>,
+    /// The card that Roost started it for.
+    card: Option<String>,
 }
 
-fn session(work: Work) -> Session {
+fn session(work: Work, started: &[Started]) -> Session {
+    let card = start::card_of(started, &work).map(Into::into);
     let folder = work.folder.clone().filter(|f| !f.is_empty());
     Session {
         repo: folder
@@ -679,6 +686,7 @@ fn session(work: Work) -> Session {
             .and_then(repository)
             .and_then(|(_, o)| Some(o.strip_prefix("github.com/")?.to_string())),
         branch: folder.as_deref().and_then(branch),
+        card,
         work,
     }
 }
@@ -721,6 +729,7 @@ fn cards(
     };
     let line = |p: &Pull| CardPull {
         number: p.number,
+        mine: p.mine,
         link: p.url.clone(),
         detail: p.detail.clone(),
         waiting: p.stage == Stage::Waiting,
@@ -807,6 +816,7 @@ fn cards(
                 }
                 None => c.pulls.push(CardPull {
                     number: l.number,
+                    mine: false,
                     link: l.link.clone(),
                     detail: if l.draft {
                         "It is a draft"
@@ -869,6 +879,9 @@ fn cards(
     let mut loose = Vec::new();
     for s in sessions {
         let for_it = |(c, repo, branches): &&mut (Card, String, Vec<String>)| {
+            if let Some(id) = &s.card {
+                return c.id == *id && c.column != Column::Done;
+            }
             if c.kind == "own" {
                 let n = c.number.unwrap_or(0);
                 return c.column != Column::Done
@@ -963,6 +976,7 @@ mod tests {
             title: format!("Pull {number}"),
             repo: "Me/Garden".into(),
             number,
+            mine: true,
             branch: format!("work-{number}"),
             draft,
             authors: vec!["Dana".into(), "Claude Opus 5".into()],
@@ -980,12 +994,36 @@ mod tests {
             work: blank(title.into(), "outside".into(), title.into(), Stage::Working),
             repo: Some("me/garden".into()),
             branch: branch.map(Into::into),
+            card: None,
         }
     }
 
     fn of(cards: &[Card], id: &str) -> Card {
         let found = cards.iter().find(|c| c.id == id);
         found.unwrap_or_else(|| panic!("no card {id}")).clone()
+    }
+
+    #[test]
+    fn a_session_roost_started_is_on_its_card_whatever_its_branch() {
+        let conn = crate::db::open_in_memory().unwrap();
+        conn.execute("INSERT INTO board_starts (folder, card, job, session, branch, at) VALUES ('/c', 'me/garden#40', 'test', 'aaaaaaaa', 'x', 1)", []).unwrap();
+        let started = start::all(&conn).unwrap();
+        let mut s = at_work("Test it", Some("outrein/test-pull-40-4c1d2e3"));
+        (s.work.source, s.work.session) = ("claude-code".into(), Some("aaaaaaaa-1".into()));
+        s.card = start::card_of(&started, &s.work).map(Into::into);
+        let a = answer(json!([]), json!([]));
+        let all = cards(
+            &a,
+            &[pull(40, false)],
+            &[],
+            vec![s],
+            &HashSet::new(),
+            0,
+            &[],
+        );
+        assert_eq!(all.len(), 1);
+        assert_eq!((all[0].column, all[0].work.len()), (Column::Checking, 1));
+        assert!(all[0].pulls[0].mine);
     }
 
     #[test]

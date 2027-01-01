@@ -82,7 +82,7 @@ const card = (c: Partial<RoostCard> & Pick<RoostCard, "id" | "column" | "title">
 };
 const CLAUDE = { source: "claude-code", app: "Claude Code" };
 const CODEX = { source: "codex", app: "Codex" };
-const change = (number: number, detail: string, since: number | null = null, more: Partial<RoostPull> = {}): RoostPull => ({ number, link: `https://github.com/you/repo/pull/${number}`, detail, waiting: since !== null, since, commit: "4c1d2e3f5a6b", proofs: [], rounds: 0, look: [], ...more });
+const change = (number: number, detail: string, since: number | null = null, more: Partial<RoostPull> = {}): RoostPull => ({ number, mine: true, link: `https://github.com/you/repo/pull/${number}`, detail, waiting: since !== null, since, commit: "4c1d2e3f5a6b", proofs: [], rounds: 0, look: [], ...more });
 const found = (id: string) => [...ROOST_WORK, ...ROOST_OUTSIDE].find((w) => w.id === id)!;
 
 const app = (key: string, name: string): RoostHand => ({ key, name, who: null, app: name });
@@ -106,12 +106,14 @@ const FOUND: Partial<RoostPull> = {
 };
 
 export const ROOST_COPIES: RoostCopy[] = [
-  { card: "you/seeds#25", folder: "~/Library/Application Support/com.outrein.app/worktrees/seeds-25-search-ignores-accents", branch: "outrein/25-search-ignores-accents", unsaved: null },
-  { card: "roost-2", folder: "~/Library/Application Support/com.outrein.app/worktrees/site-roost-2-print-view", branch: "outrein/roost-2-print-view", unsaved: "2 files there aren't committed." },
+  { job: "test", folder: "~/Library/Application Support/com.outrein.app/worktrees/seeds-test-pull-41-4c1d2e3", branch: "outrein/test-pull-41-4c1d2e3", unsaved: null },
+  { job: "build", folder: "~/Library/Application Support/com.outrein.app/worktrees/site-roost-2-print-view", branch: "outrein/roost-2-print-view", unsaved: "2 files there aren't committed." },
 ];
 
 export const ROOST_PLAN: RoostPlan = {
   card: "roost-3",
+  job: "build",
+  commit: "",
   name: "roost-3 Share a garden plan by link",
   text: "Please work on card roost-3: Share a garden plan by link\n\nAnyone with the link can look, and nobody can change it.\nIt has to print on one sheet.\n\nYou are in a separate copy of the project, on a branch of its own. Stay in this folder and on this branch.\n\nWhen it is ready, commit it, push this branch and open a pull request. Don't merge it.",
   folder: "/Users/you/code/site",

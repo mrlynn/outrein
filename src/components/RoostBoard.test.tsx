@@ -11,7 +11,7 @@ const calls = {
   roostSaveCard: vi.fn((_number: number | null, _title: string, _note: string, _project: string | null) => Promise.resolve(4)),
   roostFinishCard: vi.fn((_number: number, _done: boolean) => Promise.resolve()),
   roostDeleteCard: vi.fn((_number: number) => Promise.resolve()),
-  roostStartPlan: vi.fn((_card: string) => Promise.resolve(ROOST_PLAN)),
+  roostStartPlan: vi.fn((_card: string, _job: string) => Promise.resolve(ROOST_PLAN)),
   roostStart: vi.fn((_plan: unknown) => Promise.resolve()),
   roostStop: vi.fn((_card: string) => Promise.resolve()),
   roostCopies: vi.fn(() => Promise.resolve(ROOST_COPIES)),
@@ -240,7 +240,7 @@ describe("Roost's board", () => {
   it("offers Start only on a free card of your own, and Stop only for what it started", async () => {
     const user = userEvent.setup();
     localStorage.setItem("oh.roostView", "board");
-    const begun = { session: "60f79f07", folder: "/copy", branch: "outrein/31", running: true };
+    const begun = { job: "build" as const, session: "60f79f07", folder: "/copy", branch: "outrein/31", running: true };
     const cards = ROOST_BOARD.cards.map((c) => (c.id === "you/seeds#31" ? { ...c, started: begun } : c.id === "you/seeds#33" ? { ...c, mine: false } : c));
     calls.roostBoard.mockResolvedValue({ ...ROOST_BOARD, cards });
     render(<RoostView {...handlers()} />);
@@ -248,13 +248,47 @@ describe("Roost's board", () => {
     expect(screen.getAllByRole("button", { name: /^Start Claude Code/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Start Claude Code: Page for old letters"]);
     expect(screen.getAllByRole("button", { name: "Stop" })).toHaveLength(1);
     await user.click(within(screen.getByRole("listitem", { name: "New database layout" })).getByRole("button", { name: "Stop" }));
-    expect(calls.roostStop).toHaveBeenCalledWith("you/seeds#31");
+    expect(calls.roostStop).toHaveBeenCalledWith("60f79f07");
+  });
+
+  it("starts a test of your own pull request, and of nobody else's", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("oh.roostView", "board");
+    const other = (c: (typeof ROOST_BOARD.cards)[number]) => ({ ...c, pulls: c.pulls.map((p) => ({ ...p, mine: false })) });
+    calls.roostBoard.mockResolvedValue({ ...ROOST_BOARD, cards: ROOST_BOARD.cards.map((c) => (c.id === "you/site#88" ? other(c) : c)) });
+    render(<RoostView {...handlers()} />);
+    await user.click(await screen.findByRole("button", { name: "Bigger photos" }));
+    expect(screen.queryByRole("button", { name: /^Start Claude Code/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Back to the board" }));
+    await user.click(screen.getByRole("button", { name: "Faster search" }));
+    expect(screen.getAllByRole("button", { name: /^Start Claude Code/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Start Claude Code to test it", "Start Claude Code to review it"]);
+    const plan = { ...ROOST_PLAN, card: "you/seeds#28", job: "test" as const };
+    calls.roostStartPlan.mockResolvedValueOnce(plan);
+    await user.click(screen.getByRole("button", { name: "Start Claude Code to test it" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Start Claude Code to test it?" }));
+    expect(calls.roostStartPlan).toHaveBeenLastCalledWith("you/seeds#28", "test");
+    expect(dialog.getByText(/The comment comes from your GitHub account/)).toBeTruthy();
+    await dialog.findByRole("region", { name: "What it is told" });
+    await user.click(dialog.getByRole("button", { name: "Start Claude Code" }));
+    expect(calls.roostStart).toHaveBeenLastCalledWith(plan);
+  });
+
+  it("leads back to a test that ended without a result", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("oh.roostView", "board");
+    const begun = { job: "test" as const, session: "60f79f07", folder: "/copy", branch: "outrein/test-pull-41", running: false };
+    calls.roostBoard.mockResolvedValue({ ...ROOST_BOARD, cards: ROOST_BOARD.cards.map((c) => (c.id === "you/seeds#28" ? { ...c, started: begun } : c)) });
+    render(<RoostView {...handlers()} />);
+    await user.click(await screen.findByRole("button", { name: "Faster search" }));
+    expect(screen.getByText(/Claude Code was started to test it/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Open its session" }));
+    expect(calls.roostGoTo).toHaveBeenCalledWith("claude-code", "60f79f07");
   });
 
   it("removes a copy only after a question, and says why when it can't", async () => {
     const user = userEvent.setup();
     localStorage.setItem("oh.roostView", "board");
-    const begun = { session: "60f79f07", folder: "/copy", branch: "outrein/roost-3", running: false };
+    const begun = { job: "build" as const, session: "60f79f07", folder: "/copy", branch: "outrein/roost-3", running: false };
     calls.roostBoard.mockResolvedValue({ ...ROOST_BOARD, cards: ROOST_BOARD.cards.map((c) => (c.id === "roost-3" ? { ...c, started: begun } : c)) });
     render(<RoostView {...handlers()} />);
     await user.click(await screen.findByRole("button", { name: "Share a garden plan by link" }));
@@ -263,7 +297,7 @@ describe("Roost's board", () => {
     expect(calls.roostRemoveCopy).not.toHaveBeenCalled();
     calls.roostRemoveCopy.mockRejectedValueOnce(new Error("Claude Code is at work there."));
     await user.click(dialog.getByRole("button", { name: "Remove" }));
-    expect(calls.roostRemoveCopy).toHaveBeenLastCalledWith("roost-3");
+    expect(calls.roostRemoveCopy).toHaveBeenLastCalledWith("/copy");
     expect((await dialog.findByRole("alert")).textContent).toContain("at work there");
     await user.click(dialog.getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -285,7 +319,7 @@ describe("Roost's board", () => {
     calls.roostCopies.mockResolvedValueOnce([]);
     await user.click(free);
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
-    expect(calls.roostRemoveCopy).toHaveBeenCalledWith("you/seeds#25");
+    expect(calls.roostRemoveCopy).toHaveBeenCalledWith(ROOST_COPIES[0].folder);
     await waitFor(() => expect(screen.queryByRole("region", { name: "Copies of your projects" })).toBeNull());
   });
 

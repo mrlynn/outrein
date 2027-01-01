@@ -149,7 +149,7 @@ export function RoostBoard({ fixture, openCard = null, plan, at, active, views, 
   const [project, setProject] = useState(EVERYTHING);
   const [long, setLong] = useState<Column[]>([]);
   const [page, setPage] = useState<string | null>(openCard);
-  const [starting, setStarting] = useState<string | null>(plan?.card ?? null);
+  const [starting, setStarting] = useState<{ card: string; job: RoostJob } | null>(plan ?? null);
   const [stopping, setStopping] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
   const [over, setOver] = useState<Column | null>(null);
@@ -238,7 +238,7 @@ export function RoostBoard({ fixture, openCard = null, plan, at, active, views, 
 
   const stop = async (card: RoostCard) => {
     setStopping(card.id);
-    await change(() => api.roostStop(card.id));
+    await change(() => api.roostStop(card.started!.session));
     setStopping(null);
   };
 
@@ -270,10 +270,11 @@ export function RoostBoard({ fixture, openCard = null, plan, at, active, views, 
   if (!board && !error) return <LoadingState label="Looking at what is going on…" />;
   const trouble = error ? `Couldn't see what is going on: ${error}` : (miss ?? problem);
   const does: CardDoes = { now, busy: stopping ?? busy, onStop: (c) => void stop(c), onOpen, onAnswer: (w, yes) => void answer(w, yes), onLink: link };
-  const begun = starting === null ? undefined : all.find((c) => c.id === starting);
+  const begun = starting === null ? undefined : all.find((c) => c.id === starting.card);
   const start = begun && (
     <RoostStart
       card={begun}
+      job={starting!.job}
       fixture={fixture && plan}
       onStarted={() => {
         setStarting(null);
@@ -306,7 +307,7 @@ export function RoostBoard({ fixture, openCard = null, plan, at, active, views, 
                 }
               : undefined
           }
-          onStart={canStart(board, opened) ? () => setStarting(opened.id) : undefined}
+          onStart={(job) => setStarting({ card: opened.id, job })}
           onSession={opened.started ? () => void change(() => api.roostGoTo("claude-code", opened.started!.session)) : undefined}
           onGone={() => void look()}
           onBack={() => setPage(null)}
@@ -436,7 +437,7 @@ export function RoostBoard({ fixture, openCard = null, plan, at, active, views, 
                     </Box>
                     <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, display: "flex", flexDirection: "column", gap: 1.25 }}>
                       {shown.map((c) => (
-                        <CardView key={c.id} card={c} board={board!} {...does} onPage={() => setPage(c.id)} onStart={canStart(board!, c) ? () => setStarting(c.id) : undefined} onReady={(to) => void ready(c, to)} />
+                        <CardView key={c.id} card={c} board={board!} {...does} onPage={() => setPage(c.id)} onStart={canStart(board!, c) ? () => setStarting({ card: c.id, job: "build" }) : undefined} onReady={(to) => void ready(c, to)} />
                       ))}
                     </Box>
                     {mine.length > FEW && (

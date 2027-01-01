@@ -839,12 +839,14 @@ export interface RoostCard {
   work: RoostWork[];
   /** Assistants that its newest commit names as an author. */
   by: { source: string; app: string }[];
-  /** The session of Claude Code that Roost started for it last. */
-  started: { session: string; folder: string; branch: string; running: boolean } | null;
+  /** The session of Claude Code that Roost started and that is at work on it, or else the newest. */
+  started: { job: RoostJob; session: string; folder: string; branch: string; running: boolean } | null;
 }
 
 export interface RoostPull {
   number: number;
+  /** The person opened it. */
+  mine: boolean;
   link: string;
   detail: string;
   waiting: boolean;
@@ -898,7 +900,7 @@ export interface RoostBoard {
 
 /** A copy of a project that a start made, and that is still there. */
 export interface RoostCopy {
-  card: string;
+  job: RoostJob;
   folder: string;
   branch: string;
   /** What would be lost, so that it can't be removed now. */
@@ -908,6 +910,9 @@ export interface RoostCopy {
 /** What starting Claude Code on a card would do (roost/start.rs). */
 export interface RoostPlan {
   card: string;
+  job: RoostJob;
+  /** The commit to test or review. Empty for building. */
+  commit: string;
   name: string;
   text: string;
   folder: string;
@@ -4425,13 +4430,13 @@ export const api = {
   roostFinishCard: (number: number, done: boolean) => invoke<void>("roost_finish_card", { number, done }),
   roostDeleteCard: (number: number) => invoke<void>("roost_delete_card", { number }),
   /** What would start on a card. Starts nothing. */
-  roostStartPlan: (card: string) => invoke<RoostPlan>("roost_start_plan", { card }),
+  roostStartPlan: (card: string, job: RoostJob) => invoke<RoostPlan>("roost_start_plan", { card, job }),
   /** Starts it, if this plan is still what would happen. */
   roostStart: (plan: RoostPlan) => invoke<void>("roost_start", { plan }),
-  roostStop: (card: string) => invoke<void>("roost_stop", { card }),
+  roostStop: (session: string) => invoke<void>("roost_stop", { session }),
   roostCopies: () => invoke<RoostCopy[]>("roost_copies"),
   /** Refuses while somebody is there, or when something isn't committed. */
-  roostRemoveCopy: (card: string) => invoke<void>("roost_remove_copy", { card }),
+  roostRemoveCopy: (folder: string) => invoke<void>("roost_remove_copy", { folder }),
   roostTools: () => invoke<RoostTool[]>("roost_tools"),
   roostSetTool: (id: string, on: boolean) => invoke<void>("roost_set_tool", { id, on }),
   /** The folder where any tool can leave notes. */

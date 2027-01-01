@@ -332,6 +332,36 @@ pub fn name_of(rev: &str, dir: &Path) -> String {
         .unwrap_or_else(|| "the newest commit".into())
 }
 
+/// Gets one commit from where the repository came from, when it isn't here.
+/// It touches no branch and no file.
+pub async fn need_commit(dir: &Path, commit: &str) -> Result<(), String> {
+    if !matches!(commit.len(), 40 | 64) || !commit.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("that isn't a commit".into());
+    }
+    if rev_parse(dir, commit).is_ok() {
+        return Ok(());
+    }
+    let args = [
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "--no-recurse-submodules",
+        "origin",
+        commit,
+    ];
+    let out = tokio::process::Command::from(command(dir, &args))
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    let out = tokio::time::timeout(std::time::Duration::from_secs(90), out)
+        .await
+        .map_err(|_| "it took too long".to_string())?
+        .map_err(|e| format!("could not run git: {e}"))?;
+    result_of(&out, &args)?;
+    rev_parse(dir, commit).map(|_| ())
+}
+
 /// Why removing this worktree would lose work, if it would. Git's own check
 /// on removal leaves out new files when a setting hides them.
 pub fn unsaved(path: &Path) -> Result<Option<String>, String> {

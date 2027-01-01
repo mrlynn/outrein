@@ -1140,6 +1140,22 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         at      INTEGER NOT NULL,
         stopped INTEGER NOT NULL DEFAULT 0
     );",
+    // v67: a card can have a start for each job, and for testing and reviewing
+    // one for each commit. So a start is known by its copy.
+    "CREATE TABLE board_starts_by_copy (
+        folder  TEXT PRIMARY KEY,
+        card    TEXT NOT NULL,
+        job     TEXT NOT NULL,
+        commit_id TEXT NOT NULL DEFAULT '',
+        session TEXT NOT NULL,
+        branch  TEXT NOT NULL,
+        at      INTEGER NOT NULL,
+        stopped INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT INTO board_starts_by_copy (folder, card, job, session, branch, at, stopped)
+        SELECT folder, card, 'build', session, branch, at, stopped FROM board_starts;
+    DROP TABLE board_starts;
+    ALTER TABLE board_starts_by_copy RENAME TO board_starts;",
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
