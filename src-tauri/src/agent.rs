@@ -1806,6 +1806,14 @@ async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> 
         {
             return Ok(());
         }
+        // "What needs me?" is answered by Roost, without a model.
+        if asks_roost(&state.db.lock().unwrap(), &conv, &content)?
+            && !crate::runtime::terminal_mode()
+            && watched(&state.db.lock().unwrap(), &conv)?
+            && crate::recipes::run_for_conversation(&state.db.lock().unwrap(), &conv)?.is_none()
+        {
+            return say_what_needs_you(state, &conv, on_event);
+        }
         if let Some((name, args)) = skills::parse_slash(&content)
             && let Some(skill) = found_skills.iter().find(|s| s.enabled && s.name == name)
         {
@@ -2380,10 +2388,10 @@ async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> 
     .await;
 
     let cancelled = cancel.load(Ordering::SeqCst);
-    let completion = tracker
-        .lock()
-        .unwrap()
-        .finish(cancelled, result.as_ref().err());
+    let (completion, by_roost) = {
+        let t = tracker.lock().unwrap();
+        (t.finish(cancelled, result.as_ref().err()), t.by_roost())
+    };
     let completion_notice = completion.notice();
     crate::trace::record_note(
         state,
@@ -2392,12 +2400,14 @@ async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> 
         "Run outcome",
         &completion_notice,
     );
-    let _ = send(
-        on_event,
-        ChatEvent::Notice {
-            text: completion.chat_notice(),
-        },
-    );
+    if !(by_roost && completion.execution == crate::completion::Execution::Finished) {
+        let _ = send(
+            on_event,
+            ChatEvent::Notice {
+                text: completion.chat_notice(),
+            },
+        );
+    }
     crate::trace::finish(state, &conv, &crate::title_from(&content));
     crate::computer::stop_driving(&conv);
     state.running.lock().unwrap().remove(&conv);
@@ -4201,6 +4211,42 @@ async fn make_assistant(
     )?;
     send(on_event, ChatEvent::Assistant { message })?;
     Ok(true)
+}
+
+fn asks_roost(conn: &rusqlite::Connection, conv: &str, content: &str) -> AppResult<bool> {
+    use crate::roost::ask::asks;
+    if !asks(content, true) {
+        return Ok(false);
+    }
+    let asked = db::list_messages(conn, conv)?;
+    let opening = asked.iter().filter(|m| m.role == "user").count() <= 1;
+    Ok(asks(content, opening))
+}
+
+/// Answers "What needs me?" from Roost. The chat shows the waits themselves.
+fn say_what_needs_you(state: &AppState, conv: &str, on_event: &dyn EventSink) -> AppResult<()> {
+    let said = crate::what_needs_you(state, Some(conv))?;
+    insert_synthetic(
+        state,
+        conv,
+        Synthetic {
+            name: crate::roost::ask::STEP,
+            arguments: serde_json::json!({}),
+            note: "Asked for in the chat",
+            ok: true,
+            result: &said.note,
+        },
+        on_event,
+    )?;
+    // No model wrote this, so none is named.
+    let message = db::insert_message(
+        &state.db.lock().unwrap(),
+        conv,
+        "assistant",
+        &said.text,
+        None,
+    )?;
+    send(on_event, ChatEvent::Assistant { message })
 }
 
 /// Stop wins over a queued approval, including an approval registered after
@@ -13789,6 +13835,57 @@ for line in sys.stdin:
         assert!(!request_tool_names(&seen[2]).contains(&"past_chats".to_string()));
         assert!(!seen[2].contains("Planting plan") && !seen[2].contains("start March 12"));
         assert!(seen[2].contains("Held back"));
+    }
+
+    #[tokio::test]
+    async fn roost_answers_what_needs_me_and_a_cloud_model_hears_no_titles() {
+        let (url, seen) = fake_ollama(vec![text_reply("The gate."), text_reply("Sorry.")]).await;
+        let state = state_for(&url);
+        let conv = {
+            let conn = state.db.lock().unwrap();
+            db::create_conversation(&conn, None, None).unwrap().id
+        };
+        let dir = crate::roost::notes::dir(&state.data_dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let now = chrono::Utc::now().timestamp_millis();
+        let note = serde_json::json!({
+            "version": 1, "from": "robin", "app": "Robin", "id": "j1", "title": "Paint the gate",
+            "state": "waiting", "needs": "Which green?", "started": now, "time": now,
+        });
+        std::fs::write(dir.join("robin.j1.json"), note.to_string()).unwrap();
+        let (ch, events) = recording_channel();
+        for (model, content) in [
+            ("m", "What needs me?"),
+            ("m", "Which one first?"),
+            ("m:cloud", "And then?"),
+        ] {
+            let args = RunArgs {
+                attachments: Vec::new(),
+                conversation_id: conv.clone(),
+                model: model.into(),
+                content: content.into(),
+                use_tools: false,
+                images: Vec::new(),
+            };
+            crate::place::asked(run(&state, args, &ch)).await.unwrap();
+        }
+        let said = db::list_messages(&state.db.lock().unwrap(), &conv).unwrap();
+        assert!(
+            said[3]
+                .content
+                .starts_with("One thing needs you, from Robin.")
+        );
+        assert!(said[3].model.is_none());
+        assert!(!said.iter().any(|m| m.content.contains("Which green?")));
+        // Only the two turns a model answered say how the run went.
+        let events = format!("{:?}", events.lock().unwrap());
+        assert!(!events.contains("No final answer"));
+        assert_eq!(events.matches("Run finished").count(), 2);
+        // No model was asked the first time. A local one may go on about it.
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert!(seen[0].contains("Paint the gate"));
+        assert!(!seen[1].contains("Paint the gate") && seen[1].contains("Held back"));
     }
 
     #[tokio::test]

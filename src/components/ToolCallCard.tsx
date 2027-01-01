@@ -162,6 +162,8 @@ export function describeCall(call: ToolCall): { verb: string; object: string; Ic
       return { verb: "Search the web", object: a.query ?? "", Icon: PublicIcon };
     case "remember":
       return { verb: "Remember", object: a.memory ?? "", Icon: MemoryIcon };
+    case "what_needs_you":
+      return { verb: "Look at Roost", object: "", Icon: HistoryIcon };
     case "past_chats":
       return a.chat
         ? { verb: "Reread", object: a.query ? `an earlier chat · “${a.query}”` : "an earlier chat", Icon: HistoryIcon }

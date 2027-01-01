@@ -4215,6 +4215,7 @@ export default function App() {
                     onDecide={run.decide}
                     onRevert={run.revert}
                     fileActions={fileActions}
+                    roostActions={{ open: openWork, all: () => go("activity") }}
                     assistantActions={{ all: profiles, talk: askAssistant, edit: (p) => setProfilesOpen({ start: p.id }) }}
                     onRetry={(id, withModel) => resendTurn(id, undefined, withModel)}
                     onEdit={(id, text) => resendTurn(id, text)}

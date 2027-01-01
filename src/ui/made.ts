@@ -94,3 +94,9 @@ const MAIL_STEPS = ["Gmail__archive_emails", "Gmail__trash_emails"];
 export function mailMoved(messages: Message[]): string[] {
   return messages.flatMap((m) => (m.role === "tool" && MAIL_STEPS.includes(m.toolName ?? "") ? (/\[([0-9a-f-]{36})\]$/.exec(m.content.trim())?.[1] ?? []) : []));
 }
+
+/** The step that answers "What needs me?" (`STEP` in roost/ask.rs). */
+export const NEEDS_STEP = "what_needs_you";
+
+/** The newest answer to it. Only that one shows what waits now. */
+export const lastNeedsStep = (messages: Message[]): number => messages.reduce((last, m, i) => (m.role === "tool" && m.toolName === NEEDS_STEP && m.toolOk ? i : last), -1);

@@ -4,7 +4,7 @@
 
 It shows Outrein's own work, Claude Code's and Codex's sessions and your pull requests on GitHub when you turn them on, and any tool that leaves [notes](#notes-from-other-tools).
 
-Preview: `?preview=1#roost`, `?preview=1#roost-board`, `?preview=1#roost-card`, `?preview=1#roost-others`, `?preview=1#roost-connections`, `?preview=1#roost-quiet`.
+Preview: `?preview=1#roost`, `?preview=1#roost-board`, `?preview=1#roost-card`, `?preview=1#roost-others`, `?preview=1#roost-connections`, `?preview=1#roost-quiet`, `?preview=1#what-needs-me`.
 
 ## Today
 
@@ -23,6 +23,10 @@ Clearing finished work under All activity takes it off Roost too.
 **Notifications.** When something begins to wait for you and Outrein's window isn't in front, a macOS notification says who needs you and for which work. It comes after 15 seconds, so you don't get one for what you answer at once, and once for each wait. It never says what is asked, because macOS keeps notifications. What already waited when Outrein opened isn't told. Each source under **Connections** has a switch. It is off for GitHub until you turn it on, because no assistant stands still for a pull request. **Settings › General** turns off all of them.
 
 **The menu bar.** Sessions of other tools that wait are under **Needs You** in Pip's menu too, without a notification's delay. Click one to go to it. Pull requests aren't listed there.
+
+**Ask Pip.** Type "What needs me?" in any chat, or "Who is waiting for me?" or "What are my assistants doing?". Roost answers by itself, without a model, so it works with every model and can't be made up. Under the answer is what waits at this moment, to allow, open or go to. Only the newest answer in a chat shows that. In Quick Ask you get the answer in words.
+
+The words have to be the whole message. "What needs my attention?" counts only as the first message of a chat, because later it can be about something you said before. The chat keeps how many things waited, for whom, and what the work is called. It doesn't keep what was asked. A model in the cloud doesn't get the names of the work, unless you let it look at other chats. Names of pull requests aren't kept either, because anyone can write those.
 
 ## Board
 
@@ -242,5 +246,7 @@ Other tools' part is in `outside_work` (migration 61), one row for each stretch 
 `roost_board` puts the same work on cards (`src-tauri/src/roost/board.rs`), with the issues it asks GitHub for. `cards` decides the column and what belongs together. The cards under Ready are in `board_ready` (migration 62), and the assistants that were chosen in `board_crew` (migration 63). `src/ui/roostBoard.ts` works out what each card says.
 
 `alerts.rs` decides which waits are told, and keeps the list for the menu bar. The loop that watches the live jobs asks it every 2 seconds and sends `roost-waiting` to the window, which shows the notification. The switches are the settings `roost_alert:<source>`.
+
+`ask.rs` notices the question and words the answer, and `RoostNeeds.tsx` shows the waits under it.
 
 `reporters.rs` knows the tools that only leave notes, and which of them are turned off (the setting `roost_notes_off`).

@@ -11,8 +11,9 @@ import { ToolCallCard, editedFile, savedFile, type FileActions } from "./ToolCal
 import { ToolCallGroup, type GroupedCall } from "./ToolCallGroup";
 import FileIcon from "@mui/icons-material/InsertDriveFileOutlined";
 import { baseName, isPanelFile, samePath } from "../ui/artifacts";
-import { assistantsMade, madeInTurn, mailMoved } from "../ui/made";
+import { assistantsMade, lastNeedsStep, madeInTurn, mailMoved } from "../ui/made";
 import { MadeAssistant, type AssistantActions } from "./MadeAssistant";
+import { RoostNeeds, type RoostActions } from "./RoostNeeds";
 import { MovedMail } from "./MovedMail";
 import { MadeFiles } from "./MadeFiles";
 import { useFeatures } from "../features";
@@ -69,6 +70,8 @@ interface Props {
   fileActions?: FileActions;
   /** Talk to or change an assistant that was made in this chat. */
   assistantActions?: AssistantActions;
+  /** Opens what waits, under the answer to "What needs me?". */
+  roostActions?: RoostActions;
   /** Sends a turn again from its user message, with another model when given. */
   onRetry?: (userMessageId: string, model?: string) => void;
   /** Sends a turn again with new text. */
@@ -389,6 +392,7 @@ export function MessageList({
   divergence,
   fileActions,
   assistantActions,
+  roostActions,
   onRetry,
   onEdit,
   onBranch,
@@ -413,6 +417,7 @@ export function MessageList({
   const lastUser = messages.reduce((n, m, i) => (m.role === "user" ? i : n), -1);
   const edits = new Map(turnEdits.map((t) => [t.messageId, t]));
   const ends = turnEnds(messages);
+  const needsAt = lastNeedsStep(messages);
   const told = worthSaying(autoPicks, messages);
   const versionOf = new Map(versions.map((v) => [v.turnId, v]));
   const lastEnd = Math.max(-1, ...ends.keys());
@@ -484,6 +489,7 @@ export function MessageList({
           finished && assistantActions && i === work.final
             ? assistantsMade(messages.slice(work.start, work.end + 1)).flatMap((id) => assistantActions.all.find((p) => p.id === id) ?? [])
             : [];
+        const showNeeds = finished && roostActions && i === work.final && needsAt >= work.start && needsAt <= work.end;
         const moves = finished && work && i === work.final ? mailMoved(messages.slice(work.start, work.end + 1)) : [];
         // Folded: the steps between the question and the answer are hidden.
         if (folded && work && m.role === "assistant" && i !== work.final) {
@@ -594,6 +600,7 @@ export function MessageList({
             {moves.map((id) => (
               <MovedMail key={id} id={id} />
             ))}
+            {showNeeds && <RoostNeeds actions={roostActions} />}
             {assistantActions && newcomers.map((p) => <MadeAssistant key={p.id} who={p} actions={assistantActions} />)}
             {showActions && turn && (
               <TurnActions

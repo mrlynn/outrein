@@ -8,6 +8,7 @@
 //! github.rs. board.rs puts all of it on cards, with the issues they are for.
 
 pub mod alerts;
+pub mod ask;
 pub mod board;
 pub mod claude;
 pub mod codex;

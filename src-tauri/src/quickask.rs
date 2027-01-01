@@ -258,6 +258,13 @@ pub async fn make_assistant(
     Ok(made.map(|m| m.answer))
 }
 
+/// Whether the last question is the one Roost answers by itself.
+pub fn asks_roost(messages: &[QuickMessage]) -> bool {
+    messages.last().is_some_and(|m| {
+        m.role == "user" && crate::roost::ask::asks(&m.content, messages.len() == 1)
+    })
+}
+
 /// A chat title from the first question.
 pub fn title(messages: &[QuickMessage]) -> String {
     let first = messages

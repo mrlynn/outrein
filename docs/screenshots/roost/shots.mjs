@@ -24,6 +24,7 @@ for (const scheme of ["light", "dark"]) {
     ["start", "roost-start", "Start Claude Code?", 900],
     ["codex", "roost-codex", "Start Codex?", 900],
     ["proof", "roost-proof", "Faster search", 1130],
+    ["ask", "what-needs-me", "What needs me", 860],
   ]) {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2, colorScheme: scheme });
     await page.goto(`${BASE}/?preview=1&scheme=${scheme}#${screen}`);

@@ -3640,15 +3640,28 @@ async fn activity_feed(app: tauri::AppHandle) -> AppResult<ActivityFeed> {
 #[tauri::command]
 async fn roost_feed(app: tauri::AppHandle, day_start: i64) -> AppResult<Vec<roost::Work>> {
     on_worker(app, move |state| {
-        let now = activity::now(state);
-        let conn = state.db.lock().unwrap();
-        activity_log::sync(&conn, &now.jobs)?;
         roost::tools::watched();
-        let mut work = roost::outrein(&conn, &now.jobs, day_start)?;
-        work.extend(outside_work(state, &conn, day_start)?);
-        Ok(work)
+        all_work(state, day_start)
     })
     .await
+}
+
+fn all_work(state: &AppState, day_start: i64) -> AppResult<Vec<roost::Work>> {
+    let now = activity::now(state);
+    let conn = state.db.lock().unwrap();
+    activity_log::sync(&conn, &now.jobs)?;
+    let mut work = roost::outrein(&conn, &now.jobs, day_start)?;
+    work.extend(outside_work(state, &conn, day_start)?);
+    Ok(work)
+}
+
+/// What Roost says to "What needs me?", asked in the chat `here`.
+pub(crate) fn what_needs_you(
+    state: &AppState,
+    here: Option<&str>,
+) -> AppResult<roost::ask::Answer> {
+    let now = chrono::Utc::now().timestamp_millis();
+    Ok(roost::ask::answer(&all_work(state, now)?, here, now))
 }
 
 /// The same work on cards, with the open issues of the person's repositories.
@@ -4602,6 +4615,11 @@ async fn quick_ask(
                 quickask::make_assistant(&state, &model, &messages, &cancel).await?
         {
             let _ = on_event.send(quickask::QuickEvent::Delta { text: answer });
+            return Ok(());
+        }
+        if panel && quickask::asks_roost(&messages) {
+            let text = what_needs_you(&state, None)?.text;
+            let _ = on_event.send(quickask::QuickEvent::Delta { text });
             return Ok(());
         }
         let (client, name) = state.client_for(&model)?;
