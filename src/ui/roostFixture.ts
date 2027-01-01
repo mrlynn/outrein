@@ -1,4 +1,4 @@
-import type { RoostBoard, RoostCard, RoostHand, RoostPull, RoostTool, RoostWork } from "../api";
+import type { RoostBoard, RoostCard, RoostHand, RoostPlan, RoostPull, RoostTool, RoostWork } from "../api";
 import { ASSISTANTS } from "../assistants-fixture";
 
 /** An afternoon, so that the preview and the tests have the same day every time. */
@@ -78,7 +78,7 @@ export const ROOST_WORK: RoostWork[] = [
 
 const card = (c: Partial<RoostCard> & Pick<RoostCard, "id" | "column" | "title">): RoostCard => {
   const number = c.number === undefined ? Number(c.id.split("#")[1]) : c.number;
-  return { kind: "issue", note: "", number, link: number === null || c.kind === "own" ? null : `https://github.com/you/repo/issues/${number}`, projectId: null, projectName: null, pulls: [], work: [], by: [], ...c };
+  return { kind: "issue", note: "", mine: true, started: null, number, link: number === null || c.kind === "own" ? null : `https://github.com/you/repo/issues/${number}`, projectId: null, projectName: null, pulls: [], work: [], by: [], ...c };
 };
 const CLAUDE = { source: "claude-code", app: "Claude Code" };
 const CODEX = { source: "codex", app: "Codex" };
@@ -105,6 +105,16 @@ const FOUND: Partial<RoostPull> = {
   look: ["It deletes tests", "It changes the layout of the database"],
 };
 
+export const ROOST_PLAN: RoostPlan = {
+  card: "roost-3",
+  name: "roost-3 Share a garden plan by link",
+  text: "Please work on card roost-3: Share a garden plan by link\n\nAnyone with the link can look, and nobody can change it.\nIt has to print on one sheet.\n\nYou are in a separate copy of the project, on a branch of its own. Stay in this folder and on this branch.\n\nWhen it is ready, commit it, push this branch and open a pull request. Don't merge it.",
+  folder: "/Users/you/code/site",
+  branch: "outrein/roost-3-share-a-garden-plan",
+  base: "origin/main",
+  copy: null,
+};
+
 /** The same day as cards. */
 export const ROOST_BOARD: RoostBoard = {
   github: "on",
@@ -116,6 +126,7 @@ export const ROOST_BOARD: RoostBoard = {
     { card: "you/seeds#33", job: "build", who: ["codex"] },
     { card: "you/seeds#33", job: "test", who: ["claude-code"] },
   ],
+  canStart: true,
   projects: [
     { id: GARDEN.projectId, name: GARDEN.projectName },
     { id: SITE.projectId, name: SITE.projectName },

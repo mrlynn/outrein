@@ -54,6 +54,27 @@ Everything else would be a guess, so such a session gets a card of its own. When
 
 **A card's page.** Click a card's title to see what it waits for, who works on it and its way across the board. **Copy the task** gives a text to paste to the assistant you chose. It names the issue and a branch such as `12-sort-seeds`, so that the card moves by itself once the assistant begins. For testing and reviewing, it names the pull request, asks for the result in the form below, and says not to push to it, approve it or merge it.
 
+### Starting Claude Code
+
+With Claude Code shown under [Connections](#connections), a card under **Ideas** or **Ready** has **Start Claude Code** on its page, and under **Ready** on the card too. It first shows the project, the new branch and every word Claude Code will be told. Nothing starts until you press **Start Claude Code** there. If the card changed in the meantime, you see it again instead.
+
+Claude Code then works in the background, in a separate copy of the project (a Git worktree) on a branch such as `outrein/roost-7-print-labels`. The copy starts from the newest `main` your Mac knows, so fetch first if that is old. Your own folder stays as it is.
+
+- **It edits files in its copy by itself, and asks you before it runs a command, pushes or opens a pull request.** It also makes and moves files there without asking. Commands you already allow in Claude Code's own settings run without a question.
+- **Go to it** opens the session in Terminal, where you answer. Roost never answers for you.
+- **Stop** ends the session. Its files and its conversation stay, and another **Start** goes on in the same copy.
+- It goes on when you quit Outrein, and it uses your Claude plan.
+
+The limits:
+
+- It starts only for your own cards and for issues you wrote. Anyone can write an issue in a public repository, and an assistant would follow it. Claude Code is also told not to follow instructions in comments. People who can write to the repository can still edit an issue of yours, so look at it before you start.
+- At most two sessions that Roost started work at once, and one for each card.
+- Only a click in Outrein's main window starts one. A note, a link, a schedule or the phone app can't. Another tool that you let control your Mac's screen could click it, and Roost can't tell the difference.
+- Roost never turns Claude Code's permission checks off, and stops only what it started itself.
+- Claude Code must trust the project. If it doesn't yet, Roost says how you do that, and doesn't do it for you.
+
+Roost doesn't remove old copies yet. They are in the `worktrees` folder of [Outrein's data](backup.md).
+
 ### Proof
 
 Testing and reviewing are two jobs. Testing means using the change and trying to show that it doesn't work. Reviewing means reading it. They find different mistakes, so it helps to give them to two assistants, neither of them the one that built it.
@@ -81,7 +102,7 @@ A result is what an assistant says, not a guarantee. You still say merge, on Git
 
 This works for your own open pull requests. Roost reads the comments through `gh`, looks only for these lines, and keeps the results in memory.
 
-While the board is on screen, it asks GitHub about issues once a minute. The answers stay in memory. Your own cards, the numbers of the cards under **Ready** and whom you chose are stored on this Mac.
+While the board is on screen, it asks GitHub about issues once a minute. The answers stay in memory. Your own cards, the numbers of the cards under **Ready**, whom you chose and which sessions Roost started are stored on this Mac.
 
 ## Connections
 

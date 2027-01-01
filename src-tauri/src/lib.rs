@@ -3655,15 +3655,87 @@ async fn roost_feed(app: tauri::AppHandle, day_start: i64) -> AppResult<Vec<roos
 #[tauri::command]
 async fn roost_board(app: tauri::AppHandle, day_start: i64) -> AppResult<roost::board::Board> {
     on_worker(app, move |state| {
-        let now = activity::now(state);
-        let conn = state.db.lock().unwrap();
-        activity_log::sync(&conn, &now.jobs)?;
         roost::tools::watched();
         roost::board::watched();
-        let at = chrono::Utc::now().timestamp_millis();
-        let mut work = roost::outrein(&conn, &now.jobs, day_start)?;
-        work.extend(roost::others(&conn, &state.data_dir, day_start, at)?);
-        roost::board::board(&conn, &state.data_dir, work, day_start)
+        board_now(state, day_start)
+    })
+    .await
+}
+
+fn board_now(state: &AppState, day_start: i64) -> AppResult<roost::board::Board> {
+    let now = activity::now(state);
+    let conn = state.db.lock().unwrap();
+    activity_log::sync(&conn, &now.jobs)?;
+    let at = chrono::Utc::now().timestamp_millis();
+    let mut work = roost::outrein(&conn, &now.jobs, day_start)?;
+    work.extend(roost::others(&conn, &state.data_dir, day_start, at)?);
+    roost::board::board(&conn, &state.data_dir, work, day_start)
+}
+
+/// What starting Claude Code on a card would do. It starts nothing.
+#[tauri::command]
+async fn roost_start_plan(app: tauri::AppHandle, card: String) -> AppResult<roost::start::Plan> {
+    on_worker(app, move |state| start_plan(state, &card)).await
+}
+
+fn start_plan(state: &AppState, card: &str) -> AppResult<roost::start::Plan> {
+    let day = chrono::Utc::now().timestamp_millis();
+    let board = board_now(state, day)?;
+    let found = board.cards.iter().find(|c| c.id == card);
+    let found = found.ok_or_else(|| AppError::Other("That card is gone.".into()))?;
+    roost::start::plan(&state.db.lock().unwrap(), found)
+}
+
+/// Starts Claude Code on a card. `plan` is what the person just saw, and when
+/// it isn't what would happen now, nothing starts.
+#[tauri::command]
+async fn roost_start(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    plan: roost::start::Plan,
+) -> AppResult<()> {
+    use roost::start;
+    if window.label() != "main" {
+        return Err(AppError::Other("Start it from Roost.".into()));
+    }
+    let _turn = start::TURN.lock().await;
+    let list = start::list().await?;
+    let now = chrono::Utc::now().timestamp_millis();
+    let (plan, folder) = on_worker(app.clone(), move |state| {
+        if start_plan(state, &plan.card)? != plan {
+            return Err(AppError::Other(
+                "The card changed. Look at what would start now, and press Start again.".into(),
+            ));
+        }
+        let conn = state.db.lock().unwrap();
+        start::room(&start::all(&conn)?, &plan.card, &list, now)?;
+        let folder = start::copy(&conn, &state.data_dir, &plan, now)?;
+        Ok((plan, folder))
+    })
+    .await?;
+    let session = start::launch(&plan, &folder).await?;
+    on_worker(app, move |state| {
+        let conn = state.db.lock().unwrap();
+        start::keep(&conn, &plan.card, &session, now)?;
+        // Once it ends without a pull request, the card waits there.
+        roost::board::set_ready(&conn, &plan.card, true)
+    })
+    .await
+}
+
+/// Stops the session Roost started for a card. What it did stays.
+#[tauri::command]
+async fn roost_stop(app: tauri::AppHandle, card: String) -> AppResult<()> {
+    use roost::start;
+    let of = card.clone();
+    let session = on_worker(app.clone(), move |state| {
+        start::session(&state.db.lock().unwrap(), &of)
+    })
+    .await?
+    .ok_or_else(|| AppError::Other("Roost didn't start anything on this card.".into()))?;
+    start::stop(&session).await?;
+    on_worker(app, move |state| {
+        start::stopped(&state.db.lock().unwrap(), &card)
     })
     .await
 }
@@ -3797,6 +3869,16 @@ async fn roost_set_tool(app: tauri::AppHandle, id: String, on: bool) -> AppResul
 #[tauri::command]
 async fn roost_go_to(app: tauri::AppHandle, source: String, session: String) -> AppResult<()> {
     let dir = app.state::<AppState>().data_dir.clone();
+    if source == roost::notes::CLAUDE {
+        let id = session.clone();
+        let ours = on_worker(app, move |state| {
+            roost::start::ours(&state.db.lock().unwrap(), &id)
+        });
+        // It runs without a window, so it gets one.
+        if let Some(id) = ours.await? {
+            return roost::start::open(&dir, &id).await;
+        }
+    }
     roost::tools::go_to(&dir, &source, &session).await
 }
 
@@ -9171,6 +9253,9 @@ pub fn run() {
             roost_card_ready,
             roost_choose_crew,
             roost_save_card,
+            roost_start_plan,
+            roost_start,
+            roost_stop,
             roost_finish_card,
             roost_delete_card,
             roost_tools,

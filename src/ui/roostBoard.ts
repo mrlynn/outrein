@@ -142,6 +142,10 @@ export function proof(pull: RoostPull, job: RoostProof["job"]): RoostProof | nul
   return all.find((p) => p.current) ?? all[0] ?? null;
 }
 
+/** Whether Claude Code can be started on it. What else is missing, the Start screen says. */
+export const canStart = (board: RoostBoard, card: RoostCard) =>
+  board.canStart && card.mine && (card.column === "ideas" || card.column === "ready") && !card.work.length;
+
 /** What to paste to an assistant so that it does its job on a card, in a way Roost can follow. */
 export function task(card: RoostCard, job: RoostJob, who: Hand[] = []): string | null {
   const pull = card.pulls[0];

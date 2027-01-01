@@ -2,7 +2,7 @@ import { createEvent, fireEvent, render, screen, waitFor, within } from "@testin
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoostCard } from "../api";
-import { ROOST_BOARD, ROOST_NOW, ROOST_WORK } from "../ui/roostFixture";
+import { ROOST_BOARD, ROOST_PLAN, ROOST_NOW, ROOST_WORK } from "../ui/roostFixture";
 
 const calls = {
   roostFeed: vi.fn(() => Promise.resolve([])),
@@ -11,6 +11,9 @@ const calls = {
   roostSaveCard: vi.fn((_number: number | null, _title: string, _note: string, _project: string | null) => Promise.resolve(4)),
   roostFinishCard: vi.fn((_number: number, _done: boolean) => Promise.resolve()),
   roostDeleteCard: vi.fn((_number: number) => Promise.resolve()),
+  roostStartPlan: vi.fn((_card: string) => Promise.resolve(ROOST_PLAN)),
+  roostStart: vi.fn((_plan: unknown) => Promise.resolve()),
+  roostStop: vi.fn((_card: string) => Promise.resolve()),
   roostChooseCrew: vi.fn((_card: string, _job: string, _who: string[]) => Promise.resolve()),
   activitySeen: vi.fn(() => Promise.resolve()),
   roostTools: vi.fn(() => Promise.resolve([])),
@@ -211,9 +214,44 @@ describe("Roost's board", () => {
     expect(await screen.findByRole("button", { name: "New card" })).toBeTruthy();
   });
 
+  it("starts Claude Code only after showing what it is told, and again when that changed", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("oh.roostView", "board");
+    render(<RoostView {...handlers()} />);
+    await user.click(await screen.findByRole("button", { name: "Share a garden plan by link" }));
+    await user.click(screen.getByRole("button", { name: "Start Claude Code" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Start Claude Code?" }));
+    expect((await dialog.findByRole("region", { name: "What it is told" })).textContent).toBe(ROOST_PLAN.text);
+    expect(calls.roostStart).not.toHaveBeenCalled();
+    const next = { ...ROOST_PLAN, text: "Something else" };
+    calls.roostStart.mockRejectedValueOnce(new Error("The card changed."));
+    calls.roostStartPlan.mockResolvedValueOnce(next);
+    await user.click(dialog.getByRole("button", { name: "Start Claude Code" }));
+    expect(calls.roostStart).toHaveBeenLastCalledWith(ROOST_PLAN);
+    expect((await dialog.findByRole("alert")).textContent).toContain("The card changed.");
+    await waitFor(() => expect(dialog.getByRole("region", { name: "What it is told" }).textContent).toBe("Something else"));
+    await user.click(dialog.getByRole("button", { name: "Start Claude Code" }));
+    expect(calls.roostStart).toHaveBeenLastCalledWith(next);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("offers Start only on a free card of your own, and Stop only for what it started", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("oh.roostView", "board");
+    const begun = { session: "60f79f07", folder: "/copy", branch: "outrein/31", running: true };
+    const cards = ROOST_BOARD.cards.map((c) => (c.id === "you/seeds#31" ? { ...c, started: begun } : c.id === "you/seeds#33" ? { ...c, mine: false } : c));
+    calls.roostBoard.mockResolvedValue({ ...ROOST_BOARD, cards });
+    render(<RoostView {...handlers()} />);
+    await screen.findByRole("listitem", { name: "New database layout" });
+    expect(screen.getAllByRole("button", { name: /^Start Claude Code/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Start Claude Code: Page for old letters"]);
+    expect(screen.getAllByRole("button", { name: "Stop" })).toHaveLength(1);
+    await user.click(within(screen.getByRole("listitem", { name: "New database layout" })).getByRole("button", { name: "Stop" }));
+    expect(calls.roostStop).toHaveBeenCalledWith("you/seeds#31");
+  });
+
   it("says why there are no issues, and when it can't look", async () => {
     localStorage.setItem("oh.roostView", "board");
-    calls.roostBoard.mockResolvedValue({ github: "off", cards: [], crew: [], choices: [], projects: [] });
+    calls.roostBoard.mockResolvedValue({ github: "off", cards: [], crew: [], choices: [], projects: [], canStart: false });
     const { unmount } = render(<RoostView {...handlers()} />);
     expect(await screen.findByText(/once you show GitHub/)).toBeTruthy();
     unmount();

@@ -323,6 +323,15 @@ pub fn add_worktree_at(
     Err("could not find a free branch name".into())
 }
 
+/// What a person calls a commit's place: `main` for `origin/HEAD`, or the
+/// branch that is checked out.
+pub fn name_of(rev: &str, dir: &Path) -> String {
+    git(dir, &["rev-parse", "--abbrev-ref", rev])
+        .ok()
+        .filter(|n| n != "HEAD")
+        .unwrap_or_else(|| "the newest commit".into())
+}
+
 /// Removes a linked worktree. The branch and its commits stay. Refuses when
 /// the worktree has uncommitted changes, as git does.
 pub fn remove_worktree(path: &Path) -> Result<(), String> {

@@ -828,6 +828,8 @@ export interface RoostCard {
   title: string;
   /** What the person wrote on a card of their own. */
   note: string;
+  /** The person wrote it: a card of their own, or an issue. */
+  mine: boolean;
   number: number | null;
   link: string | null;
   projectId: string | null;
@@ -837,6 +839,8 @@ export interface RoostCard {
   work: RoostWork[];
   /** Assistants that its newest commit names as an author. */
   by: { source: string; app: string }[];
+  /** The session of Claude Code that Roost started for it last. */
+  started: { session: string; folder: string; branch: string; running: boolean } | null;
 }
 
 export interface RoostPull {
@@ -888,6 +892,20 @@ export interface RoostBoard {
   choices: { card: string; job: RoostJob; who: string[] }[];
   /** The projects a card can be for. */
   projects: { id: string; name: string }[];
+  /** Claude Code can be started from a card. */
+  canStart: boolean;
+}
+
+/** What starting Claude Code on a card would do (roost/start.rs). */
+export interface RoostPlan {
+  card: string;
+  name: string;
+  text: string;
+  folder: string;
+  branch: string;
+  base: string;
+  /** The copy from an earlier start, where it goes on. */
+  copy: string | null;
 }
 
 /** Another assistant or service that Roost knows by name (roost/tools.rs). */
@@ -4397,6 +4415,11 @@ export const api = {
   roostSaveCard: (number: number | null, title: string, note: string, project: string | null) => invoke<number>("roost_save_card", { number, title, note, project }),
   roostFinishCard: (number: number, done: boolean) => invoke<void>("roost_finish_card", { number, done }),
   roostDeleteCard: (number: number) => invoke<void>("roost_delete_card", { number }),
+  /** What would start on a card. Starts nothing. */
+  roostStartPlan: (card: string) => invoke<RoostPlan>("roost_start_plan", { card }),
+  /** Starts it, if this plan is still what would happen. */
+  roostStart: (plan: RoostPlan) => invoke<void>("roost_start", { plan }),
+  roostStop: (card: string) => invoke<void>("roost_stop", { card }),
   roostTools: () => invoke<RoostTool[]>("roost_tools"),
   roostSetTool: (id: string, on: boolean) => invoke<void>("roost_set_tool", { id, on }),
   /** The folder where any tool can leave notes. */
