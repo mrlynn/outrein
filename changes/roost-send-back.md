@@ -1,0 +1,1 @@
+- **Send a pull request back to be fixed.** When a test or a review finds problems in your pull request, **Send it back** on its card in Roost starts Claude Code with what was found. It fixes it in a fresh copy and asks you before it pushes.

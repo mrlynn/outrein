@@ -6,6 +6,8 @@ import { ErrorState, SectionHeader } from "./design";
 
 const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2 } as const;
 
+const FOR = { build: "", test: "For a test · ", review: "For a review · ", fix: "For a fix · " } as const;
+
 /** Asks first, and says what stays and what goes. */
 export function RemoveCopy({ folder, branch, disabled, onGone }: { folder: string; branch: string; disabled?: boolean; onGone: () => void }) {
   const [open, setOpen] = useState(false);
@@ -80,7 +82,7 @@ export function RoostCopies({ fixture }: { fixture?: RoostCopy[] }) {
           <Box key={c.folder} component="li" aria-label={c.branch} sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 2, p: 2, "& + &": { borderTop: `1px solid ${cssVar.separator}` } }}>
             <Box sx={{ flex: "1 1 20rem", minWidth: 0, overflowWrap: "anywhere" }}>
               <Typography sx={{ fontSize: typeScale.body, fontWeight: 600, lineHeight: 1.4 }}>{c.branch}</Typography>
-              <Typography sx={NOTE}>{c.job === "build" ? "" : `${c.job === "test" ? "For a test" : "For a review"} · `}{c.folder}</Typography>
+              <Typography sx={NOTE}>{FOR[c.job]}{c.folder}</Typography>
               {c.unsaved && <Typography sx={{ ...NOTE, color: cssVar.label }}>{c.unsaved} It can be removed once that is settled.</Typography>}
             </Box>
             <RemoveCopy folder={c.folder} branch={c.branch} disabled={!!c.unsaved} onGone={look} />

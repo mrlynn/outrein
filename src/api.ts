@@ -840,7 +840,7 @@ export interface RoostCard {
   /** Assistants that its newest commit names as an author. */
   by: { source: string; app: string }[];
   /** The session of Claude Code that Roost started and that is at work on it, or else the newest. */
-  started: { job: RoostJob; session: string; folder: string; branch: string; running: boolean } | null;
+  started: { job: RoostStartJob; session: string; folder: string; branch: string; running: boolean } | null;
 }
 
 export interface RoostPull {
@@ -883,6 +883,8 @@ export interface RoostHand {
 }
 
 export type RoostJob = "build" | "test" | "review";
+/** What Claude Code can be started for. Nobody is chosen for a fix. */
+export type RoostStartJob = RoostJob | "fix";
 
 export interface RoostBoard {
   /** `silent` when GitHub didn't answer. */
@@ -900,7 +902,7 @@ export interface RoostBoard {
 
 /** A copy of a project that a start made, and that is still there. */
 export interface RoostCopy {
-  job: RoostJob;
+  job: RoostStartJob;
   folder: string;
   branch: string;
   /** What would be lost, so that it can't be removed now. */
@@ -910,8 +912,8 @@ export interface RoostCopy {
 /** What starting Claude Code on a card would do (roost/start.rs). */
 export interface RoostPlan {
   card: string;
-  job: RoostJob;
-  /** The commit to test or review. Empty for building. */
+  job: RoostStartJob;
+  /** The commit to look at or to fix. Empty for building. */
   commit: string;
   name: string;
   text: string;
@@ -4430,7 +4432,7 @@ export const api = {
   roostFinishCard: (number: number, done: boolean) => invoke<void>("roost_finish_card", { number, done }),
   roostDeleteCard: (number: number) => invoke<void>("roost_delete_card", { number }),
   /** What would start on a card. Starts nothing. */
-  roostStartPlan: (card: string, job: RoostJob) => invoke<RoostPlan>("roost_start_plan", { card, job }),
+  roostStartPlan: (card: string, job: RoostStartJob) => invoke<RoostPlan>("roost_start_plan", { card, job }),
   /** Starts it, if this plan is still what would happen. */
   roostStart: (plan: RoostPlan) => invoke<void>("roost_start", { plan }),
   roostStop: (session: string) => invoke<void>("roost_stop", { session }),

@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
 import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
-import { api, type RoostCard, type RoostJob, type RoostPlan } from "../api";
+import { api, type RoostCard, type RoostPlan, type RoostStartJob } from "../api";
 import { cssVar, radius, typeScale } from "../design/tokens";
 import { ErrorState } from "./design";
 
 const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2 } as const;
-const TITLE = { build: "Start Claude Code?", test: "Start Claude Code to test it?", review: "Start Claude Code to review it?" } as const;
+const TITLE = { build: "Start Claude Code?", test: "Start Claude Code to test it?", review: "Start Claude Code to review it?", fix: "Start Claude Code to fix it?" } as const;
 const plain = (e: unknown) => String(e).replace(/^Error: /, "");
 
 /** Shows exactly what would start, and starts it only after a yes. */
-export function RoostStart({ card, job, fixture, onStarted, onClose }: { card: RoostCard; job: RoostJob; fixture?: RoostPlan; onStarted: () => void; onClose: () => void }) {
+export function RoostStart({ card, job, fixture, onStarted, onClose }: { card: RoostCard; job: RoostStartJob; fixture?: RoostPlan; onStarted: () => void; onClose: () => void }) {
   const [plan, setPlan] = useState<RoostPlan | null>(fixture ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -55,8 +55,8 @@ export function RoostStart({ card, job, fixture, onStarted, onClose }: { card: R
           <>
             <Box component="ul" sx={{ m: 0, pl: 2.5, fontSize: typeScale.body, lineHeight: 1.5, "& li + li": { mt: 0.5 } }}>
               <li>{plan.copy ? "It goes on in the copy from before. Your own folder stays as it is." : "It works in a separate copy of the project. Your own folder stays as it is."}</li>
-              {job === "build" ? (
-                <li>It changes files there by itself, and asks you before it runs a command, pushes or opens a pull request.</li>
+              {job === "build" || job === "fix" ? (
+                <li>It changes files there by itself, and asks you before it runs a command, {job === "fix" ? "pushes to the pull request or comments there" : "pushes or opens a pull request"}.</li>
               ) : (
                 <li>It can write files there by itself, and asks you before it runs a command or comments on the pull request. The comment comes from your GitHub account.</li>
               )}

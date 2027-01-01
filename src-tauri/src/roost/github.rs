@@ -31,7 +31,7 @@ const QUERY: &str = "query($mine: String!, $asked: String!) {
   asked: search(type: ISSUE, first: 30, query: $asked) { nodes { ...pr } }
 }
 fragment pr on PullRequest {
-  id url title number isDraft headRefName headRefOid createdAt mergeable reviewDecision
+  id url title number isDraft isCrossRepository headRefName headRefOid createdAt mergeable reviewDecision
   repository { nameWithOwner }
   commits(last: 1) { nodes { commit { committedDate authors(first: 5) { nodes { name } } statusCheckRollup { state contexts(last: 60) { nodes {
     __typename
@@ -56,6 +56,8 @@ pub(super) struct Pull {
     /// The person opened it.
     pub mine: bool,
     pub branch: String,
+    /// Its branch is in another repository than the pull request.
+    pub fork: bool,
     pub draft: bool,
     /// Who its newest commit says wrote it.
     pub authors: Vec<String>,
@@ -277,6 +279,7 @@ fn made(n: &Value, stage: Stage, detail: String, since: Option<i64>) -> Option<P
         number: n["number"].as_i64().unwrap_or(0),
         mine: false,
         branch: n["headRefName"].as_str().unwrap_or_default().into(),
+        fork: n["isCrossRepository"] != false,
         draft: n["isDraft"] == true,
         authors: authors
             .into_iter()

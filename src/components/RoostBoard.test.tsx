@@ -273,6 +273,32 @@ describe("Roost's board", () => {
     expect(calls.roostStart).toHaveBeenLastCalledWith(plan);
   });
 
+  it("sends one back only when the newest commit has problems", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("oh.roostView", "board");
+    render(<RoostView {...handlers()} />);
+    await screen.findByRole("listitem", { name: "Faster search" });
+    expect(screen.getAllByRole("button", { name: /^Send it back/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Send it back: Faster search"]);
+    const plan = { ...ROOST_PLAN, card: "you/seeds#28", job: "fix" as const };
+    calls.roostStartPlan.mockResolvedValueOnce(plan);
+    await user.click(screen.getByRole("button", { name: "Send it back: Faster search" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Start Claude Code to fix it?" }));
+    expect(calls.roostStartPlan).toHaveBeenLastCalledWith("you/seeds#28", "fix");
+    expect(calls.roostStart).not.toHaveBeenCalled();
+    await dialog.findByRole("region", { name: "What it is told" });
+    await user.click(dialog.getByRole("button", { name: "Start Claude Code" }));
+    expect(calls.roostStart).toHaveBeenLastCalledWith(plan);
+  });
+
+  it("offers no fix for what was found in an older commit", async () => {
+    localStorage.setItem("oh.roostView", "board");
+    const older = (c: (typeof ROOST_BOARD.cards)[number]) => ({ ...c, pulls: c.pulls.map((p) => ({ ...p, proofs: p.proofs.map((r) => ({ ...r, current: false })) })) });
+    calls.roostBoard.mockResolvedValue({ ...ROOST_BOARD, cards: ROOST_BOARD.cards.map(older) });
+    render(<RoostView {...handlers()} />);
+    await screen.findByRole("listitem", { name: "Faster search" });
+    expect(screen.queryByRole("button", { name: /^Send it back/ })).toBeNull();
+  });
+
   it("leads back to a test that ended without a result", async () => {
     const user = userEvent.setup();
     localStorage.setItem("oh.roostView", "board");

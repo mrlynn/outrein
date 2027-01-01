@@ -96,6 +96,12 @@ fn now<'a>(all: &'a [Proof], job: &str) -> Option<&'a Proof> {
     all.iter().rev().find(|p| p.job == job && p.current)
 }
 
+/// The results that say what is wrong with the newest commit.
+pub fn bad(all: &[Proof]) -> Vec<&Proof> {
+    let both = ["test", "review"].into_iter().filter_map(|j| now(all, j));
+    both.filter(|p| !p.pass).collect()
+}
+
 /// How many commits failed so far. The same commit can be named shorter.
 pub fn rounds(all: &[Proof]) -> usize {
     all.iter()

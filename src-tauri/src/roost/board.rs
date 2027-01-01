@@ -59,6 +59,10 @@ pub struct CardPull {
     pub number: i64,
     /// The person opened it, so an assistant may be started on it.
     pub mine: bool,
+    #[serde(skip)]
+    pub branch: String,
+    #[serde(skip)]
+    pub fork: bool,
     pub link: String,
     pub detail: String,
     /// It can't go on without the person.
@@ -730,6 +734,8 @@ fn cards(
     let line = |p: &Pull| CardPull {
         number: p.number,
         mine: p.mine,
+        branch: p.branch.clone(),
+        fork: p.fork,
         link: p.url.clone(),
         detail: p.detail.clone(),
         waiting: p.stage == Stage::Waiting,
@@ -817,6 +823,8 @@ fn cards(
                 None => c.pulls.push(CardPull {
                     number: l.number,
                     mine: false,
+                    branch: l.branch.clone(),
+                    fork: true,
                     link: l.link.clone(),
                     detail: if l.draft {
                         "It is a draft"
@@ -978,6 +986,7 @@ mod tests {
             number,
             mine: true,
             branch: format!("work-{number}"),
+            fork: false,
             draft,
             authors: vec!["Dana".into(), "Claude Opus 5".into()],
             commit: String::new(),

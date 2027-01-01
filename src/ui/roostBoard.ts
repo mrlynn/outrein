@@ -1,5 +1,5 @@
 /** What Roost's board shows, worked out from its cards. */
-import type { RoostBoard, RoostCard, RoostHand as Hand, RoostJob, RoostProof, RoostPull, RoostWork } from "../api";
+import type { RoostBoard, RoostCard, RoostHand as Hand, RoostJob, RoostStartJob, RoostProof, RoostPull, RoostWork } from "../api";
 import { duration } from "./activityFeed";
 import { WORDS, birdKey, birdName } from "./roost";
 
@@ -142,12 +142,16 @@ export function proof(pull: RoostPull, job: RoostProof["job"]): RoostProof | nul
   return all.find((p) => p.current) ?? all[0] ?? null;
 }
 
+/** The results that say what is wrong with the newest commit. */
+const bad = (pull: RoostPull) => (["test", "review"] as const).flatMap((j) => proof(pull, j) ?? []).filter((p) => p.current && !p.pass);
+
 /** Whether Claude Code can be started on it. What else is missing, the Start screen says. */
-export function canStart(board: RoostBoard, card: RoostCard, job: RoostJob = "build"): boolean {
+export function canStart(board: RoostBoard, card: RoostCard, job: RoostStartJob = "build"): boolean {
   if (!board.canStart || card.work.length) return false;
   if (job === "build") return card.mine && (card.column === "ideas" || card.column === "ready");
   const pull = card.pulls[0];
-  return card.column !== "done" && !!pull?.mine && !!pull.commit && (card.mine || card.kind === "pullRequest");
+  if (card.column === "done" || !pull?.mine || !pull.commit || !(card.mine || card.kind === "pullRequest")) return false;
+  return job !== "fix" || bad(pull).length > 0;
 }
 
 /** What to paste to an assistant so that it does its job on a card, in a way Roost can follow. */
@@ -156,11 +160,11 @@ export function task(card: RoostCard, job: RoostJob, who: Hand[] = []): string |
   if (job !== "build") return pull && card.column !== "done" ? checkTask(card, pull, job, who) : null;
   // Somebody is at it already.
   if (card.column === "done" || card.work.length) return null;
-  const bad = pull ? (["test", "review"] as const).map((j) => proof(pull, j)).filter((p) => p?.current && !p.pass) : [];
-  if (pull && bad.length) {
+  const found = pull ? bad(pull) : [];
+  if (pull && found.length) {
     return [
       `Please fix what was found in pull request ${pull.number}: ${pull.link}`,
-      bad.map((p) => `${p!.job === "test" ? "Testing" : "The review"}: ${p!.link}`).join("\n"),
+      found.map((p) => `${p.job === "test" ? "Testing" : "The review"}: ${p.link}`).join("\n"),
       "Work on its own branch. If you disagree with a finding, answer it there instead of changing the code. Don't delete or weaken a test or a check to make it pass, and don't merge it.",
     ].join("\n\n");
   }
