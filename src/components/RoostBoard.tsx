@@ -4,7 +4,7 @@ import Add from "@mui/icons-material/AddRounded";
 import ArrowBack from "@mui/icons-material/ArrowBackRounded";
 import ArrowForward from "@mui/icons-material/ArrowForwardRounded";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, type RoostBoard as Board, type RoostCard, type RoostJob, type RoostPlan, type RoostWork } from "../api";
+import { api, type RoostBoard as Board, type RoostCard, type RoostJob, type RoostStartJob, type RoostPlan, type RoostWork } from "../api";
 import { GardenGate } from "../art/GardenGate";
 import { cssVar, radius, typeScale } from "../design/tokens";
 import { canOpen, midnight } from "../ui/roost";
@@ -149,7 +149,7 @@ export function RoostBoard({ fixture, openCard = null, plan, at, active, views, 
   const [project, setProject] = useState(EVERYTHING);
   const [long, setLong] = useState<Column[]>([]);
   const [page, setPage] = useState<string | null>(openCard);
-  const [starting, setStarting] = useState<{ card: string; job: RoostJob } | null>(plan ?? null);
+  const [starting, setStarting] = useState<{ card: string; job: RoostStartJob } | null>(plan ?? null);
   const [stopping, setStopping] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
   const [over, setOver] = useState<Column | null>(null);
@@ -269,7 +269,7 @@ export function RoostBoard({ fixture, openCard = null, plan, at, active, views, 
 
   if (!board && !error) return <LoadingState label="Looking at what is going on…" />;
   const trouble = error ? `Couldn't see what is going on: ${error}` : (miss ?? problem);
-  const does: CardDoes = { now, busy: stopping ?? busy, onStop: (c) => void stop(c), onOpen, onAnswer: (w, yes) => void answer(w, yes), onLink: link };
+  const does: CardDoes = { now, busy: stopping ?? busy, onStop: (c) => void stop(c), onFix: (c) => setStarting({ card: c.id, job: "fix" }), canFix: (c) => !!board && canStart(board, c, "fix"), onOpen, onAnswer: (w, yes) => void answer(w, yes), onLink: link };
   const begun = starting === null ? undefined : all.find((c) => c.id === starting.card);
   const start = begun && (
     <RoostStart

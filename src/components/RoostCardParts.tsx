@@ -19,6 +19,10 @@ export interface CardDoes {
   onLink: (url: string) => void;
   /** Ends the session that Roost started. */
   onStop: (card: RoostCard) => void;
+  /** Shows what would start to fix what was found. */
+  onFix: (card: RoostCard) => void;
+  /** Whether that can start on this card. */
+  canFix: (card: RoostCard) => boolean;
 }
 
 /** The assistants of a card, close together. */
@@ -89,7 +93,7 @@ export function CardProof({ pull }: { pull: RoostPull }) {
 }
 
 /** Answer it, go to the session, or open the pull request. */
-export function CardActions({ card, busy, onOpen, onAnswer, onLink, onStop }: { card: RoostCard } & Omit<CardDoes, "now">) {
+export function CardActions({ card, busy, onOpen, onAnswer, onLink, onStop, onFix, canFix }: { card: RoostCard } & Omit<CardDoes, "now">) {
   const wait = waits(card);
   const session = wait?.work ?? card.work.find((w) => w.stage === "working");
   const pull = card.pulls.find((p) => p.waiting) ?? card.pulls[0];
@@ -115,6 +119,11 @@ export function CardActions({ card, busy, onOpen, onAnswer, onLink, onStop }: { 
         {card.started?.running && (
           <Button size="small" disabled={busy === card.id} onClick={() => onStop(card)}>
             Stop
+          </Button>
+        )}
+        {canFix(card) && (
+          <Button size="small" aria-label={`Send it back: ${card.title}`} onClick={() => onFix(card)}>
+            Send it back
           </Button>
         )}
         {pull && card.column !== "done" && (

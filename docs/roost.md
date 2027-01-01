@@ -65,14 +65,16 @@ Claude Code then works in the background, in a separate copy of the project (a G
 - **Stop** ends the session. Its files and its conversation stay, and another **Start** goes on in the same copy.
 - It goes on when you quit Outrein, and it uses your Claude plan.
 
-**Tests** and **Reviews** have **Start Claude Code** too, on the page of a card with an open pull request. It works the same way, with these differences:
+**Testing, reviewing and fixing.** **Tests** and **Reviews** have **Start Claude Code** too, on the page of a card with an open pull request. It works the same way, with these differences:
 
 - It gets a fresh copy of exactly the newest commit, on a branch such as `outrein/test-pull-41-4c1d2e3`. If your Mac doesn't have that commit yet, Roost fetches it, and changes none of your branches or files. After a new commit, the next start makes a new copy.
 - It can write files there, such as a small script to try something, and asks you before it runs a command.
 - It leaves its result as a comment on the pull request, and asks you first. The comment comes from your GitHub account. On a public repository, everybody can read it.
 - It starts only for a pull request you opened, because it may run what is in it. When the pull request is for an issue, you must have written that too.
 
-It is a new session, so it doesn't know what the one that built it was thinking. It is still the same assistant. A test or a review by another one can find more.
+When a test or a review found problems in the newest commit, the card has **Send it back**. That starts Claude Code to fix them, in a fresh copy too, with links to the results that found something. It asks you before it pushes the fix to the pull request. After that, the results are about an older commit, so test and review it again. After a second version with problems, the card asks you to decide how to go on, and **Send it back** is still one of the ways. It doesn't work for a pull request from a fork.
+
+A test or a review is a new session, so it doesn't know what the one that built it was thinking. It is still the same assistant. A test or a review by another one can find more.
 
 The limits:
 
