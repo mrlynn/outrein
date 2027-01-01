@@ -37,7 +37,7 @@ The same work on cards, in the stage it has reached:
 | **Ideas** | Your own cards, and open issues. |
 | **Ready** | What you want next. Drag a card there, or use its arrow. |
 | **Working** | An assistant is at work on it, its branch is on GitHub without a pull request, or its pull request is a draft. |
-| **Checking** | Its pull request is open. |
+| **Checking** | Its pull request is open, or it is a draft that an assistant left when it was done with what you started here. |
 | **Done** | The issue was closed as completed, the pull request merged, or you marked your card as done, today. |
 
 Cards move by themselves, except between **Ideas** and **Ready**. Roost never changes anything on GitHub, and nothing starts when you move a card. The two gates mark where work waits for your yes: before it starts, and before it merges.
@@ -70,7 +70,7 @@ Everything else would be a guess, so such a session gets a card of its own. When
 
 With Claude Code or Codex shown under [Connections](#connections), a card under **Ideas** or **Ready** has **Start Claude Code** or **Start Codex** on its page, and under **Ready** on the card too. With both shown, the button names the one you chose for the job, and you can switch in the next step. It first shows the project, the new branch, what the assistant may do by itself and every word it will be told. Nothing starts until you press **Start** there. If the card changed in the meantime, you see it again instead.
 
-It then works in the background, in a separate copy of the project (a Git worktree) on a branch such as `outrein/roost-7-print-labels`. The copy starts from the newest `main` your Mac knows, so fetch first if that is old. Your own folder stays as it is.
+It then works in the background, in a separate copy of the project (a Git worktree) on a branch such as `outrein/roost-7-print-labels`. The copy starts from the newest `main` on GitHub, which Roost fetches first. When that can't be reached in half a minute, it starts from the newest one your Mac knows. Your own folder and your own branches stay as they are.
 
 - **Claude Code edits files in its copy by itself, and asks you before it runs a command, pushes or opens a pull request.** It also makes and moves files there without asking. Commands you already allow in Claude Code's own settings run without a question.
 - **Codex edits files and runs commands by itself, locked in its copy.** See [below](#what-codex-may-do).
@@ -78,6 +78,8 @@ It then works in the background, in a separate copy of the project (a Git worktr
 - **Stop** ends the session. Its files and its conversation stay, and another **Start** goes on in the same copy.
 - It goes on when you quit Outrein, and it uses your Claude or Codex plan.
 - Each assistant has a copy of its own. Codex's branches end in `-codex`.
+- **You can answer the last steps in Roost too.** It is told to ask with the command itself and not in words first, and to put a long description in a file, because Roost shows only [commands up to a length](#answering-claude-code-from-roost). You then see the name of that file, and can read it in the copy before you allow the command.
+- When it is done and left a draft, the card goes to **Checking** and waits for you. Roost can't see a draft as done when its copy was removed.
 
 #### What Codex may do
 
@@ -271,7 +273,7 @@ Under **Needs you** are open pull requests that changed in the last 14 days and 
 - a reviewer asked for changes, or it conflicts with newer work
 - it isn't a draft and is ready for a review or to merge
 
-Pull requests from others are there when they ask for your review. One of yours whose checks are running is shown as working. Other drafts aren't shown.
+Pull requests from others are there when they ask for your review. One of yours whose checks are running is shown as working. A draft waits for you when testing or the review found problems in it, or when an assistant that Roost started is done with it. Other drafts aren't shown.
 
 Issues are on the [board](#board) only.
 

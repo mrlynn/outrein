@@ -341,25 +341,41 @@ pub async fn need_commit(dir: &Path, commit: &str) -> Result<(), String> {
     if rev_parse(dir, commit).is_ok() {
         return Ok(());
     }
+    fetch(dir, commit, 90).await?;
+    rev_parse(dir, commit).map(|_| ())
+}
+
+/// Gets the newest commit of the branch that `origin/HEAD` stands for. It
+/// moves only that remembered place, and no branch or file of the person's.
+pub async fn newest(dir: &Path) -> Result<(), String> {
+    let at = git(dir, &["symbolic-ref", "refs/remotes/origin/HEAD"])?;
+    let name = at
+        .trim()
+        .strip_prefix("refs/remotes/origin/")
+        .ok_or("origin/HEAD is somewhere else")?;
+    let what = format!("+refs/heads/{name}:refs/remotes/origin/{name}");
+    fetch(dir, &what, 30).await
+}
+
+async fn fetch(dir: &Path, what: &str, seconds: u64) -> Result<(), String> {
     let args = [
         "fetch",
         "--quiet",
         "--no-tags",
         "--no-recurse-submodules",
         "origin",
-        commit,
+        what,
     ];
     let out = tokio::process::Command::from(command(dir, &args))
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true)
         .output();
-    let out = tokio::time::timeout(std::time::Duration::from_secs(90), out)
+    let out = tokio::time::timeout(std::time::Duration::from_secs(seconds), out)
         .await
         .map_err(|_| "it took too long".to_string())?
         .map_err(|e| format!("could not run git: {e}"))?;
-    result_of(&out, &args)?;
-    rev_parse(dir, commit).map(|_| ())
+    result_of(&out, &args).map(|_| ())
 }
 
 /// Why removing this worktree would lose work, if it would. Git's own check
