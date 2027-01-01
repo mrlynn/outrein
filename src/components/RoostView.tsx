@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Box, Button, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, type ActivityNeed, type ActivityRecord, type Job, type RoostBoard as Board, type RoostPlan, type RoostTool, type RoostWork } from "../api";
+import { api, type ActivityNeed, type ActivityRecord, type Job, type RoostBoard as Board, type RoostCopy, type RoostPlan, type RoostTool, type RoostWork } from "../api";
 import { PipScene } from "../art/PipScene";
 import { RoostBranch } from "../art/RoostBranch";
 import { cssVar, layout, radius, typeScale } from "../design/tokens";
@@ -291,6 +291,7 @@ export function RoostView({
   board,
   openCard,
   plan,
+  copies,
   onOpen,
   onOpenProject,
   ...history
@@ -308,6 +309,8 @@ export function RoostView({
   openCard?: string;
   /** Opens the board with this Start screen. For previews. */
   plan?: RoostPlan;
+  /** Made-up copies, for previews. */
+  copies?: RoostCopy[];
   onOpen: (work: RoostWork) => void;
   onOpenProject: (id: string) => void;
   onOpenJob: (job: Job) => void;
@@ -379,7 +382,7 @@ export function RoostView({
   };
 
   if (all) return <ActivityView active={active} {...history} onBack={() => setAll(false)} />;
-  if (connections) return <RoostConnections {...shows} heard={heard} folder={fixture && "~/Library/Application Support/com.outrein.app/roost/notes"} now={now} onBack={() => setConnections(false)} />;
+  if (connections) return <RoostConnections {...shows} heard={heard} folder={fixture && "~/Library/Application Support/com.outrein.app/roost/notes"} copies={copies ?? (fixture && [])} now={now} onBack={() => setConnections(false)} />;
   const views = (
     <ViewSwitch
       value={view}

@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
-import { api, type RoostTool } from "../api";
+import { api, type RoostCopy, type RoostTool } from "../api";
 import { cssVar, radius, typeScale } from "../design/tokens";
 import { NOTE_EXAMPLE, noteInstructions } from "../ui/roostNotes";
 import { ErrorState, SectionHeader } from "./design";
+import { RoostCopies } from "./RoostCopies";
 import { Page } from "./learn";
 import { RoostToken } from "./RoostToken";
 import { toolState, type Tools } from "./RoostTools";
@@ -89,7 +90,7 @@ function Source({ tool: t, now, busy, choose }: { tool: RoostTool; now: number }
 }
 
 /** Everything Roost can show, with a way to turn each on or off and to add more. */
-export function RoostConnections({ tools, busy, error, choose, heard, folder: known, now = Date.now(), onBack }: Tools & { heard: Set<string>; folder?: string; now?: number; onBack: () => void }) {
+export function RoostConnections({ tools, busy, error, choose, heard, folder: known, copies, now = Date.now(), onBack }: Tools & { heard: Set<string>; folder?: string; copies?: RoostCopy[]; now?: number; onBack: () => void }) {
   const [folder, setFolder] = useState(known ?? "");
   const [copied, setCopied] = useState("");
   useEffect(() => {
@@ -113,6 +114,7 @@ export function RoostConnections({ tools, busy, error, choose, heard, folder: kn
             <Source key={t.id} tool={{ ...t, heard: t.heard || heard.has(t.id) }} now={now} busy={busy} choose={choose} />
           ))}
         </Box>
+        <RoostCopies fixture={copies} />
         <Box component="section" aria-label="Add another tool">
           <SectionHeader>Add another tool</SectionHeader>
           <Typography sx={{ ...NOTE, maxWidth: 620 }}>

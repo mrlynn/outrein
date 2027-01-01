@@ -332,6 +332,28 @@ pub fn name_of(rev: &str, dir: &Path) -> String {
         .unwrap_or_else(|| "the newest commit".into())
 }
 
+/// Why removing this worktree would lose work, if it would. Git's own check
+/// on removal leaves out new files when a setting hides them.
+pub fn unsaved(path: &Path) -> Result<Option<String>, String> {
+    let changed = git(
+        path,
+        &[
+            "status",
+            "--porcelain",
+            "--untracked-files=all",
+            "--ignore-submodules=none",
+        ],
+    )?;
+    Ok(match changed.lines().count() {
+        0 if git(path, &["symbolic-ref", "--quiet", "HEAD"]).is_err() => {
+            Some("It isn't on a branch, so commits made there could be lost.".into())
+        }
+        0 => None,
+        1 => Some("1 file there isn't committed.".into()),
+        n => Some(format!("{n} files there aren't committed.")),
+    })
+}
+
 /// Removes a linked worktree. The branch and its commits stay. Refuses when
 /// the worktree has uncommitted changes, as git does.
 pub fn remove_worktree(path: &Path) -> Result<(), String> {

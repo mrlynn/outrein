@@ -1,8 +1,8 @@
-import { createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoostCard } from "../api";
-import { ROOST_BOARD, ROOST_PLAN, ROOST_NOW, ROOST_WORK } from "../ui/roostFixture";
+import { ROOST_BOARD, ROOST_COPIES, ROOST_PLAN, ROOST_NOW, ROOST_WORK } from "../ui/roostFixture";
 
 const calls = {
   roostFeed: vi.fn(() => Promise.resolve([])),
@@ -14,6 +14,8 @@ const calls = {
   roostStartPlan: vi.fn((_card: string) => Promise.resolve(ROOST_PLAN)),
   roostStart: vi.fn((_plan: unknown) => Promise.resolve()),
   roostStop: vi.fn((_card: string) => Promise.resolve()),
+  roostCopies: vi.fn(() => Promise.resolve(ROOST_COPIES)),
+  roostRemoveCopy: vi.fn((_card: string) => Promise.resolve()),
   roostChooseCrew: vi.fn((_card: string, _job: string, _who: string[]) => Promise.resolve()),
   activitySeen: vi.fn(() => Promise.resolve()),
   roostTools: vi.fn(() => Promise.resolve([])),
@@ -247,6 +249,44 @@ describe("Roost's board", () => {
     expect(screen.getAllByRole("button", { name: "Stop" })).toHaveLength(1);
     await user.click(within(screen.getByRole("listitem", { name: "New database layout" })).getByRole("button", { name: "Stop" }));
     expect(calls.roostStop).toHaveBeenCalledWith("you/seeds#31");
+  });
+
+  it("removes a copy only after a question, and says why when it can't", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("oh.roostView", "board");
+    const begun = { session: "60f79f07", folder: "/copy", branch: "outrein/roost-3", running: false };
+    calls.roostBoard.mockResolvedValue({ ...ROOST_BOARD, cards: ROOST_BOARD.cards.map((c) => (c.id === "roost-3" ? { ...c, started: begun } : c)) });
+    render(<RoostView {...handlers()} />);
+    await user.click(await screen.findByRole("button", { name: "Share a garden plan by link" }));
+    await user.click(screen.getByRole("button", { name: "Remove the copy on outrein/roost-3" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Remove this copy?" }));
+    expect(calls.roostRemoveCopy).not.toHaveBeenCalled();
+    calls.roostRemoveCopy.mockRejectedValueOnce(new Error("Claude Code is at work there."));
+    await user.click(dialog.getByRole("button", { name: "Remove" }));
+    expect(calls.roostRemoveCopy).toHaveBeenLastCalledWith("roost-3");
+    expect((await dialog.findByRole("alert")).textContent).toContain("at work there");
+    await user.click(dialog.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("lists every copy under Connections, and keeps one with unsaved work", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("oh.roostView", "board");
+    render(<RoostView {...handlers()} />);
+    await user.click(await screen.findByRole("button", { name: "Connections" }));
+    const list = within(await screen.findByRole("region", { name: "Copies of your projects" }));
+    const [free, kept] = list.getAllByRole("button", { name: /^Remove the copy/ }) as HTMLButtonElement[];
+    expect([free.disabled, kept.disabled]).toEqual([false, true]);
+    expect(list.getByText(/2 files there aren't committed/)).toBeTruthy();
+    // Settled in another window.
+    calls.roostCopies.mockResolvedValueOnce(ROOST_COPIES.map((c) => ({ ...c, unsaved: null })));
+    act(() => void window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(kept.disabled).toBe(false));
+    calls.roostCopies.mockResolvedValueOnce([]);
+    await user.click(free);
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
+    expect(calls.roostRemoveCopy).toHaveBeenCalledWith("you/seeds#25");
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Copies of your projects" })).toBeNull());
   });
 
   it("says why there are no issues, and when it can't look", async () => {

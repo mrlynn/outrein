@@ -403,6 +403,84 @@ pub fn stopped(conn: &Connection, card: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// A copy of a project that a start made, and that is still there.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Copy {
+    pub card: String,
+    pub folder: String,
+    pub branch: String,
+    /// Why it can't be removed now: what would be lost.
+    pub unsaved: Option<String>,
+}
+
+/// All copies, those of cards that left the board too.
+pub fn copies(conn: &Connection) -> AppResult<Vec<Copy>> {
+    Ok(all(conn)?
+        .into_iter()
+        .filter(|s| Path::new(&s.folder).is_dir())
+        .map(|s| Copy {
+            unsaved: git::unsaved(Path::new(&s.folder)).unwrap_or_else(Some),
+            card: s.card,
+            folder: s.folder,
+            branch: s.branch,
+        })
+        .collect())
+}
+
+/// Whether this copy may go, going by Claude Code's own list. Says the session
+/// to end first: one that Roost started, and that is done for now.
+pub fn free(
+    conn: &Connection,
+    data_dir: &Path,
+    card: &str,
+    list: &[Session],
+    now: i64,
+) -> AppResult<Option<String>> {
+    let Some(s) = all(conn)?.into_iter().find(|s| s.card == card) else {
+        return no("That copy is gone already.");
+    };
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let folder = real(Path::new(&s.folder));
+    let home = real(&data_dir.join("worktrees"));
+    if folder == home || !folder.starts_with(&home) {
+        return no("That folder isn't a copy Roost made, so it was left alone.");
+    }
+    if s.live(list, now) {
+        return no("Claude Code is at work there. Stop it first.");
+    }
+    let mut end = None;
+    for there in list
+        .iter()
+        .filter(|l| real(Path::new(&l.cwd)).starts_with(&folder) || s.is(&l.session_id))
+    {
+        if !s.is(&there.session_id) || there.status != "idle" {
+            return no("A session of Claude Code is open there. End it first.");
+        }
+        end = Some(s.session.clone());
+    }
+    if let Some(why) = git::unsaved(&folder).map_err(AppError::Other)? {
+        return no(format!("{why} Nothing was removed."));
+    }
+    Ok(end)
+}
+
+/// Removes a copy that [`free`] let go. Its branch and commits stay.
+pub fn remove(conn: &Connection, card: &str) -> AppResult<()> {
+    let Some(s) = all(conn)?.into_iter().find(|s| s.card == card) else {
+        return no("That copy is gone already.");
+    };
+    let folder = Path::new(&s.folder);
+    // Looked at again: a session may have ended only now.
+    if let Some(why) = git::unsaved(folder).map_err(AppError::Other)? {
+        return no(format!("{why} Nothing was removed."));
+    }
+    git::remove_worktree(folder)
+        .map_err(|e| AppError::Other(format!("Couldn't remove the copy: {e}")))?;
+    conn.execute("DELETE FROM board_starts WHERE card = ?1", [card])?;
+    Ok(())
+}
+
 /// What Terminal runs to show a session.
 fn script(claude: &Path, session: &str) -> String {
     let claude = claude.to_string_lossy().replace('\'', r"'\''");
@@ -642,6 +720,87 @@ mod tests {
         assert!(!ok(&[&a, &new], "4"));
         new.stopped = true;
         assert!(ok(&[&a, &new], "4"));
+    }
+
+    #[test]
+    fn a_copy_goes_only_when_nobody_is_there_and_nothing_is_lost() {
+        let t = Temp::new();
+        let conn = ready(&t);
+        let data = t.0.join("data");
+        let p = plan(&conn, &card("own", 7)).unwrap();
+        let at = copy(&conn, &data, &p, 1).unwrap();
+        keep(&conn, &p.card, "60f79f07", 2).unwrap();
+        let later = NEW * 2;
+        let of = |id: &str, status: &str, cwd: &Path| {
+            claude::parse(&format!(
+                r#"[{{"sessionId":"{id}-1","status":"{status}","cwd":{}}}]"#,
+                serde_json::to_string(cwd).unwrap()
+            ))
+            .unwrap()
+        };
+        let why = |list: &[Session], now| {
+            free(&conn, &data, &p.card, list, now)
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(why(&of("60f79f07", "waiting", &at), later).contains("Stop it first"));
+        // Just started, and not in the list yet.
+        assert!(why(&[], 3).contains("Stop it first"));
+        // Somebody else's session is never ended, also in a folder inside.
+        assert!(why(&of("aaaaaaaa", "idle", &at.join("src")), later).contains("End it first"));
+        // Its own, done for now, is ended first. One elsewhere doesn't count.
+        let idle = of("60f79f07", "idle", &at);
+        assert_eq!(
+            free(&conn, &data, &p.card, &idle, later).unwrap().unwrap(),
+            "60f79f07"
+        );
+        let elsewhere = of("aaaaaaaa", "busy", &t.0.join("garden"));
+        assert!(
+            free(&conn, &data, &p.card, &elsewhere, later)
+                .unwrap()
+                .is_none()
+        );
+
+        // A new file counts, even where Git is set to hide them.
+        let git = |args: &[&str]| {
+            let mut c = std::process::Command::new("git");
+            assert!(c.arg("-C").arg(&at).args(args).status().unwrap().success());
+        };
+        git(&["config", "status.showUntrackedFiles", "no"]);
+        std::fs::write(at.join("new.txt"), "x").unwrap();
+        assert!(why(&[], later).contains("1 file there isn't committed"));
+        assert!(remove(&conn, &p.card).is_err() && at.join("new.txt").exists());
+        assert!(copies(&conn).unwrap()[0].unsaved.is_some());
+        std::fs::remove_file(at.join("new.txt")).unwrap();
+        git(&["checkout", "-q", "--detach"]);
+        assert!(why(&[], later).contains("isn't on a branch"));
+        git(&["checkout", "-q", &p.branch]);
+
+        remove(&conn, &p.card).unwrap();
+        assert!(!at.exists() && copies(&conn).unwrap().is_empty());
+        assert!(git::rev_parse(&t.0.join("garden"), &p.branch).is_ok());
+        assert!(plan(&conn, &card("own", 7)).unwrap().copy.is_none());
+    }
+
+    #[test]
+    fn only_a_folder_among_the_copies_is_ever_removed() {
+        let t = Temp::new();
+        let conn = ready(&t);
+        let data = t.0.join("data");
+        std::fs::create_dir_all(data.join("worktrees")).unwrap();
+        for folder in [
+            t.0.join("garden"),
+            data.join("worktrees"),
+            data.join("worktrees/../../garden"),
+        ] {
+            conn.execute(
+                "INSERT OR REPLACE INTO board_starts (card, session, folder, branch, at, stopped) VALUES ('roost-1', '', ?1, 'trunk', 0, 1)",
+                [folder.to_string_lossy()],
+            )
+            .unwrap();
+            let e = free(&conn, &data, "roost-1", &[], 9).unwrap_err();
+            assert!(e.to_string().contains("left alone"));
+        }
     }
 
     #[tokio::test]

@@ -109,7 +109,7 @@ import { MeetingsView } from "./components/MeetingsView";
 import { Sidebar, type Section } from "./components/Sidebar";
 import { RunningNow } from "./components/RunningNow";
 import { RoostView } from "./components/RoostView";
-import { ROOST_BOARD, ROOST_PLAN, ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS, ROOST_TOOLS_MIXED, ROOST_TOOLS_NEW, ROOST_WORK } from "./ui/roostFixture";
+import { ROOST_BOARD, ROOST_COPIES, ROOST_PLAN, ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS, ROOST_TOOLS_MIXED, ROOST_TOOLS_NEW, ROOST_WORK } from "./ui/roostFixture";
 import { ActivityView } from "./components/ActivityView";
 import { QuitConfirm } from "./components/QuitConfirm";
 import { ACTIVITY_FEED, QUIT_JOBS } from "./ui/activityFeedFixture";
@@ -4311,6 +4311,7 @@ function PreviewScreens() {
             openConnections={screen === "roost-connections"}
             board={screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" || screen === "roost-own" || screen === "roost-start" ? ROOST_BOARD : undefined}
             openCard={screen === "roost-card" ? "you/seeds#31" : screen === "roost-proof" ? "you/seeds#28" : screen === "roost-own" || screen === "roost-start" ? "roost-3" : undefined}
+            copies={ROOST_COPIES}
             plan={screen === "roost-start" ? ROOST_PLAN : undefined}
             at={ROOST_NOW}
             onOpen={() => setScreen("chat")}

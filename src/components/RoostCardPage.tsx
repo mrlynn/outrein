@@ -6,6 +6,7 @@ import { GardenGate } from "../art/GardenGate";
 import { cssVar, layout, radius, typeScale } from "../design/tokens";
 import { duration } from "../ui/activityFeed";
 import { chosen, place, proof, task, waits, way, type Step } from "../ui/roostBoard";
+import { RemoveCopy } from "./RoostCopies";
 import { RoostCardDialog, type Draft } from "./RoostCardDialog";
 import { CardActions, CardLine, CrewPicker, Faces, ProofMark, verdict, type CardDoes } from "./RoostCardParts";
 import { ErrorState, SectionHeader } from "./design";
@@ -117,7 +118,7 @@ function Way({ steps }: { steps: Step[] }) {
 }
 
 /** One card: what it waits for, who works on it, and its way across the board. */
-export function RoostCardPage({ card, board, problem, onReady, onChoose, own, onStart, onSession, onBack, ...does }: CardDoes & {
+export function RoostCardPage({ card, board, problem, onReady, onChoose, own, onStart, onSession, onGone, onBack, ...does }: CardDoes & {
   card: RoostCard;
   board: RoostBoard;
   problem: string | null;
@@ -130,6 +131,8 @@ export function RoostCardPage({ card, board, problem, onReady, onChoose, own, on
   onStart?: () => void;
   /** Opens the session Roost started before. */
   onSession?: () => void;
+  /** Its copy was removed. */
+  onGone: () => void;
   onBack: () => void;
 }) {
   const [ask, setAsk] = useState<"change" | "delete" | null>(null);
@@ -234,6 +237,7 @@ export function RoostCardPage({ card, board, problem, onReady, onChoose, own, on
                     Open its session
                   </Button>
                 )}
+                <RemoveCopy card={card.id} branch={card.started.branch} onGone={onGone} />
               </Box>
             )}
           </Box>
