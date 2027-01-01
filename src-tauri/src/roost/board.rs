@@ -541,7 +541,9 @@ fn crew(conn: &Connection, data_dir: &Path) -> AppResult<Vec<Hand>> {
         add(source, app);
     }
     for tool in reporters::statuses(conn, data_dir)? {
-        add(&tool.id, &tool.name);
+        if tool.choice == "on" {
+            add(&tool.id, &tool.name);
+        }
     }
     Ok(out)
 }
@@ -703,7 +705,6 @@ pub fn board(
     );
     start::mark(&mut cards, started);
     let crew = crew(conn, data_dir)?;
-    let capabilities = tools::capabilities(conn, &crew)?;
     let mut choices = choices(conn)?;
     // Project durable WP02 overrides, including explicit empty selections.
     // Unreadable assignments remain visible and cannot fall back to a provider.
@@ -724,6 +725,22 @@ pub fn board(
             }
         }
     }
+    // Keep disabled/deleted selections descriptive without reintroducing them
+    // into the picker of currently selectable sources.
+    let mut assigned = crew.clone();
+    for choice in &choices {
+        for key in &choice.who {
+            if !assigned.iter().any(|h| h.key == *key) {
+                assigned.push(Hand {
+                    key: key.clone(),
+                    name: key.clone(),
+                    who: None,
+                    app: Some(key.clone()),
+                });
+            }
+        }
+    }
+    let capabilities = tools::capabilities(conn, &assigned)?;
     Ok(Board {
         github: state.into(),
         cards,

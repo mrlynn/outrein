@@ -279,3 +279,31 @@ fn prepared_plan_binds_assignment_versions_and_keeps_existing_ownership_checks()
         .unwrap();
     assert_eq!(starts, 0);
 }
+
+#[test]
+fn disabling_a_reporter_preserves_assignment_without_offering_it_as_a_new_choice() {
+    let conn = db::open_in_memory().unwrap();
+    let temp = super::super::notes::tests::Temp::new();
+    conn.execute_batch("INSERT INTO board_cards(number,title,note,since) VALUES(7,'Test','',1);
+        INSERT INTO outside_work(id,source,app,session,folder,title,stage,started_at,seen_at) VALUES('1','robin','Robin','s','','','finished',1,1);").unwrap();
+    board::choose(&conn, "roost-7", "build", &["robin".into()]).unwrap();
+    super::super::reporters::choose(&conn, &temp.0, "robin", false).unwrap();
+    let board = board::board(&conn, &temp.0, vec![], 0).unwrap();
+    assert!(!board.crew.iter().any(|h| h.key == "robin"));
+    assert_eq!(
+        board
+            .choices
+            .iter()
+            .find(|c| c.card == "roost-7" && c.job == "build")
+            .unwrap()
+            .who,
+        ["robin"]
+    );
+    let cap = board
+        .capabilities
+        .iter()
+        .find(|c| c.agent_id == "robin")
+        .unwrap();
+    assert!(!cap.enabled);
+    assert!(cap.start_jobs.is_empty());
+}
