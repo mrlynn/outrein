@@ -1,0 +1,1 @@
+- Roost cards now show task summaries, stage labels and crew assignments across unfinished work. Open a task in a side panel to assign agents, start work and inspect results without losing your place on the board.

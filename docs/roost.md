@@ -46,6 +46,10 @@ A card that needs you turns amber and goes to the top of its column. You can ans
 
 **Finding a card.** A column shows its first eight cards, and **Show all** shows the rest. **Find a card** above the board searches every column for a title or a number, such as `217`.
 
+Cards show their stage, a two-line preview of local task details, and the chosen build, test and review crew on unfinished tasks. Current activity and review evidence stay alongside those assignments. Click a task title to open its detail panel on the right; the board keeps its filters and scroll position underneath. On narrow windows the panel fills the screen. **Back to the board** or Escape closes it and returns keyboard focus to the card. Escape inside an assignment menu closes that menu first.
+
+The panel brings together the task brief, current activity, proof, assignments and the task's path across the board. For GitHub tasks, **Open on GitHub** leads to the full description and acceptance criteria. Missing test or review evidence is shown explicitly. Choosing an assistant still starts nothing; the existing Start confirmation shows the exact task before launching it.
+
 **Your own cards.** **New card** under **Ideas** writes down anything you want done: a title, details, and a project if you like. It needs no GitHub, and GitHub never sees it. Each card has a name, such as `roost-7`. A session or a pull request belongs to it when its branch or its title has that name, such as `roost-7-print-labels`. **Copy the task** gives your details and that branch. A card for a project takes only work from that project.
 
 Your card is done when its pull request merges and no other one for it is open. That is found for a week after the merge. For everything else, open the card and choose **Mark as done**. A finished card leaves the board the next day. You can also change a card or delete it there.
