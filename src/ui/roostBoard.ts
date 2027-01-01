@@ -119,7 +119,7 @@ export function newPull(card: RoostCard, b: RoostBranch): string {
   return `https://github.com/${at(b.repo)}/compare/${at(b.base)}...${at(b.name)}?quick_pull=1&title=${encodeURIComponent(card.title)}&body=${encodeURIComponent(body)}`;
 }
 
-const slug = (title: string) => title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32).replace(/-$/, "");
+export const slug = (title: string) => title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32).replace(/-$/, "");
 
 const HOW = {
   test: "Test it by using it. Run it, and try to show that it doesn't do what was asked: unusual input, the steps around it, and what worked before.",
@@ -127,14 +127,18 @@ const HOW = {
 } as const;
 
 /** What the person wrote on their own card. */
-const wish = (card: RoostCard) => [card.title, card.note].filter(Boolean).join("\n\n");
+export const wish = (card: RoostCard) => [card.title, card.note].filter(Boolean).join("\n\n");
 
 /** How one that isn't on this Mac can tell Roost that it waits (roost/status.rs). */
 function askHow(who: Hand[]): string {
-  const name = who.length === 1 ? who[0].key : "YOUR-NAME";
+  const one = who.length === 1;
+  return statusHow(one ? who[0].key : "YOUR-NAME", one ? "" : "Put your own name in place of YOUR-NAME, such as `codex` or `claude`. ");
+}
+
+export function statusHow(name: string, fill = ""): string {
   return [
     `If you can't go on without my answer once the pull request is open, ask me where we talk, and also leave a comment on the pull request. Its first line is exactly this:\n\n<!-- roost:status waiting ${name} -->`,
-    `${who.length === 1 ? "" : "Put your own name in place of YOUR-NAME, such as `codex` or `claude`. "}Under it, write the question in a sentence or two, without passwords or private data. When you go on without a new commit, comment \`<!-- roost:status working ${name} -->\`.`,
+    `${fill}Under it, write the question in a sentence or two, without passwords or private data. When you go on without a new commit, comment \`<!-- roost:status working ${name} -->\`.`,
   ].join("\n\n");
 }
 
@@ -178,7 +182,7 @@ export function canStart(board: RoostBoard, card: RoostCard, job: RoostStartJob 
   if (!board.canStart.length || card.work.length) return false;
   // What Roost started before can go on, also once its branch was pushed.
   const again = !!pushed(card) && card.branches.every((b) => b.name === card.started?.branch);
-  if (job === "build") return card.mine && (again || card.column === "ideas" || card.column === "ready");
+  if (job === "build") return card.mine && !card.handed && (again || card.column === "ideas" || card.column === "ready");
   const pull = card.pulls[0];
   if (card.column === "done" || !pull?.mine || !pull.commit || !(card.mine || card.kind === "pullRequest")) return false;
   return job !== "fix" || bad(pull).length > 0;

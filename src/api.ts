@@ -858,6 +858,10 @@ export interface RoostCard {
   by: { source: string; app: string }[];
   /** The session that Roost started and that is at work on it, or else the newest. */
   started: { tool: RoostStarter; job: RoostStartJob; session: string; folder: string; branch: string; running: boolean } | null;
+  /** `owner/name` on GitHub, where its work would go. */
+  repo: string | null;
+  /** The assistant in the cloud that got it, while nothing was heard. */
+  handed: { to: RoostCloud; at: number } | null;
 }
 
 export interface RoostBranch {
@@ -914,6 +918,8 @@ export interface RoostHand {
 export type RoostJob = "build" | "test" | "review";
 /** An assistant that Roost can start. */
 export type RoostStarter = "claude-code" | "codex";
+/** An assistant that works in the cloud, and that a card can be handed to (roost/hand.rs). */
+export type RoostCloud = "claude" | "chatgpt" | "grok-bot";
 /** What an assistant can be started for. Nobody is chosen for a fix. */
 export type RoostStartJob = RoostJob | "fix";
 
@@ -929,6 +935,8 @@ export interface RoostBoard {
   projects: { id: string; name: string }[];
   /** The assistants that can be started from a card. */
   canStart: RoostStarter[];
+  /** The assistants in the cloud that can get a card. */
+  canHand: RoostCloud[];
 }
 
 /** A copy of a project that a start made, and that is still there. */
@@ -4481,6 +4489,11 @@ export const api = {
   roostStartPlan: (card: string, job: RoostStartJob, tool: RoostStarter) => invoke<RoostPlan>("roost_start_plan", { card, job, tool }),
   /** Starts it, if this plan is still what would happen. */
   roostStart: (plan: RoostPlan) => invoke<void>("roost_start", { plan }),
+  /** Writes down who the person takes a card to. It starts nothing. */
+  roostHand: (card: string, to: RoostCloud) => invoke<void>("roost_hand", { card, to }),
+  roostHandBack: (card: string) => invoke<void>("roost_hand_back", { card }),
+  roostHands: () => invoke<{ id: RoostCloud; on: boolean }[]>("roost_hands"),
+  roostSetHand: (id: RoostCloud, on: boolean) => invoke<void>("roost_set_hand", { id, on }),
   roostStop: (session: string) => invoke<void>("roost_stop", { session }),
   roostCopies: () => invoke<RoostCopy[]>("roost_copies"),
   /** Refuses while somebody is there, or when something isn't committed. */

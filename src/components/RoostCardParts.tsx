@@ -8,6 +8,7 @@ import { cssVar, typeScale } from "../design/tokens";
 import { duration } from "../ui/activityFeed";
 import { ago, birdName, canOpen, yesWord } from "../ui/roost";
 import { newPull, proof, pushed, waits } from "../ui/roostBoard";
+import { handedLine } from "../ui/roostHand";
 import { RoostAskButton } from "./RoostAsk";
 import { Step } from "./RoostNeeds";
 import { RoostToken } from "./RoostToken";
@@ -58,6 +59,13 @@ export function CardLine({ card, now }: { card: RoostCard; now: number }) {
     return (
       <Box component="p" sx={{ m: 0, fontSize: typeScale.small, lineHeight: 1.4, overflowWrap: "anywhere", color: cssVar.label2 }}>
         No pull request yet. The last commit on {branch.name} was {duration(branch.at, now)} ago.
+      </Box>
+    );
+  }
+  if (card.handed && !wait && !card.work.length) {
+    return (
+      <Box component="p" sx={{ m: 0, fontSize: typeScale.small, lineHeight: 1.4, color: cssVar.label2 }}>
+        {handedLine(card.handed, now)}
       </Box>
     );
   }

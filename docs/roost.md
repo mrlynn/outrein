@@ -4,7 +4,7 @@
 
 It shows Outrein's own work, Claude Code's and Codex's sessions and your pull requests on GitHub when you turn them on, and any tool that leaves [notes](#notes-from-other-tools).
 
-Preview: `?preview=1#roost`, `?preview=1#roost-board`, `?preview=1#roost-card`, `?preview=1#roost-others`, `?preview=1#roost-answer`, `?preview=1#roost-connections`, `?preview=1#roost-quiet`, `?preview=1#what-needs-me`.
+Preview: `?preview=1#roost`, `?preview=1#roost-board`, `?preview=1#roost-card`, `?preview=1#roost-others`, `?preview=1#roost-answer`, `?preview=1#roost-connections`, `?preview=1#roost-hand`, `?preview=1#roost-clouds`, `?preview=1#roost-quiet`, `?preview=1#what-needs-me`.
 
 ## Today
 
@@ -120,6 +120,26 @@ Copies take up space, in the `worktrees` folder of [Outrein's data](backup.md). 
 
 The branch and its commits stay in your project. Files that Git ignores go, such as installed packages and a local `.env`. The next **Start** on that card makes a new copy from the newest `main`, on a new branch.
 
+### Handing a card to the cloud
+
+Claude, ChatGPT and Grok Bot can work on their own computers, where Roost can't start or see them. You can still send them there from a card. Turn each on under [Connections](#connections), with [GitHub](#github) shown. A card under **Ideas** or **Ready** then has **Hand to Claude**, **Hand to ChatGPT** or **Hand to Grok Bot** on its page.
+
+The button first shows every word the assistant will get, and where it goes. For one of your own cards, those words include its details. When you say yes, Roost copies them and opens the assistant's page:
+
+- **Claude** opens with the words and the repository filled in. If they are too long for that, paste them.
+- **ChatGPT** opens empty. Choose **Work in**, then **Cloud**, and paste them.
+- **Grok Bot** has no page to open. Paste them in its app.
+
+**Nothing starts until you send it there.** The card stays in its column and says who got it and when, with "nothing heard yet". It moves to **Working** by itself when a branch with its name, such as `claude/12-sort-seeds`, is on GitHub. **Take it back** clears the line in Roost. It doesn't stop the assistant, which you do in its own app.
+
+The rules:
+
+- It works only for your own cards and for issues you wrote, when nobody is on them yet. One of your own cards needs a project whose repository is on GitHub.
+- Only the words you saw leave your Mac, and only after your yes. The assistant gets no way to reach Roost or your Mac.
+- It has the access to GitHub that you gave it there. Roost tells it not to approve or merge, but can't hold it to that. Claude and ChatGPT are asked to open a pull request. Grok Bot is asked only to push a branch.
+- Everyone who can see the repository can see the work.
+- It doesn't count toward the two sessions that Roost starts on your Mac.
+
 ### Proof
 
 Testing and reviewing are two jobs. Testing means using the change and trying to show that it doesn't work. Reviewing means reading it. They find different mistakes, so it helps to give them to two assistants, neither of them the one that built it.
@@ -172,7 +192,9 @@ While the board is on screen, it asks GitHub about issues once a minute. The ans
 
 One page for every source: whether it is shown, when it was last heard, and what it shares. **Turn off** there means that nothing from it is read any more. For a tool that isn't set up yet, the page lists the steps. Outrein's own work is always shown.
 
-**Add another tool** copies instructions to paste to any assistant that can write files on this Mac. With them, it leaves [notes](#notes-from-other-tools) and gets a perch of its own. It is listed under Connections once it has left one, and can be turned off like the rest. An assistant that runs somewhere else can't join yet.
+**Add another tool** copies instructions to paste to any assistant that can write files on this Mac. With them, it leaves [notes](#notes-from-other-tools) and gets a perch of its own. It is listed under Connections once it has left one, and can be turned off like the rest. An assistant that runs somewhere else can't leave notes.
+
+**In the cloud** lists the assistants you can [hand cards to](#handing-a-card-to-the-cloud), all off until you turn them on, and what to set up on their side. For Grok Bot, it copies instructions to paste there once.
 
 To set up:
 
@@ -297,6 +319,8 @@ Outrein's part comes from the live jobs and `activity_log`. The time a job began
 Other tools' part is in `outside_work` (migration 61), one row for each stretch of work (`src-tauri/src/roost/outside.rs`). `tools.rs` finds the tools and adds the plugins. `claude.rs` puts Claude Code's list and notes together. The note starts a wait and the list ends it, because Claude Code runs no hook when you say no. When the list can't be read for a minute, its open work turns to not heard from. `codex.rs` does the same for Codex, where the notes say everything and the list only fills in. For threads that Roost started, `server.rs` asks Codex's background server instead, because Codex runs the plugin's hooks only once you allow them. `github.rs` keeps the last answer from GitHub in memory.
 
 `roost_board` puts the same work on cards (`src-tauri/src/roost/board.rs`), with the issues it asks GitHub for. `cards` decides the column and what belongs together. The cards under Ready are in `board_ready` (migration 62), and the assistants that were chosen in `board_crew` (migration 63). `src/ui/roostBoard.ts` works out what each card says.
+
+`hand.rs` decides which cards can be handed to the cloud. Who got a card and when is added to the card's history (`roost_history`), and so is its end, when a branch or a pull request appears. The switches are the settings `roost_hand:<assistant>`. `src/ui/roostHand.ts` writes the words.
 
 `alerts.rs` decides which waits are told, and keeps the list for the menu bar. The loop that watches the live jobs asks it every 2 seconds and sends `roost-waiting` to the window, which shows the notification. The switches are the settings `roost_alert:<source>`.
 

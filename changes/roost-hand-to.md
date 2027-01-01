@@ -1,0 +1,1 @@
+- **Hand a card to an assistant in the cloud.** **Hand to Claude**, **ChatGPT** or **Grok Bot** on a card shows every word it will get, copies them and opens its page. You send them there. The card says who got it, and moves by itself when the work appears on GitHub. Turn each on under **Connections**.

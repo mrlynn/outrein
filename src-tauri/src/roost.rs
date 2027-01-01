@@ -16,6 +16,7 @@ pub mod branches;
 pub mod claude;
 pub mod codex;
 pub mod github;
+pub mod hand;
 pub mod notes;
 pub mod outside;
 pub mod own;

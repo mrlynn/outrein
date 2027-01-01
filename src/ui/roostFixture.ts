@@ -94,7 +94,7 @@ export const ROOST_WORK: RoostWork[] = [
 
 const card = (c: Partial<RoostCard> & Pick<RoostCard, "id" | "column" | "title">): RoostCard => {
   const number = c.number === undefined ? Number(c.id.split("#")[1]) : c.number;
-  return { kind: "issue", note: "", mine: true, started: null, number, link: number === null || c.kind === "own" ? null : `https://github.com/you/repo/issues/${number}`, projectId: null, projectName: null, pulls: [], branches: [], work: [], by: [], ...c };
+  return { kind: "issue", note: "", mine: true, started: null, number, link: number === null || c.kind === "own" ? null : `https://github.com/you/repo/issues/${number}`, projectId: null, projectName: null, pulls: [], branches: [], work: [], by: [], repo: c.kind !== "own" ? "you/repo" : c.projectId ? "you/seeds" : null, handed: null, ...c };
 };
 const CLAUDE = { source: "claude-code", app: "Claude Code" };
 const CODEX = { source: "codex", app: "Codex" };
@@ -153,6 +153,7 @@ export const ROOST_BOARD: RoostBoard = {
     { card: "you/seeds#33", job: "test", who: ["claude-code"] },
   ],
   canStart: ["claude-code"],
+  canHand: [],
   projects: [
     { id: GARDEN.projectId, name: GARDEN.projectName },
     { id: SITE.projectId, name: SITE.projectName },
@@ -203,4 +204,11 @@ export const ROOST_BOARD_ASKS: RoostBoard = {
     }),
     ...ROOST_BOARD.cards,
   ],
+};
+
+/** Cards can go to the cloud, and one went. */
+export const ROOST_BOARD_HANDED: RoostBoard = {
+  ...ROOST_BOARD,
+  canHand: ["claude", "chatgpt", "grok-bot"],
+  cards: [card({ id: "you/seeds#37", column: "ready", title: "Sort by sowing date", ...GARDEN, handed: { to: "claude", at: at(14, 5) } }), ...ROOST_BOARD.cards],
 };

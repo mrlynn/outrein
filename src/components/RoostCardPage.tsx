@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
 import ArrowBack from "@mui/icons-material/ArrowBackRounded";
-import type { RoostBoard, RoostCard, RoostJob, RoostPull } from "../api";
+import type { RoostBoard, RoostCard, RoostCloud, RoostJob, RoostPull } from "../api";
 import { GardenGate } from "../art/GardenGate";
 import { cssVar, layout, radius, typeScale } from "../design/tokens";
 import { duration } from "../ui/activityFeed";
 import { STARTER, starter, canStart, chosen, place, proof, pushed, task, waits, way, type Step } from "../ui/roostBoard";
+import { CLOUD, canHand, free } from "../ui/roostHand";
 import { RemoveCopy } from "./RoostCopies";
 import { RoostCardDialog, type Draft } from "./RoostCardDialog";
 import { CardActions, CardLine, CrewPicker, Faces, ProofMark, verdict, type CardDoes } from "./RoostCardParts";
@@ -123,7 +124,7 @@ function Way({ steps }: { steps: Step[] }) {
 }
 
 /** One card: what it waits for, who works on it, and its way across the board. */
-export function RoostCardPage({ card, board, problem, onReady, onChoose, own, onStart, onSession, onGone, onBack, ...does }: CardDoes & {
+export function RoostCardPage({ card, board, problem, onReady, onChoose, own, onStart, onHand, onHandBack, onSession, onGone, onBack, ...does }: CardDoes & {
   card: RoostCard;
   board: RoostBoard;
   problem: string | null;
@@ -134,6 +135,10 @@ export function RoostCardPage({ card, board, problem, onReady, onChoose, own, on
   own?: { onSave: (d: Draft) => Promise<string | null>; onDone: (done: boolean) => void; onDelete: () => void };
   /** Opens the Start screen. */
   onStart: (job: RoostJob) => void;
+  /** Shows what an assistant in the cloud would get. */
+  onHand: (to: RoostCloud) => void;
+  /** Nobody in the cloud has it any more. */
+  onHandBack?: () => void;
   /** Opens the session Roost started before. */
   onSession?: () => void;
   /** Its copy was removed. */
@@ -144,6 +149,7 @@ export function RoostCardPage({ card, board, problem, onReady, onChoose, own, on
   const [copied, setCopied] = useState("");
   const wait = waits(card);
   const pull = card.pulls[0];
+  const clouds = canHand(board, card);
   const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => setCopied("Copied. Paste it to the assistant."), () => setCopied("Couldn't copy it."));
   return (
     <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
@@ -203,10 +209,18 @@ export function RoostCardPage({ card, board, problem, onReady, onChoose, own, on
           </Dialog>
         )}
         {problem && <ErrorState>{problem}</ErrorState>}
-        {(card.work.length > 0 || card.pulls.length > 0 || pushed(card)) && (
+        {(card.work.length > 0 || card.pulls.length > 0 || pushed(card) || card.handed) && (
           <Box component="section" aria-label="Now" sx={{ ...PANEL, display: "flex", flexDirection: "column", gap: 1, ...(wait && { bgcolor: cssVar.lampSoft, boxShadow: `inset 0 0 0 1px ${cssVar.lampMark}` }) }}>
             <CardLine card={card} now={does.now} />
             <CardActions card={card} {...does} />
+            {card.handed && onHandBack && (
+              <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.5 }}>
+                <Button size="small" onClick={onHandBack} sx={{ ml: -1, px: 1 }}>
+                  Take it back
+                </Button>
+                <Typography sx={NOTE}>That only clears it here. Stop {CLOUD[card.handed.to].name} in its own app.</Typography>
+              </Box>
+            )}
           </Box>
         )}
         {pull && (pull.proofs.length > 0 || pull.look.length > 0) && <Proof pull={pull} board={board} now={does.now} onLink={does.onLink} />}
@@ -231,6 +245,20 @@ export function RoostCardPage({ card, board, problem, onReady, onChoose, own, on
               <Button variant="contained" onClick={() => onStart("build")} sx={{ mt: 1.5 }}>
                 Start {STARTER[starter(board, card, "build")]}
               </Button>
+            )}
+            {clouds.length > 0 && (
+              <Box role="group" aria-label="Hand it over" sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, mt: 1.5 }}>
+                {clouds.map((to) => (
+                  <Button key={to} variant="outlined" size="small" onClick={() => onHand(to)}>
+                    Hand to {CLOUD[to].name}
+                  </Button>
+                ))}
+              </Box>
+            )}
+            {board.github === "on" && free(card) && !clouds.length && (
+              <Typography sx={{ ...NOTE, mt: 1 }}>
+                {card.repo ? "You can hand it to an assistant in the cloud too, once you turn that on under Connections." : "To hand it to an assistant in the cloud, give it a project whose repository is on GitHub."}
+              </Typography>
             )}
             {card.started && !card.started.running && (
               <Box sx={{ mt: 1.5 }}>

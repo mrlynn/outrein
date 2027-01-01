@@ -3713,6 +3713,44 @@ fn start_plan(
     roost::start::plan(&state.db.lock().unwrap(), found, job, tool)
 }
 
+/// Writes down that the person takes a card to an assistant in the cloud. It
+/// starts nothing: they send the words themselves.
+#[tauri::command]
+async fn roost_hand(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    card: String,
+    to: String,
+) -> AppResult<()> {
+    if window.label() != "main" {
+        return Err(AppError::Other("Hand it over from Roost.".into()));
+    }
+    on_worker(app, move |state| {
+        let board = board_now(state, chrono::Utc::now().timestamp_millis())?;
+        let found = board.cards.iter().find(|c| c.id == card);
+        let found = found.ok_or_else(|| AppError::Other("That card is gone.".into()))?;
+        roost::hand::hand(&state.db.lock().unwrap(), found, &to)
+    })
+    .await
+}
+
+/// The card waits for nobody in the cloud any more.
+#[tauri::command]
+fn roost_hand_back(state: State<'_, AppState>, card: String) -> AppResult<()> {
+    let now = chrono::Utc::now().timestamp_millis();
+    roost::store::end_handover(&state.db.lock().unwrap(), &card, now)
+}
+
+#[tauri::command]
+fn roost_hands(state: State<'_, AppState>) -> AppResult<Vec<roost::hand::Choice>> {
+    roost::hand::choices(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+fn roost_set_hand(state: State<'_, AppState>, id: String, on: bool) -> AppResult<()> {
+    roost::hand::choose(&state.db.lock().unwrap(), &id, on)
+}
+
 /// Starts an assistant on a card. `plan` is what the person just saw, and when
 /// it isn't what would happen now, nothing starts.
 #[tauri::command]
@@ -9559,6 +9597,10 @@ pub fn run() {
             roost_choose_crew,
             roost_save_card,
             roost_start_plan,
+            roost_hand,
+            roost_hand_back,
+            roost_hands,
+            roost_set_hand,
             roost_start,
             roost_stop,
             roost_copies,

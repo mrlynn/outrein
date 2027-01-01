@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Box, Button, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
-import { api, type ActivityNeed, type ActivityRecord, type Job, type RoostBoard as Board, type RoostCopy, type RoostPlan, type RoostTool, type RoostWork } from "../api";
+import { api, type ActivityNeed, type ActivityRecord, type Job, type RoostBoard as Board, type RoostCloud, type RoostCopy, type RoostPlan, type RoostTool, type RoostWork } from "../api";
 import { PipScene } from "../art/PipScene";
 import { RoostBranch } from "../art/RoostBranch";
 import { cssVar, layout, radius, typeScale } from "../design/tokens";
@@ -256,6 +256,8 @@ export function RoostView({
   board,
   openCard,
   plan,
+  hand,
+  clouds,
   copies,
   onOpen,
   onOpenProject,
@@ -274,6 +276,8 @@ export function RoostView({
   openCard?: string;
   /** Opens the board with this Start screen. For previews. */
   plan?: RoostPlan;
+  hand?: { card: string; to: RoostCloud };
+  clouds?: RoostCloud[];
   /** Made-up copies, for previews. */
   copies?: RoostCopy[];
   onOpen: (work: RoostWork) => void;
@@ -357,7 +361,7 @@ export function RoostView({
   };
 
   if (all) return <ActivityView active={active} {...history} onBack={() => setAll(false)} />;
-  if (connections) return <RoostConnections {...shows} heard={heard} folder={fixture && "~/Library/Application Support/com.outrein.app/roost/notes"} copies={copies ?? (fixture && [])} now={now} onBack={() => setConnections(false)} />;
+  if (connections) return <RoostConnections {...shows} heard={heard} folder={fixture && "~/Library/Application Support/com.outrein.app/roost/notes"} copies={copies ?? (fixture && [])} clouds={clouds ?? (fixture && [])} now={now} onBack={() => setConnections(false)} />;
   const views = (
     <ViewSwitch
       value={view}
@@ -369,7 +373,7 @@ export function RoostView({
   );
   if (view === "board") {
     return (
-      <RoostBoard fixture={board} openCard={openCard} plan={plan} at={at} active={active} views={views} problem={error ?? miss} note={note} busy={busy} onOpen={open} onAnswer={answer} onConnections={() => setConnections(true)}>
+      <RoostBoard fixture={board} openCard={openCard} plan={plan} hand={hand} at={at} active={active} views={views} problem={error ?? miss} note={note} busy={busy} onOpen={open} onAnswer={answer} onConnections={() => setConnections(true)}>
         <RoostToolsAsk {...shows} />
         <RoostToolsLines {...shows} heard={heard} onMore={() => setConnections(true)} />
       </RoostBoard>
