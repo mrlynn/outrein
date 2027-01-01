@@ -1,5 +1,5 @@
 /** What Roost shows, worked out from the flat list of work every source gives. */
-import type { RoostWork } from "../api";
+import type { RoostAlert, RoostWork } from "../api";
 import { duration } from "./activityFeed";
 
 const HOUR = 3_600_000;
@@ -219,3 +219,13 @@ export function spanLabel(s: Span): string {
 }
 
 export const hourLabel = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric" });
+
+/** What notifications say. Several at once become one. */
+export function alertNotices(alerts: RoostAlert[]): { title: string; body: string; chatId?: string }[] {
+  const line = (a: RoostAlert) => [a.title, a.project].filter(Boolean).join(" · ");
+  if (alerts.length > 2) {
+    const from = [...new Set(alerts.map((a) => a.from))];
+    return [{ title: `${alerts.length} things need you`, body: from.join(", ") }];
+  }
+  return alerts.map((a) => ({ title: `${a.from} needs you`, body: line(a), ...(a.chatId ? { chatId: a.chatId } : {}) }));
+}

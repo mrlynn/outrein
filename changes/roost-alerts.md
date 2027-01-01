@@ -1,0 +1,1 @@
+- **Roost tells you when an assistant waits.** When Claude Code, Codex, one of your assistants or any tool that Roost shows begins to wait for you, you get a notification, and Pip's menu lists the sessions of other tools under Needs You. Choose which ones may under Roost's Connections.

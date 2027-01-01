@@ -440,7 +440,9 @@ fn tray_menu<R: Runtime>(
     };
     // Needs You: answer an ask right here, or open the chat for a review.
     let asks = crate::menubar::asks(app);
-    if !asks.is_empty() {
+    // The sessions of other tools come after, and lead to their own window.
+    let elsewhere = crate::roost::alerts::elsewhere();
+    if !asks.is_empty() || !elsewhere.is_empty() {
         menu.append(&label("tray:needs", "Needs You")?)?;
         for a in asks.iter().take(3) {
             let text = format!("{}\t{}", a.label, title_of(&a.conversation_id));
@@ -465,6 +467,20 @@ fn tray_menu<R: Runtime>(
             menu.append(&item(
                 "tray:open".into(),
                 &format!("{} more…", asks.len() - 3),
+            )?)?;
+        }
+        for w in elsewhere.iter().take(3) {
+            let title: String = w.title.chars().take(40).collect();
+            let id = match &w.go_to {
+                Some((source, session)) => format!("tray:goto:{source}:{session}"),
+                None => "tray:go:roost".into(),
+            };
+            menu.append(&item(id, &format!("{title}\t{}", w.app))?)?;
+        }
+        if elsewhere.len() > 3 {
+            menu.append(&item(
+                "tray:go:roost".into(),
+                &format!("{} more in Roost…", elsewhere.len() - 3),
             )?)?;
         }
         menu.append(&sep()?)?;
@@ -834,6 +850,7 @@ pub fn refresh_tray<R: Runtime>(
                 "tray:new-assistant" => window_command(app, "new-assistant"),
                 "tray:settings" => window_command(app, "settings"),
                 "tray:sleep" => window_command(app, "go-to-sleep"),
+                "tray:go:roost" => window_command(app, "go-roost"),
                 "tray:go:journal" => window_command(app, "go-journal"),
                 "tray:go:releases" => window_command(app, "see-releases"),
                 "tray:go:models" => window_command(app, "settings-models"),
@@ -850,6 +867,21 @@ pub fn refresh_tray<R: Runtime>(
                         if let Some(state) = app.try_state::<crate::AppState>() {
                             crate::stop_chat(&state, chat);
                         }
+                    } else if let Some((source, session)) = id
+                        .strip_prefix("tray:goto:")
+                        .and_then(|rest| rest.split_once(':'))
+                    {
+                        let (app, source, session) =
+                            (app.clone(), source.to_string(), session.to_string());
+                        tauri::async_runtime::spawn(async move {
+                            // Roost says what it knows when the window can't be found.
+                            if crate::go_to_work(app.clone(), source, session)
+                                .await
+                                .is_err()
+                            {
+                                window_command(&app, "go-roost");
+                            }
+                        });
                     } else if let Some(who) = id.strip_prefix("tray:who:") {
                         show_with(app, who);
                     } else if let Some(key) = id.strip_prefix("tray:model:") {

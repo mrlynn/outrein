@@ -37,7 +37,14 @@ export function useRoostTools(active: boolean, often: boolean, fixture?: RoostTo
     await look();
     setBusy(null);
   };
-  return { tools, busy, error, choose };
+  const tell = async (id: string, on: boolean) => {
+    setTools((all) => all.map((t) => (t.id === id ? { ...t, alerts: on } : t)));
+    if (fixture) return;
+    setError(null);
+    await api.roostSetAlerts(id, on).catch((e) => setError(String(e).replace(/^Error: /, "")));
+    await look();
+  };
+  return { tools, busy, error, choose, tell };
 }
 
 export type Tools = ReturnType<typeof useRoostTools>;

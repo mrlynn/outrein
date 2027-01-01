@@ -270,7 +270,8 @@ fn signals<R: Runtime>(app: &AppHandle<R>) -> Signals {
     if let Some(state) = app.try_state::<crate::AppState>() {
         s.needs = state.pending.lock().unwrap().len()
             + state.reviews.lock().unwrap().len()
-            + state.plans.lock().unwrap().len();
+            + state.plans.lock().unwrap().len()
+            + crate::roost::alerts::elsewhere().len();
         s.working = state
             .running
             .lock()

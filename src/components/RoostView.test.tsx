@@ -11,6 +11,7 @@ const calls = {
   activityFeed: vi.fn(() => Promise.resolve(EMPTY_FEED)),
   roostTools: vi.fn(() => Promise.resolve([] as RoostTool[])),
   roostSetTool: vi.fn((_id: string, _on: boolean) => Promise.resolve()),
+  roostSetAlerts: vi.fn((_id: string, _on: boolean) => Promise.resolve()),
   roostNotesFolder: vi.fn(() => Promise.resolve("/data/roost/notes")),
   roostGoTo: vi.fn((_source: string, _session: string) => Promise.resolve()),
   respondToolCall: vi.fn(() => Promise.resolve()),
@@ -155,6 +156,22 @@ describe("Roost", () => {
     expect(calls.roostSetTool).toHaveBeenCalledWith("robin", false);
     await userEvent.click(screen.getByRole("button", { name: "Back to Roost" }));
     expect(screen.getByText("A quiet day so far")).toBeTruthy();
+  });
+
+  it("lets the person choose which tools may notify, and says when notifications are off", async () => {
+    calls.roostFeed.mockResolvedValue([]);
+    calls.roostTools.mockResolvedValue(ROOST_TOOLS_MIXED);
+    render(<RoostView {...handlers()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Connections" }));
+    expect(screen.getAllByRole("switch")).toHaveLength(1);
+    expect(screen.queryByText(/Notifications are off/)).toBeNull();
+    await userEvent.click(screen.getByRole("switch", { name: "Notify me when Claude Code waits for me" }));
+    expect(calls.roostSetAlerts.mock.calls).toEqual([["claude-code", false]]);
+    await userEvent.click(screen.getByRole("button", { name: "Back to Roost" }));
+    localStorage.setItem("outrein.notifyWhenDone", "false");
+    await userEvent.click(screen.getByRole("button", { name: "Connections" }));
+    expect(screen.getByText(/Notifications are off/)).toBeTruthy();
+    localStorage.removeItem("outrein.notifyWhenDone");
   });
 
   it("copies instructions that name this Mac's folder", async () => {

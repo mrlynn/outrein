@@ -3868,6 +3868,34 @@ fn outside_work(
     Ok(work)
 }
 
+/// What began to wait and is worth telling. The menu bar gets its list too.
+fn tell_waits(
+    state: &AppState,
+    live: &[activity::View],
+    teller: &mut roost::alerts::Teller,
+) -> AppResult<Vec<roost::alerts::Alert>> {
+    let now = chrono::Utc::now().timestamp_millis();
+    let conn = state.db.lock().unwrap();
+    let mut waits = outside_work(state, &conn, now)?;
+    waits.retain(|w| w.stage == roost::Stage::Waiting);
+    if roost::alerts::keep(&waits) {
+        menubar::changed();
+    }
+    let mut wanted = Vec::new();
+    for w in waits {
+        if roost::alerts::wanted(&conn, &w.source)? {
+            wanted.push(w);
+        }
+    }
+    // Of Outrein's own work, what is going now and stands still.
+    let own = roost::outrein(&conn, live, now)?;
+    wanted.extend(
+        own.into_iter()
+            .filter(|w| live.iter().any(|j| j.id == w.id)),
+    );
+    Ok(teller.due(&wanted, now))
+}
+
 /// Which other assistants are on this Mac, and which of them Roost shows.
 #[tauri::command]
 async fn roost_tools(app: tauri::AppHandle) -> AppResult<Vec<roost::tools::Status>> {
@@ -3883,6 +3911,12 @@ async fn roost_tools(app: tauri::AppHandle) -> AppResult<Vec<roost::tools::Statu
         Ok(all)
     })
     .await
+}
+
+/// Whether the person is told when work of `id` begins to wait.
+#[tauri::command]
+fn roost_set_alerts(state: State<'_, AppState>, id: String, on: bool) -> AppResult<()> {
+    roost::alerts::want(&state.db.lock().unwrap(), &id, on)
 }
 
 /// The folder where any tool can leave notes for Roost.
@@ -3929,13 +3963,22 @@ async fn roost_set_tool(app: tauri::AppHandle, id: String, on: bool) -> AppResul
 /// Brings forward the app that another tool's session runs in.
 #[tauri::command]
 async fn roost_go_to(app: tauri::AppHandle, source: String, session: String) -> AppResult<()> {
-    let dir = app.state::<AppState>().data_dir.clone();
-    let id = session.clone();
-    let ours = on_worker(app, move |state| {
-        roost::start::of(&state.db.lock().unwrap(), &id)
-    });
+    go_to_work(app, source, session).await
+}
+
+/// The window and the menu bar lead to a session the same way.
+pub(crate) async fn go_to_work<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    source: String,
+    session: String,
+) -> AppResult<()> {
+    let (dir, ours) = {
+        let state = app.state::<AppState>();
+        let ours = roost::start::of(&state.db.lock().unwrap(), &session)?;
+        (state.data_dir.clone(), ours)
+    };
     // It runs without a window, so it gets one.
-    if let Some(s) = ours.await?.filter(|s| s.tool == source) {
+    if let Some(s) = ours.filter(|s| s.tool == source) {
         return roost::start::show(&dir, &s).await;
     }
     roost::tools::go_to(&dir, &source, &session).await
@@ -8812,6 +8855,7 @@ pub fn run() {
             listen::notes::after_quitting(&state.db.lock().unwrap())?;
             {
                 let handle = app.handle().clone();
+                let mut teller = roost::alerts::Teller::new(chrono::Utc::now().timestamp_millis());
                 std::thread::spawn(move || loop {
                     std::thread::sleep(std::time::Duration::from_secs(2));
                     let Some(state) = handle.try_state::<AppState>() else {
@@ -8821,6 +8865,10 @@ pub fn run() {
                     let finished = activity_log::sync(&state.db.lock().unwrap(), &now.jobs).unwrap_or_default();
                     if !finished.is_empty() {
                         let _ = handle.emit("activity-finished", &finished);
+                    }
+                    let due = tell_waits(&state, &now.jobs, &mut teller).unwrap_or_default();
+                    if !due.is_empty() {
+                        let _ = handle.emit("roost-waiting", &due);
                     }
                 });
             }
@@ -9356,6 +9404,7 @@ pub fn run() {
             roost_delete_card,
             roost_tools,
             roost_set_tool,
+            roost_set_alerts,
             roost_notes_folder,
             roost_go_to,
             activity_seen,

@@ -11,7 +11,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::json;
 
-use super::{claude, notes};
+use super::{alerts, claude, notes};
 use crate::db;
 use crate::error::{AppError, AppResult};
 
@@ -43,6 +43,8 @@ pub struct Status {
     pub last: Option<i64>,
     /// It joined by leaving notes. Outrein has no code of its own for it.
     pub reports: bool,
+    /// The person is told when its work begins to wait.
+    pub alerts: bool,
 }
 
 /// When any work of `source` was last seen.
@@ -124,6 +126,7 @@ impl Tool {
             heard,
             last: last_heard(conn, self.id())?,
             reports: false,
+            alerts: alerts::wanted(conn, self.id())?,
         })
     }
 
