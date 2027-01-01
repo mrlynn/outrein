@@ -83,6 +83,17 @@ export function inColumn(cards: RoostCard[], column: Column): RoostCard[] {
 export const withHands = (board: RoostBoard, picked: string[]) =>
   picked.length ? board.cards.filter((c) => about(board, c).some((h) => picked.includes(h.key))) : board.cards;
 
+/** The cards with all these words in their title, or with this number: `217`, `#217`, `roost-7`. */
+export function matching(cards: RoostCard[], query: string): RoostCard[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return cards;
+  return cards.filter((c) => {
+    const title = c.title.toLowerCase();
+    const numbers = [c.number, ...c.pulls.map((p) => p.number)];
+    return words.every((w) => title.includes(w) || numbers.some((n) => n !== null && w.replace(/^#/, "") === String(n)) || (c.kind === "own" && w === c.id));
+  });
+}
+
 const KIND = { issue: "Issue", own: "Card", pullRequest: "Pull request", session: "" } as const;
 
 export const place = (c: RoostCard) =>

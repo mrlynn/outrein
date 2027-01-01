@@ -44,6 +44,8 @@ Cards move by themselves, except between **Ideas** and **Ready**. Roost never ch
 
 A card that needs you turns amber and goes to the top of its column. You can answer there, as on Today. Pick one or more assistants above the board to see only the cards they are on.
 
+**Finding a card.** A column shows its first eight cards, and **Show all** shows the rest. **Find a card** above the board searches every column for a title or a number, such as `217`.
+
 **Your own cards.** **New card** under **Ideas** writes down anything you want done: a title, details, and a project if you like. It needs no GitHub, and GitHub never sees it. Each card has a name, such as `roost-7`. A session or a pull request belongs to it when its branch or its title has that name, such as `roost-7-print-labels`. **Copy the task** gives your details and that branch. A card for a project takes only work from that project.
 
 Your card is done when its pull request merges and no other one for it is open. That is found for a week after the merge. For everything else, open the card and choose **Mark as done**. A finished card leaves the board the next day. You can also change a card or delete it there.

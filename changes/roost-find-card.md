@@ -1,0 +1,1 @@
+- **Find a card in Roost.** The board has a search box. Type a title or a number, such as `217`, and it finds the card, also when its column shows only the first eight.
