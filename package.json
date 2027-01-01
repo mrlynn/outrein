@@ -8,6 +8,7 @@
     "build": "tsc && vite build",
     "test": "vitest run",
     "check": "node scripts/check.mjs",
+    "tidy-builds": "node scripts/tidy-builds.mjs",
     "preview": "vite preview",
     "tauri": "tauri",
     "bench": "node bench/run.mjs",
