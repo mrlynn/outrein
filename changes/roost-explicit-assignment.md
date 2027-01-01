@@ -1,0 +1,2 @@
+- Roost now requires an explicit launch choice when several agents are assigned, preserves unavailable assignments, and never silently substitutes another provider. Native profiles show their model and observe-only agents offer a copy path.
+- Launch previews include versioned assignment and capability checks so reassignment invalidates an earlier confirmation. Existing provider permissions and ownership limits remain in force.

@@ -11,6 +11,7 @@ pub mod alerts;
 pub mod answer;
 pub mod aside;
 pub mod ask;
+pub mod assignment;
 pub mod board;
 pub mod branches;
 pub mod claude;

@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OptionalExtension};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::{alerts, answer, claude, notes};
@@ -739,4 +739,82 @@ mod tests {
         assert_eq!(app_of(ps, 91), None);
         assert_eq!(app_of(ps, 5), None);
     }
+}
+
+/// Internal v1 adapter advertisement. Capabilities describe existing paths;
+/// availability is a probe result, never permission or proof of completion.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Capability {
+    pub version: u32,
+    pub agent_id: String,
+    pub adapter_id: String,
+    pub enabled: bool,
+    pub availability: String,
+    pub start_jobs: Vec<String>,
+    pub observe: bool,
+    pub open_session: bool,
+    pub stop_owned: bool,
+    pub resume_owned: bool,
+    pub evidence: Vec<String>,
+    pub usage: bool,
+    pub model: Option<String>,
+}
+
+pub fn capabilities(conn: &Connection, crew: &[super::board::Hand]) -> AppResult<Vec<Capability>> {
+    let off = super::reporters::off(conn)?;
+    crew.iter()
+        .map(|hand| {
+            let native = hand.key == "outrein" || hand.key.starts_with("outrein:");
+            let tool = Tool::from_id(&hand.key);
+            let profile = hand
+                .key
+                .strip_prefix("outrein:")
+                .map(|id| crate::profiles::get(conn, id))
+                .transpose()?
+                .flatten();
+            let enabled = native || !off.contains(&hand.key);
+            Ok(Capability {
+                version: 1,
+                agent_id: hand.key.clone(),
+                adapter_id: if native {
+                    "outrein".into()
+                } else if tool.is_some() {
+                    hand.key.clone()
+                } else {
+                    "notes".into()
+                },
+                enabled,
+                availability: if let Some(t) = tool {
+                    if t.path().is_some() {
+                        "available"
+                    } else {
+                        "unavailable"
+                    }
+                } else {
+                    "unknown"
+                }
+                .into(),
+                // Native launch is WP06. Observing a source never grants execution.
+                start_jobs: if tool.is_some() {
+                    ["build", "test", "review", "fix"]
+                        .map(String::from)
+                        .to_vec()
+                } else {
+                    Vec::new()
+                },
+                observe: true,
+                open_session: true,
+                stop_owned: tool.is_some(),
+                resume_owned: false,
+                evidence: if native {
+                    vec!["nativeChecks".into()]
+                } else {
+                    vec!["importedReports".into()]
+                },
+                usage: native,
+                model: profile.and_then(|p| p.model),
+            })
+        })
+        .collect()
 }

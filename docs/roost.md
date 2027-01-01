@@ -68,7 +68,11 @@ Everything else would be a guess, so such a session gets a card of its own. When
 
 ### Starting Claude Code or Codex
 
-With Claude Code or Codex shown under [Connections](#connections), a card under **Ideas** or **Ready** has **Start Claude Code** or **Start Codex** on its page, and under **Ready** on the card too. With both shown, the button names the one you chose for the job, and you can switch in the next step. It first shows the project, the new branch, what the assistant may do by itself and every word it will be told. Nothing starts until you press **Start** there. If the card changed in the meantime, you see it again instead.
+With Claude Code or Codex enabled under [Connections](#connections) and its command available, Roost offers Start for the selected builder, tester or reviewer. A fix uses the builder assignment. If several agents are assigned—or none is assigned—choose one explicitly for this launch. Roost never substitutes another provider for an unavailable or unsupported selection. Change the role assignment first to use a different agent.
+
+Native Outrein profiles show their configured model. Direct native board launch is a separate WP06 capability; for now use **Copy the task**. Observe-only tools also keep that copy path. Disabled and missing agents stay named in assignments with an explanation. Roost roles do not change GitHub human assignees, and assignment alone starts nothing.
+
+The preview shows the project, branch, provider, permissions and every word of the task. Nothing starts until you confirm. Changes to the effective assignment or advertised capability invalidate that preview, as do changes already covered by the existing exact-plan check. Provider model selection currently follows that provider's own configuration; Roost does not claim a pinned external model.
 
 It then works in the background, in a separate copy of the project (a Git worktree) on a branch such as `outrein/roost-7-print-labels`. The copy starts from the newest `main` your Mac knows, so fetch first if that is old. Your own folder stays as it is.
 

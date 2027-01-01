@@ -42,7 +42,7 @@ export function RoostStart({ card, job, tools, first, fixture, onStarted, onClos
   job: RoostStartJob;
   /** Who can start, and who is asked about first. */
   tools: RoostStarter[];
-  first: RoostStarter;
+  first: RoostStarter | null;
   fixture?: RoostPlan;
   onStarted: () => void;
   onClose: () => void;
@@ -53,7 +53,14 @@ export function RoostStart({ card, job, tools, first, fixture, onStarted, onClos
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (fixture) return;
+    if (fixture) {
+      setPlan(fixture.tool === tool ? fixture : null);
+      return;
+    }
+    if (!tool) {
+      setPlan(null);
+      return;
+    }
     let here = true;
     setPlan(null);
     setError(null);
@@ -64,7 +71,7 @@ export function RoostStart({ card, job, tools, first, fixture, onStarted, onClos
   }, [card.id, job, tool, fixture]);
 
   const start = async () => {
-    if (!plan || fixture) return;
+    if (!plan || !tool || fixture) return;
     setBusy(true);
     setError(null);
     try {
@@ -86,11 +93,16 @@ export function RoostStart({ card, job, tools, first, fixture, onStarted, onClos
   return (
     <Dialog open onClose={() => !busy && onClose()} maxWidth="sm" fullWidth aria-labelledby="start-title">
       <DialogTitle id="start-title" sx={{ fontSize: typeScale.title2, fontWeight: 600, pb: 1.25 }}>
-        Start {STARTER[tool]}{FOR[job]}?
+        {tool ? `Start ${STARTER[tool]}${FOR[job]}?` : "Choose an agent to start"}
       </DialogTitle>
       <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-        {tools.length > 1 && (
-          <ToggleButtonGroup exclusive size="small" value={tool} disabled={busy} aria-label="Who starts" onChange={(_, to: RoostStarter | null) => to && setTool(to)}>
+        {(tools.length > 1 || !first) && (
+          <ToggleButtonGroup exclusive size="small" value={tool} disabled={busy} aria-label="Who starts" onChange={(_, to: RoostStarter | null) => {
+            if (to) {
+              setPlan(null);
+              setTool(to);
+            }
+          }}>
             {tools.map((t) => (
               <ToggleButton key={t} value={t} sx={{ px: 2 }}>
                 {STARTER[t]}
@@ -99,8 +111,8 @@ export function RoostStart({ card, job, tools, first, fixture, onStarted, onClos
           </ToggleButtonGroup>
         )}
         {error && <ErrorState>{error}</ErrorState>}
-        {!plan && !error && <Typography sx={NOTE}>Looking at the project…</Typography>}
-        {plan && (
+        {!plan && !error && <Typography sx={NOTE}>{tool ? "Looking at the project…" : "Select the agent for this launch. Assignment alone starts nothing."}</Typography>}
+        {plan && tool && (
           <>
             <Box component="ul" sx={{ m: 0, pl: 2.5, fontSize: typeScale.body, lineHeight: 1.5, "& li + li": { mt: 0.5 } }}>
               <li>{plan.copy ? "It goes on in the copy from before. Your own folder stays as it is." : "It works in a separate copy of the project. Your own folder stays as it is."}</li>
@@ -126,8 +138,8 @@ export function RoostStart({ card, job, tools, first, fixture, onStarted, onClos
         <Button autoFocus disabled={busy} onClick={onClose}>
           Cancel
         </Button>
-        <Button variant="contained" disabled={!plan || busy} onClick={() => void start()}>
-          {busy ? "Starting…" : `Start ${STARTER[tool]}`}
+        <Button variant="contained" disabled={!tool || !plan || busy} onClick={() => void start()}>
+          {busy ? "Starting…" : tool ? `Start ${STARTER[tool]}` : "Start"}
         </Button>
       </DialogActions>
     </Dialog>
