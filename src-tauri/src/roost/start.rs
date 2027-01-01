@@ -705,6 +705,18 @@ pub fn copies(conn: &Connection) -> AppResult<Vec<Copy>> {
         .collect())
 }
 
+/// A path without links. Of a folder that is gone, the part that is there is
+/// resolved, so that it still counts as inside its parent.
+fn real(path: &Path) -> PathBuf {
+    if let Ok(p) = path.canonicalize() {
+        return p;
+    }
+    match (path.parent(), path.file_name()) {
+        (Some(up), Some(name)) if !up.as_os_str().is_empty() => real(up).join(name),
+        _ => path.to_path_buf(),
+    }
+}
+
 /// Whether this copy may go, going by the tools' own lists. Says the session
 /// to end first: one that Roost started, and that is done for now.
 pub fn free(
@@ -717,7 +729,6 @@ pub fn free(
     let Some(s) = all(conn)?.into_iter().find(|s| s.folder == folder) else {
         return no("That copy is gone already.");
     };
-    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     let folder = real(Path::new(&s.folder));
     let home = real(&data_dir.join("worktrees"));
     if folder == home || !folder.starts_with(&home) {
