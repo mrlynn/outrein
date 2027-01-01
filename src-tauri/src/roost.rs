@@ -398,9 +398,7 @@ pub fn others(
         let window = r.source == notes::CLAUDE
             || note.is_some_and(|n| n.pid.is_some())
             || started.iter().any(|s| s.made(&r.source, &r.session));
-        let ask = (r.source == notes::CLAUDE
-            && stage == Stage::Waiting
-            && r.asks == claude::ASKS_PERMISSION)
+        let ask = (stage == Stage::Waiting && r.asks == claude::ASKS_PERMISSION)
             .then(|| answer::of(&r.session))
             .flatten();
         let title = match Path::new(&r.folder).file_name() {

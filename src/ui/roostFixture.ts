@@ -44,7 +44,7 @@ const codex = (w: Parameters<typeof work>[0]) => claude({ source: "codex", app: 
 const tool = (id: string, name: string, choice: RoostTool["choice"]): RoostTool => ({ id, name, found: true, choice, plugin: !!choice, heard: !!choice, last: choice ? at(14, 11) : null, reports: false, alerts: id !== "github", answers: null });
 export const ROOST_TOOLS = [tool("claude-code", "Claude Code", "on"), tool("codex", "Codex", "on"), tool("github", "GitHub", "on")];
 /** Claude Code, once its commands can be answered in Roost. */
-export const ROOST_TOOLS_ANSWERS = ROOST_TOOLS.map((t) => (t.id === "claude-code" ? { ...t, answers: true } : t));
+export const ROOST_TOOLS_ANSWERS = ROOST_TOOLS.map((t) => (t.id === "claude-code" ? { ...t, answers: true } : t.id === "codex" ? { ...t, answers: false } : t));
 /** One of each: shown, not asked yet, not here, and one that joined by itself. */
 export const ROOST_TOOLS_MIXED: RoostTool[] = [
   tool("claude-code", "Claude Code", "on"),
@@ -60,8 +60,14 @@ const pull = (w: Parameters<typeof work>[0]) =>
 /** A command of Claude Code's that can be answered in Roost. */
 export const ROOST_ASK: RoostWork = claude({
   id: "c1", title: "Session in seed-catalog", detail: "Run npm run migrate -- --dry-run", stage: "waiting", ...GARDEN, startedAt: at(12, 40), since: at(14, 2), action: "goTo",
-  ask: { id: "q1", command: "npm run migrate -- --dry-run &&\n  git diff --stat", folder: "/Users/you/code/seed-catalog", reason: "Check what the migration would change" },
+  ask: { id: "q1", command: "npm run migrate -- --dry-run &&\n  git diff --stat", folder: "/Users/you/code/seed-catalog", reason: "Check what the migration would change", outside: false },
 });
+
+/** One of Codex's, in work that was started from a card. */
+export const ROOST_ASK_CODEX: RoostWork = {
+  ...ROOST_ASK, id: "x9", source: "codex", app: "Codex", title: "Faster search", detail: "Run git push", since: at(14, 5),
+  ask: { id: "q9", command: "/bin/zsh -lc 'git push -u origin roost/faster-search'", folder: "/Users/you/code/seed-catalog-copies/faster-search", reason: "May I push the branch?", outside: true },
+};
 
 /** The same day with Claude Code, Codex and GitHub shown. */
 export const ROOST_OUTSIDE: RoostWork[] = [

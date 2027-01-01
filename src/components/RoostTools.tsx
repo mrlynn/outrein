@@ -44,12 +44,12 @@ export function useRoostTools(active: boolean, often: boolean, fixture?: RoostTo
     await api.roostSetAlerts(id, on).catch((e) => setError(String(e).replace(/^Error: /, "")));
     await look();
   };
-  /** Lets Claude Code's commands be allowed or denied in Roost. */
+  /** Lets a tool's commands be allowed or denied in Roost. */
   const answers = async (id: string, on: boolean) => {
     if (fixture) return setTools((all) => all.map((t) => (t.id === id ? { ...t, answers: on } : t)));
     setBusy(id);
     setError(null);
-    await api.roostSetAnswers(on).catch((e) => setError(String(e).replace(/^Error: /, "")));
+    await api.roostSetAnswers(id, on).catch((e) => setError(String(e).replace(/^Error: /, "")));
     await look();
     setBusy(null);
   };

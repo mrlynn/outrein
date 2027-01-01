@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoostTool } from "../api";
 import { EMPTY_FEED } from "../ui/activityFeed";
-import { ROOST_ASK, ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS_ANSWERS, ROOST_TOOLS_MIXED, ROOST_TOOLS_NEW, ROOST_WORK } from "../ui/roostFixture";
+import { ROOST_ASK, ROOST_ASK_CODEX, ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS_ANSWERS, ROOST_TOOLS_MIXED, ROOST_TOOLS_NEW, ROOST_WORK } from "../ui/roostFixture";
 
 const calls = {
   roostFeed: vi.fn(),
@@ -12,7 +12,7 @@ const calls = {
   roostTools: vi.fn(() => Promise.resolve([] as RoostTool[])),
   roostSetTool: vi.fn((_id: string, _on: boolean) => Promise.resolve()),
   roostSetAlerts: vi.fn((_id: string, _on: boolean) => Promise.resolve()),
-  roostSetAnswers: vi.fn((_on: boolean) => Promise.resolve()),
+  roostSetAnswers: vi.fn((_id: string, _on: boolean) => Promise.resolve()),
   roostAnswer: vi.fn((_id: string, _yes: boolean) => Promise.resolve()),
   roostNotesFolder: vi.fn(() => Promise.resolve("/data/roost/notes")),
   roostGoTo: vi.fn((_source: string, _session: string) => Promise.resolve()),
@@ -276,10 +276,23 @@ describe("Roost", () => {
       calls.roostTools.mockResolvedValue([{ ...ROOST_TOOLS_ANSWERS[0], answers: false }, ROOST_TOOLS_ANSWERS[1]]);
       render(<RoostView {...handlers()} />);
       await userEvent.click(await screen.findByRole("button", { name: "Connections" }));
-      const own = screen.getAllByRole("switch", { name: /allow or deny/ });
-      expect(own).toHaveLength(1);
-      await userEvent.click(own[0]);
-      expect(calls.roostSetAnswers).toHaveBeenCalledWith(true);
+      await userEvent.click(screen.getByRole("switch", { name: /allow or deny Claude Code/ }));
+      expect(calls.roostSetAnswers).toHaveBeenLastCalledWith("claude-code", true);
+      await userEvent.click(screen.getByRole("switch", { name: /allow or deny Codex/ }));
+      expect(calls.roostSetAnswers).toHaveBeenLastCalledWith("codex", true);
+    });
+
+    it("says above the buttons when a command leaves the locked copy", async () => {
+      calls.roostFeed.mockResolvedValue([ROOST_ASK]);
+      const { unmount } = render(<RoostView {...handlers()} />);
+      await screen.findByRole("button", { name: "Allow once" });
+      expect(screen.queryByText(/outside the locked copy/)).toBeNull();
+      unmount();
+      calls.roostFeed.mockResolvedValue([ROOST_ASK_CODEX]);
+      render(<RoostView {...handlers()} />);
+      const said = await screen.findByText(/outside the locked copy that Codex works in/);
+      const allow = screen.getByRole("button", { name: "Allow once" });
+      expect(said.compareDocumentPosition(allow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
   });
 });
