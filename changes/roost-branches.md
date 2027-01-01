@@ -1,0 +1,1 @@
+- **Roost sees work before there is a pull request.** When an assistant in the cloud pushes a branch named after an issue or one of your cards, the card moves to Working and says when the last commit was made. **Make a pull request** opens GitHub's form, filled in.

@@ -17,6 +17,7 @@ use rusqlite::{Connection, params};
 use serde::Serialize;
 use serde_json::Value;
 
+use super::branches::{self, Branch, CardBranch};
 use super::github::{self, Pull, address, time};
 use super::own::{self, Own};
 use super::proof::{self, Proof};
@@ -125,6 +126,9 @@ pub struct Card {
     pub project_id: Option<String>,
     pub project_name: Option<String>,
     pub pulls: Vec<CardPull>,
+    /// Its branches on GitHub, while there is no pull request. The newest
+    /// comes first.
+    pub branches: Vec<CardBranch>,
     /// The sessions at work on it now.
     pub work: Vec<Work>,
     pub by: Vec<By>,
@@ -194,6 +198,7 @@ struct Merged {
 struct Answer {
     issues: Vec<Issue>,
     merged: Vec<Merged>,
+    branches: Vec<Branch>,
 }
 
 /// When GitHub was last asked, and its last answer.
@@ -300,13 +305,20 @@ pub async fn look(folders: Vec<String>) {
         .iter()
         .map(|(k, v)| (k.as_str(), v.clone()))
         .collect();
-    let answer = match gitops::gh_path() {
-        Some(gh) => github::ask(&gh, &fields).await.and_then(|v| parse(&v)),
-        None => None,
+    let (answer, found) = match gitops::gh_path() {
+        Some(gh) => {
+            // The issues don't wait long for the branches.
+            let found = tokio::time::timeout(Duration::from_secs(20), branches::look(&gh, &repos));
+            let (answer, found) = tokio::join!(github::ask(&gh, &fields), found);
+            (answer.and_then(|v| parse(&v)), found.ok().flatten())
+        }
+        None => (None, None),
     };
     let mut last = LAST.lock().unwrap();
     last.0 = Some(Instant::now());
-    if let Some(a) = answer {
+    if let Some(mut a) = answer {
+        let before = || last.1.take().map(|(_, a)| a.branches);
+        a.branches = found.or_else(before).unwrap_or_default();
         last.1 = Some((Instant::now(), a));
     }
 }
@@ -358,7 +370,11 @@ fn parse(data: &Value) -> Option<Answer> {
         })
     });
     let merged = merged.collect();
-    Some(Answer { issues, merged })
+    Some(Answer {
+        issues,
+        merged,
+        branches: Vec::new(),
+    })
 }
 
 fn issue(n: &Value) -> Option<Issue> {
@@ -749,6 +765,7 @@ fn cards(
             project_id,
             project_name,
             pulls: Vec::new(),
+            branches: Vec::new(),
             work: Vec::new(),
             by: Vec::new(),
             started: None,
@@ -767,6 +784,27 @@ fn cards(
         proofs: p.proofs.clone(),
         rounds: proof::rounds(&p.proofs),
         look: p.look.clone(),
+    };
+    // A branch whose pull request came a moment ago is told by that.
+    let bare = |b: &&Branch| {
+        let here =
+            |repo: &str, branch: &str| repo.eq_ignore_ascii_case(&b.repo) && branch == b.name;
+        !pulls.iter().any(|p| !p.fork && here(&p.repo, &p.branch))
+            && !answer.merged.iter().any(|m| here(&m.repo, &m.branch))
+    };
+    // Work that can only be seen by its branch has begun too.
+    let begin = |c: &mut Card, mut found: Vec<&Branch>| {
+        found.sort_by_key(|b| std::cmp::Reverse(b.at));
+        for b in found {
+            let named = by(&b.authors);
+            c.by.extend(if named.is_empty() {
+                by(&b.owner().into_iter().collect::<Vec<_>>())
+            } else {
+                named
+            });
+            c.branches.push(b.shown());
+            c.column = Column::Working;
+        }
     };
     // Each card with its repository and the branches of its pull requests.
     let mut all: Vec<(Card, String, Vec<String>)> = Vec::new();
@@ -790,6 +828,7 @@ fn cards(
             project_id: o.project_id.clone(),
             project_name: o.project_name.clone(),
             pulls: Vec::new(),
+            branches: Vec::new(),
             work: Vec::new(),
             by: Vec::new(),
             started: None,
@@ -814,6 +853,11 @@ fn cards(
             } else {
                 Column::Checking
             };
+        }
+        if o.done.is_none() && c.pulls.is_empty() {
+            let found = answer.branches.iter().filter(bare);
+            let found = found.filter(|b| mine(&b.repo, &b.name, ""));
+            begin(&mut c, found.collect());
         }
         all.push((c, String::new(), Vec::new()));
     }
@@ -875,6 +919,12 @@ fn cards(
         } else {
             Column::Ideas
         };
+        if !done && open.is_empty() {
+            let found = answer.branches.iter().filter(bare);
+            let found =
+                found.filter(|b| b.repo.eq_ignore_ascii_case(&i.repo) && names(&b.name, i.number));
+            begin(&mut c, found.collect());
+        }
         let branches = open.iter().map(|l| l.branch.clone()).collect();
         all.push((c, i.repo.to_lowercase(), branches));
     }
@@ -949,6 +999,7 @@ fn cards(
                 project_id: s.work.project_id.clone(),
                 project_name: s.work.project_name.clone(),
                 pulls: Vec::new(),
+                branches: Vec::new(),
                 work: vec![s.work],
                 by: Vec::new(),
                 started: None,
@@ -1203,6 +1254,62 @@ mod tests {
         let now = chrono::Utc::now().timestamp_millis();
         own::finish(&conn, 1, false, now).unwrap();
         assert_eq!(of(&show(), "roost-1").column, Column::Ideas);
+    }
+
+    #[test]
+    fn a_branch_moves_its_card_until_there_is_a_pull_request() {
+        let conn = db::open_in_memory().unwrap();
+        own::save(&conn, None, "Labels", "", None).unwrap();
+        let own = own::list(&conn, 0).unwrap();
+        let on = |repo: &str, name: &str, at: i64, author: &str| Branch {
+            repo: repo.into(),
+            base: "main".into(),
+            name: name.into(),
+            at,
+            authors: vec![author.into()],
+        };
+        let mut a = answer(
+            json!([
+                node(1, json!({})),
+                node(2, json!({})),
+                node(3, linked(30, "OPEN", false)),
+                node(4, json!({})),
+            ]),
+            json!([]),
+        );
+        a.branches = vec![
+            on("me/garden", "1-sort", 5, "Dana"),
+            on("Me/Garden", "claude/1-sort", 9, "Claude"),
+            on("me/other", "2-sort", 9, "Claude"),
+            on("me/garden", "3-sort", 9, "Claude"),
+            on("me/garden", "work-4", 9, "Claude"),
+            on("me/garden", "codex/roost-1-labels", 9, "Dana"),
+        ];
+        let show = |pulls: &[Pull]| cards(&a, pulls, &own, vec![], &HashSet::new(), 0, &[]);
+        let all = show(&[]);
+        let one = of(&all, "me/garden#1");
+        assert_eq!(one.column, Column::Working);
+        let names: Vec<&str> = one.branches.iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(names, ["claude/1-sort", "1-sort"]);
+        assert_eq!(one.by[0].app, "Claude Code");
+        // In another repository, or with a name that says too little.
+        for id in ["me/garden#2", "me/garden#4"] {
+            assert_eq!(of(&all, id).column, Column::Ideas, "{id}");
+        }
+        let three = of(&all, "me/garden#3");
+        assert_eq!((three.column, three.branches.len()), (Column::Checking, 0));
+        // The person's commits, on a branch that says who it is for.
+        let labels = of(&all, "roost-1");
+        assert_eq!(labels.column, Column::Working);
+        assert_eq!(labels.by[0].app, "Codex");
+        // GitHub's two lists can be a minute apart.
+        let mut new = pull(40, false);
+        new.branch = "codex/roost-1-labels".into();
+        let labels = of(&show(&[new]), "roost-1");
+        assert_eq!(
+            (labels.column, labels.branches.len()),
+            (Column::Checking, 0)
+        );
     }
 
     #[test]

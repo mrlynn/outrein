@@ -1,5 +1,5 @@
 /** What Roost's board shows, worked out from its cards. */
-import type { RoostBoard, RoostCard, RoostHand as Hand, RoostJob, RoostStartJob, RoostStarter, RoostProof, RoostPull, RoostWork } from "../api";
+import type { RoostBoard, RoostBranch, RoostCard, RoostHand as Hand, RoostJob, RoostStartJob, RoostStarter, RoostProof, RoostPull, RoostWork } from "../api";
 import { duration } from "./activityFeed";
 import { WORDS, birdKey, birdName } from "./roost";
 
@@ -109,6 +109,16 @@ export function boardSummary(cards: RoostCard[], now = Date.now()): string {
   return out.join(" ") || "Cards move by themselves when an assistant starts, opens a pull request or finishes.";
 }
 
+/** The branch that shows that work on a card has begun, when nothing else does. */
+export const pushed = (card: RoostCard): RoostBranch | null => (card.pulls.length || card.work.length || card.column === "done" ? null : (card.branches[0] ?? null));
+
+/** GitHub's page for a new pull request from a branch, filled in. Nothing is made until the person says so there. */
+export function newPull(card: RoostCard, b: RoostBranch): string {
+  const at = (name: string) => name.split("/").map(encodeURIComponent).join("/");
+  const body = card.kind === "issue" ? `Closes #${card.number}` : `For card ${card.id}`;
+  return `https://github.com/${at(b.repo)}/compare/${at(b.base)}...${at(b.name)}?quick_pull=1&title=${encodeURIComponent(card.title)}&body=${encodeURIComponent(body)}`;
+}
+
 const slug = (title: string) => title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32).replace(/-$/, "");
 
 const HOW = {
@@ -157,7 +167,9 @@ export function starter(board: RoostBoard, card: RoostCard, job: RoostStartJob):
 /** Whether an assistant can be started on it. What else is missing, the Start screen says. */
 export function canStart(board: RoostBoard, card: RoostCard, job: RoostStartJob = "build"): boolean {
   if (!board.canStart.length || card.work.length) return false;
-  if (job === "build") return card.mine && (card.column === "ideas" || card.column === "ready");
+  // What Roost started before can go on, also once its branch was pushed.
+  const again = !!pushed(card) && card.branches.every((b) => b.name === card.started?.branch);
+  if (job === "build") return card.mine && (again || card.column === "ideas" || card.column === "ready");
   const pull = card.pulls[0];
   if (card.column === "done" || !pull?.mine || !pull.commit || !(card.mine || card.kind === "pullRequest")) return false;
   return job !== "fix" || bad(pull).length > 0;
@@ -178,6 +190,14 @@ export function task(card: RoostCard, job: RoostJob, who: Hand[] = []): string |
     ].join("\n\n");
   }
   if (pull) return `Please carry on with pull request ${pull.number}: ${pull.link}\n\nIt says: ${pull.detail}. Work on its own branch, and don't merge it.`;
+  const branch = pushed(card);
+  if (branch) {
+    return [
+      card.kind === "own" ? `Please carry on with card ${card.id}: ${wish(card)}` : `Please carry on with issue ${card.number}, "${card.title}": ${card.link}`,
+      `Work on it has begun on the branch \`${branch.name}\` of ${branch.repo}. Look at what is there first, and stay on that branch.`,
+      `When it is ready, open a pull request from it${card.kind === "issue" ? ` with "Closes #${card.number}" in its description` : ""}. Don't merge it.`,
+    ].join("\n\n");
+  }
   if (card.kind === "own") {
     return [
       `Please work on card ${card.id}: ${wish(card)}`,
@@ -212,7 +232,7 @@ export function way(board: RoostBoard, card: RoostCard): Step[] {
     steps.push({ text: card.kind === "own" ? "You wrote it down" : `Issue ${card.number} is open`, at: reached > 0 ? "done" : "now" });
     steps.push({ text: card.column === "ready" ? "You want it next" : "You say start", at: at(1), gate: true });
   }
-  steps.push({ text: card.column === "working" ? (going ? `${going} ${stuck ? `wait${several ? "" : "s"} for you` : `${several ? "are" : "is"} at work`}` : "Its pull request is a draft") : reached > 2 ? "The work is done" : will("build") ? `${will("build")} will build it` : "Somebody builds it", at: at(2) });
+  steps.push({ text: card.column === "working" ? (going ? `${going} ${stuck ? `wait${several ? "" : "s"} for you` : `${several ? "are" : "is"} at work`}` : pushed(card) ? "Its branch is on GitHub, without a pull request yet" : "Its pull request is a draft") : reached > 2 ? "The work is done" : will("build") ? `${will("build")} will build it` : "Somebody builds it", at: at(2) });
   if (reached > 3) steps.push({ text: "Checking is over", at: "done" });
   else {
     if (card.column === "checking" && pull) steps.push({ text: `Pull request ${pull.number}: ${pull.detail.replace(/^./, (c) => c.toLowerCase())}`, at: "now" });

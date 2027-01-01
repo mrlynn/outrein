@@ -12,6 +12,7 @@ pub mod answer;
 pub mod aside;
 pub mod ask;
 pub mod board;
+pub mod branches;
 pub mod claude;
 pub mod codex;
 pub mod github;
