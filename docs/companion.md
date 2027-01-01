@@ -2,7 +2,7 @@
 
 `outrein companion` lets another app on the same Mac ask a local model questions, get the answer back as it is written, and have it said with Pip's natural voice. It is made for small helpers, such as one that floats over your other windows and talks with you.
 
-The other app starts the command and keeps it open. They talk through the command's input and output, one JSON message per line. There is no port to open and no key to share. When the other app quits or crashes, its end of the input closes and the command stops, along with the model engine it started.
+The other app starts the command and keeps it open. They talk through the command's input and output, one JSON message per line. There is no port to open and no key to share. When the other app quits or crashes, its end of the input closes and the command stops, along with any model engine it started on its own (see "Its own engine, when it must" below).
 
 ```sh
 (echo '{"id":1,"type":"hello","version":1}'; echo '{"id":2,"type":"list"}'; sleep 5) | outrein companion
@@ -98,6 +98,6 @@ Within version 1 a message may gain a field, so ignore the ones you don't know. 
 
 - **Which model answers.** The assistant's own. Otherwise the one last used in a chat, or else the biggest one here, with the built-in engine's first. Those have to fit in a quarter of this Mac's memory, so the answer starts quickly. If none does, the smallest answers.
 - **One at a time.** Questions wait for each other, and so do sentences. Only one companion can be connected at a time. A second one waits five seconds for the first to close, then stops with an error.
-- **Its own engine.** With the built-in engine, the command starts one beside the app's, so a model can be in memory twice while both are in use. An idle model unloads after ten minutes.
+- **Its own engine, when it must.** With the built-in engine, the command looks for the one Outrein is already running and answers through that, so a model isn't loaded into memory twice. It never starts or stops that engine itself, only asks it questions. If Outrein isn't open, or its engine isn't running, the command starts one of its own, beside where Outrein's would be. An idle model unloads after ten minutes. Either way, access stays on this Mac: the engine only ever listens on `127.0.0.1`, behind the same random key Outrein wrote for its own use.
 - **Saved chats.** A chat kept with `save` is marked as a companion chat. `chats` and `load` show only those. The user's other chats in Outrein stay private to the app. Unsaved chats live only in memory and are never listed.
 - **Restoring a backup.** Quit the other app first. Like any `outrein` command, this one holds on to the data folder while it runs.
