@@ -42,7 +42,7 @@ export function RemoveCopy({ folder, branch, disabled, onGone }: { folder: strin
           <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
             {error && <ErrorState>{error}</ErrorState>}
             <Typography sx={{ ...NOTE, overflowWrap: "anywhere" }}>Everything that is committed stays in your project, on the branch {branch}.</Typography>
-            <Typography sx={NOTE}>Files that Git ignores go, such as installed packages and local settings. Claude Code can't go on with its conversation there.</Typography>
+            <Typography sx={NOTE}>Files that Git ignores go, such as installed packages and local settings. The assistant can't go on with its conversation there.</Typography>
           </DialogContent>
           <DialogActions>
             <Button autoFocus disabled={busy} onClick={() => setOpen(false)}>
@@ -75,7 +75,7 @@ export function RoostCopies({ fixture }: { fixture?: RoostCopy[] }) {
   return (
     <Box component="section" aria-label="Copies of your projects">
       <SectionHeader>Copies of your projects</SectionHeader>
-      <Typography sx={{ ...NOTE, maxWidth: 620, mb: 1.5 }}>Claude Code works in these when you start it from a card. They take up space until you remove them.</Typography>
+      <Typography sx={{ ...NOTE, maxWidth: 620, mb: 1.5 }}>Assistants work in these when you start them from a card. They take up space until you remove them.</Typography>
       {error && <ErrorState>{error}</ErrorState>}
       <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, borderRadius: `${radius.lg}px`, bgcolor: cssVar.elevated, boxShadow: cssVar.shadowCard }}>
         {copies.map((c) => (

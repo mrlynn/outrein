@@ -9,6 +9,7 @@
 //! The list also holds how each thread began. That is used to tell whether a
 //! name is only those words again, and is never kept.
 
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -17,7 +18,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-use super::notes::CODEX;
+use super::claude::{self, Session};
+use super::notes::{self, CODEX, Note, State};
+use super::outside::{self, Now, Seen};
+use super::start;
 use super::tools::Tool;
 use crate::error::AppResult;
 
@@ -114,6 +118,50 @@ pub async fn threads() -> Result<Vec<Thread>, String> {
         .ok_or_else(|| "Codex's list wasn't one Outrein can read.".into())
 }
 
+/// Keeps how the threads are that Roost started. `list` is what Codex's server
+/// has open now, and a thread that isn't there does nothing. `asked` is when
+/// the server was asked. A hook adds what a thread is waiting for.
+pub fn keep_started(
+    conn: &Connection,
+    data_dir: &Path,
+    list: &[Session],
+    notes: &[Note],
+    asked: i64,
+) -> AppResult<()> {
+    let going = outside::open_sessions(conn, CODEX)?;
+    for s in start::all(conn)? {
+        let Some(id) = s.codex() else { continue };
+        let open = list.iter().find(|l| l.session_id == id);
+        let now = match open.map(|l| l.status.as_str()) {
+            Some("busy") => Now::Working,
+            Some("waiting") => Now::Waiting,
+            _ if !going.iter().any(|g| g == id) => continue,
+            Some("failed") => Now::Over { failed: true },
+            _ => Now::Over { failed: false },
+        };
+        let note = notes.iter().find(|n| n.from == CODEX && n.id == id);
+        // What it asked is over, also when no hook said so.
+        if let Some(n) = note.filter(|n| now != Now::Waiting && n.time < asked) {
+            notes::settle(data_dir, n);
+        }
+        outside::observe(
+            conn,
+            &Seen {
+                source: CODEX,
+                app: Tool::Codex.name(),
+                session: id,
+                folder: &s.folder,
+                title: open.map_or("", |l| &l.name),
+                asks: open.map_or("", claude::asks),
+                now,
+                note: note.filter(|n| now == Now::Waiting && n.state == State::Waiting),
+            },
+            asked,
+        )?;
+    }
+    Ok(())
+}
+
 /// Puts the list beside what the hooks said.
 pub fn keep(conn: &Connection, list: &[Thread]) -> AppResult<()> {
     for t in list {
@@ -172,8 +220,6 @@ pub fn keep(conn: &Connection, list: &[Thread]) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::super::notes::tests::Temp;
-    use super::super::notes::{Note, State};
-    use super::super::outside;
     use super::*;
     use crate::db;
 

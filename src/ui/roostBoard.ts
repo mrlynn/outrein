@@ -1,5 +1,5 @@
 /** What Roost's board shows, worked out from its cards. */
-import type { RoostBoard, RoostCard, RoostHand as Hand, RoostJob, RoostStartJob, RoostProof, RoostPull, RoostWork } from "../api";
+import type { RoostBoard, RoostCard, RoostHand as Hand, RoostJob, RoostStartJob, RoostStarter, RoostProof, RoostPull, RoostWork } from "../api";
 import { duration } from "./activityFeed";
 import { WORDS, birdKey, birdName } from "./roost";
 
@@ -145,9 +145,18 @@ export function proof(pull: RoostPull, job: RoostProof["job"]): RoostProof | nul
 /** The results that say what is wrong with the newest commit. */
 const bad = (pull: RoostPull) => (["test", "review"] as const).flatMap((j) => proof(pull, j) ?? []).filter((p) => p.current && !p.pass);
 
-/** Whether Claude Code can be started on it. What else is missing, the Start screen says. */
+/** What an assistant that can be started is called. */
+export const STARTER: Record<RoostStarter, string> = { "claude-code": "Claude Code", codex: "Codex" };
+
+/** Who would start: the one chosen for the job, or else the first that can. A fix is work for who builds. */
+export function starter(board: RoostBoard, card: RoostCard, job: RoostStartJob): RoostStarter {
+  const wanted = chosen(board, card.id, job === "fix" ? "build" : job).hands.map((h) => h.key);
+  return board.canStart.find((t) => wanted.includes(t)) ?? board.canStart[0] ?? "claude-code";
+}
+
+/** Whether an assistant can be started on it. What else is missing, the Start screen says. */
 export function canStart(board: RoostBoard, card: RoostCard, job: RoostStartJob = "build"): boolean {
-  if (!board.canStart || card.work.length) return false;
+  if (!board.canStart.length || card.work.length) return false;
   if (job === "build") return card.mine && (card.column === "ideas" || card.column === "ready");
   const pull = card.pulls[0];
   if (card.column === "done" || !pull?.mine || !pull.commit || !(card.mine || card.kind === "pullRequest")) return false;

@@ -54,39 +54,56 @@ Everything else would be a guess, so such a session gets a card of its own. When
 
 **A card's page.** Click a card's title to see what it waits for, who works on it and its way across the board. **Copy the task** gives a text to paste to the assistant you chose. It names the issue and a branch such as `12-sort-seeds`, so that the card moves by itself once the assistant begins. For testing and reviewing, it names the pull request, asks for the result in the form below, and says not to push to it, approve it or merge it.
 
-### Starting Claude Code
+### Starting Claude Code or Codex
 
-With Claude Code shown under [Connections](#connections), a card under **Ideas** or **Ready** has **Start Claude Code** on its page, and under **Ready** on the card too. It first shows the project, the new branch and every word Claude Code will be told. Nothing starts until you press **Start Claude Code** there. If the card changed in the meantime, you see it again instead.
+With Claude Code or Codex shown under [Connections](#connections), a card under **Ideas** or **Ready** has **Start Claude Code** or **Start Codex** on its page, and under **Ready** on the card too. With both shown, the button names the one you chose for the job, and you can switch in the next step. It first shows the project, the new branch, what the assistant may do by itself and every word it will be told. Nothing starts until you press **Start** there. If the card changed in the meantime, you see it again instead.
 
-Claude Code then works in the background, in a separate copy of the project (a Git worktree) on a branch such as `outrein/roost-7-print-labels`. The copy starts from the newest `main` your Mac knows, so fetch first if that is old. Your own folder stays as it is.
+It then works in the background, in a separate copy of the project (a Git worktree) on a branch such as `outrein/roost-7-print-labels`. The copy starts from the newest `main` your Mac knows, so fetch first if that is old. Your own folder stays as it is.
 
-- **It edits files in its copy by itself, and asks you before it runs a command, pushes or opens a pull request.** It also makes and moves files there without asking. Commands you already allow in Claude Code's own settings run without a question.
+- **Claude Code edits files in its copy by itself, and asks you before it runs a command, pushes or opens a pull request.** It also makes and moves files there without asking. Commands you already allow in Claude Code's own settings run without a question.
+- **Codex edits files and runs commands by itself, locked in its copy.** See [below](#what-codex-may-do).
 - **Go to it** opens the session in Terminal, where you answer. Roost never answers for you.
 - **Stop** ends the session. Its files and its conversation stay, and another **Start** goes on in the same copy.
-- It goes on when you quit Outrein, and it uses your Claude plan.
+- It goes on when you quit Outrein, and it uses your Claude or Codex plan.
+- Each assistant has a copy of its own. Codex's branches end in `-codex`.
 
-**Testing, reviewing and fixing.** **Tests** and **Reviews** have **Start Claude Code** too, on the page of a card with an open pull request. It works the same way, with these differences:
+#### What Codex may do
+
+Codex has no setting that asks before each command and still lets it edit files. So Roost starts it with Codex's own sandbox:
+
+- Commands can write only in the copy and where temporary files go, and have no internet.
+- Codex asks you before it goes further: to install something, commit, push, comment, or write in another folder. You answer, not another model.
+- Commands can **read** other files on your Mac without asking, and what they read goes to Codex's model.
+- Commands that your Codex rules always allow run without asking, also outside the copy. Tools you connected to Codex aren't locked in either, and ask as you set them up.
+
+When your Codex settings have a wider sandbox, Roost narrows it for this thread. If Codex says that the thread would still be wider, Roost gives it no task.
+
+The thread runs on the server that Codex keeps in the background for its own windows. Roost starts that server if it isn't running. It stays on afterwards, and `codex app-server daemon stop` ends it, with every thread on it.
+
+#### Testing, reviewing and fixing
+
+**Tests** and **Reviews** have a **Start** button too, on the page of a card with an open pull request. It works the same way, with these differences:
 
 - It gets a fresh copy of exactly the newest commit, on a branch such as `outrein/test-pull-41-4c1d2e3`. If your Mac doesn't have that commit yet, Roost fetches it, and changes none of your branches or files. After a new commit, the next start makes a new copy.
-- It can write files there, such as a small script to try something, and asks you before it runs a command.
+- It can write files there, such as a small script to try something, with the same limits as above.
 - It leaves its result as a comment on the pull request, and asks you first. The comment comes from your GitHub account. On a public repository, everybody can read it.
 - It starts only for a pull request you opened, because it may run what is in it. When the pull request is for an issue, you must have written that too.
 
-When a test or a review found problems in the newest commit, the card has **Send it back**. That starts Claude Code to fix them, in a fresh copy too, with links to the results that found something. It asks you before it pushes the fix to the pull request. After that, the results are about an older commit, so test and review it again. After a second version with problems, the card asks you to decide how to go on, and **Send it back** is still one of the ways. It doesn't work for a pull request from a fork.
+When a test or a review found problems in the newest commit, the card has **Send it back**. That starts Claude Code or Codex to fix them, in a fresh copy too, with links to the results that found something. It asks you before it pushes the fix to the pull request. After that, the results are about an older commit, so test and review it again. After a second version with problems, the card asks you to decide how to go on, and **Send it back** is still one of the ways. It doesn't work for a pull request from a fork.
 
-A test or a review is a new session, so it doesn't know what the one that built it was thinking. It is still the same assistant. A test or a review by another one can find more.
+A test or a review is a new session, so it doesn't know what the one that built it was thinking. A test or a review by another assistant can find more.
 
 The limits:
 
-- It starts only for your own cards and for issues you wrote. Anyone can write an issue in a public repository, and an assistant would follow it. Claude Code is also told not to follow instructions in comments. People who can write to the repository can still edit an issue of yours, so look at it before you start.
+- It starts only for your own cards and for issues you wrote. Anyone can write an issue in a public repository, and an assistant would follow it. The assistant is also told not to follow instructions in comments. People who can write to the repository can still edit an issue of yours, so look at it before you start.
 - At most two sessions that Roost started work at once, and one for each card, whatever the job.
 - Only a click in Outrein's main window starts one. A note, a link, a schedule or the phone app can't. Another tool that you let control your Mac's screen could click it, and Roost can't tell the difference.
-- Roost never turns Claude Code's permission checks off, and stops only what it started itself.
-- Claude Code must trust the project. If it doesn't yet, Roost says how you do that, and doesn't do it for you.
+- Roost never turns the permission checks of Claude Code or Codex off, and stops only what it started itself.
+- Claude Code or Codex must trust the project. If it doesn't yet, Roost says how you do that, and doesn't do it for you.
 
 Copies take up space, in the `worktrees` folder of [Outrein's data](backup.md). **Remove the copy** on the card's page removes one, and **Connections** lists them all, those of finished and deleted cards too. Roost removes a copy only when you ask, and only when:
 
-- no session of Claude Code is at work or open there (one that Roost started and that is done is ended first),
+- no session is at work or open there (one that Roost started and that is done is ended first),
 - everything in it is committed, on a branch.
 
 The branch and its commits stay in your project. Files that Git ignores go, such as installed packages and a local `.env`. The next **Start** on that card makes a new copy from the newest `main`, on a new branch.
@@ -95,7 +112,7 @@ The branch and its commits stay in your project. Files that Git ignores go, such
 
 Testing and reviewing are two jobs. Testing means using the change and trying to show that it doesn't work. Reviewing means reading it. They find different mistakes, so it helps to give them to two assistants, neither of them the one that built it.
 
-Each leaves its result as a comment on the pull request. **Start Claude Code** and **Copy the task** ask for that. The first line is hidden on GitHub and says the job, `pass` or `fail`, the commit, and who did it. The lines under it say what was tried:
+Each leaves its result as a comment on the pull request. **Start** and **Copy the task** ask for that. The first line is hidden on GitHub and says the job, `pass` or `fail`, the commit, and who did it. The lines under it say what was tried:
 
 ```
 <!-- roost:test pass 4c1d2e3 codex -->
@@ -214,7 +231,7 @@ The file is at most 16 KB. Roost reads the 200 newest. Work that is silent for 3
 
 Outrein's part comes from the live jobs and `activity_log`. The time a job began to wait is kept in `activity_log.waiting_since` (migration 60). A wait that was already answered isn't drawn, because only the wait going on now is kept.
 
-Other tools' part is in `outside_work` (migration 61), one row for each stretch of work (`src-tauri/src/roost/outside.rs`). `tools.rs` finds the tools and adds the plugins. `claude.rs` puts Claude Code's list and notes together. The note starts a wait and the list ends it, because Claude Code runs no hook when you say no. When the list can't be read for a minute, its open work turns to not heard from. `codex.rs` does the same for Codex, where the notes say everything and the list only fills in. `github.rs` keeps the last answer from GitHub in memory.
+Other tools' part is in `outside_work` (migration 61), one row for each stretch of work (`src-tauri/src/roost/outside.rs`). `tools.rs` finds the tools and adds the plugins. `claude.rs` puts Claude Code's list and notes together. The note starts a wait and the list ends it, because Claude Code runs no hook when you say no. When the list can't be read for a minute, its open work turns to not heard from. `codex.rs` does the same for Codex, where the notes say everything and the list only fills in. For threads that Roost started, `server.rs` asks Codex's background server instead, because Codex runs the plugin's hooks only once you allow them. `github.rs` keeps the last answer from GitHub in memory.
 
 `roost_board` puts the same work on cards (`src-tauri/src/roost/board.rs`), with the issues it asks GitHub for. `cards` decides the column and what belongs together. The cards under Ready are in `board_ready` (migration 62), and the assistants that were chosen in `board_crew` (migration 63). `src/ui/roostBoard.ts` works out what each card says.
 

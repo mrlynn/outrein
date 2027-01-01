@@ -22,6 +22,7 @@ for (const scheme of ["light", "dark"]) {
     ["card", "roost-card", "New database layout", 860],
     ["own", "roost-own", "Share a garden plan by link", 900],
     ["start", "roost-start", "Start Claude Code?", 900],
+    ["codex", "roost-codex", "Start Codex?", 900],
     ["proof", "roost-proof", "Faster search", 1130],
   ]) {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2, colorScheme: scheme });

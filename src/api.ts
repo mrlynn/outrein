@@ -839,8 +839,8 @@ export interface RoostCard {
   work: RoostWork[];
   /** Assistants that its newest commit names as an author. */
   by: { source: string; app: string }[];
-  /** The session of Claude Code that Roost started and that is at work on it, or else the newest. */
-  started: { job: RoostStartJob; session: string; folder: string; branch: string; running: boolean } | null;
+  /** The session that Roost started and that is at work on it, or else the newest. */
+  started: { tool: RoostStarter; job: RoostStartJob; session: string; folder: string; branch: string; running: boolean } | null;
 }
 
 export interface RoostPull {
@@ -883,7 +883,9 @@ export interface RoostHand {
 }
 
 export type RoostJob = "build" | "test" | "review";
-/** What Claude Code can be started for. Nobody is chosen for a fix. */
+/** An assistant that Roost can start. */
+export type RoostStarter = "claude-code" | "codex";
+/** What an assistant can be started for. Nobody is chosen for a fix. */
 export type RoostStartJob = RoostJob | "fix";
 
 export interface RoostBoard {
@@ -896,8 +898,8 @@ export interface RoostBoard {
   choices: { card: string; job: RoostJob; who: string[] }[];
   /** The projects a card can be for. */
   projects: { id: string; name: string }[];
-  /** Claude Code can be started from a card. */
-  canStart: boolean;
+  /** The assistants that can be started from a card. */
+  canStart: RoostStarter[];
 }
 
 /** A copy of a project that a start made, and that is still there. */
@@ -909,9 +911,10 @@ export interface RoostCopy {
   unsaved: string | null;
 }
 
-/** What starting Claude Code on a card would do (roost/start.rs). */
+/** What starting an assistant on a card would do (roost/start.rs). */
 export interface RoostPlan {
   card: string;
+  tool: RoostStarter;
   job: RoostStartJob;
   /** The commit to look at or to fix. Empty for building. */
   commit: string;
@@ -4432,7 +4435,7 @@ export const api = {
   roostFinishCard: (number: number, done: boolean) => invoke<void>("roost_finish_card", { number, done }),
   roostDeleteCard: (number: number) => invoke<void>("roost_delete_card", { number }),
   /** What would start on a card. Starts nothing. */
-  roostStartPlan: (card: string, job: RoostStartJob) => invoke<RoostPlan>("roost_start_plan", { card, job }),
+  roostStartPlan: (card: string, job: RoostStartJob, tool: RoostStarter) => invoke<RoostPlan>("roost_start_plan", { card, job, tool }),
   /** Starts it, if this plan is still what would happen. */
   roostStart: (plan: RoostPlan) => invoke<void>("roost_start", { plan }),
   roostStop: (session: string) => invoke<void>("roost_stop", { session }),
