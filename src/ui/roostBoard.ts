@@ -63,11 +63,11 @@ export function crew(board: RoostBoard): Hand[] {
 }
 
 /** A session that waits for the person comes before a pull request that does. */
-export function waits(card: RoostCard): { detail: string; since: number | null; work: RoostWork | null } | null {
+export function waits(card: RoostCard): { detail: string; since: number | null; work: RoostWork | null; asks: RoostPull["asks"] } | null {
   const work = card.work.find((w) => w.stage === "waiting");
-  if (work) return { detail: work.detail, since: work.since, work };
-  const pull = card.pulls.find((p) => p.waiting);
-  return pull ? { detail: pull.detail, since: pull.since, work: null } : null;
+  if (work) return { detail: work.detail, since: work.since, work, asks: null };
+  const pull = card.pulls.find((p) => p.waiting && p.asks) ?? card.pulls.find((p) => p.waiting);
+  return pull ? { detail: pull.detail, since: pull.since, work: null, asks: pull.asks } : null;
 }
 
 /** The cards of one column. Those that need you come first, the longest wait on top. */
@@ -99,7 +99,7 @@ export function boardSummary(cards: RoostCard[], now = Date.now()): string {
     return w ? [{ card, ...w }] : [];
   });
   // An assistant stands still for the first kind.
-  const first = waiting.sort((a, b) => (a.work ? 0 : 1) - (b.work ? 0 : 1) || (a.since ?? Infinity) - (b.since ?? Infinity) || 0)[0];
+  const first = waiting.sort((a, b) => (a.work || a.asks ? 0 : 1) - (b.work || b.asks ? 0 : 1) || (a.since ?? Infinity) - (b.since ?? Infinity) || 0)[0];
   const going = cards.filter((c) => c.work.some((w) => w.stage === "working")).length;
   const done = cards.filter((c) => c.column === "done").length;
   const out: string[] = [];
@@ -128,6 +128,15 @@ const HOW = {
 
 /** What the person wrote on their own card. */
 const wish = (card: RoostCard) => [card.title, card.note].filter(Boolean).join("\n\n");
+
+/** How one that isn't on this Mac can tell Roost that it waits (roost/status.rs). */
+function askHow(who: Hand[]): string {
+  const name = who.length === 1 ? who[0].key : "YOUR-NAME";
+  return [
+    `If you can't go on without my answer once the pull request is open, ask me where we talk, and also leave a comment on the pull request. Its first line is exactly this:\n\n<!-- roost:status waiting ${name} -->`,
+    `${who.length === 1 ? "" : "Put your own name in place of YOUR-NAME, such as `codex` or `claude`. "}Under it, write the question in a sentence or two, without passwords or private data. When you go on without a new commit, comment \`<!-- roost:status working ${name} -->\`.`,
+  ].join("\n\n");
+}
 
 /** Asks for a result in the form that Roost reads (roost/proof.rs). */
 function checkTask(card: RoostCard, pull: RoostPull, job: RoostProof["job"], who: Hand[]): string {
@@ -189,25 +198,28 @@ export function task(card: RoostCard, job: RoostJob, who: Hand[] = []): string |
       "Work on its own branch. If you disagree with a finding, answer it there instead of changing the code. Don't delete or weaken a test or a check to make it pass, and don't merge it.",
     ].join("\n\n");
   }
-  if (pull) return `Please carry on with pull request ${pull.number}: ${pull.link}\n\nIt says: ${pull.detail}. Work on its own branch, and don't merge it.`;
+  if (pull) return `Please carry on with pull request ${pull.number}: ${pull.link}\n\n${pull.asks ? "A question for me is open in its comments" : `It says: ${pull.detail}`}. Work on its own branch, and don't merge it.\n\n${askHow(who)}`;
   const branch = pushed(card);
   if (branch) {
     return [
       card.kind === "own" ? `Please carry on with card ${card.id}: ${wish(card)}` : `Please carry on with issue ${card.number}, "${card.title}": ${card.link}`,
       `Work on it has begun on the branch \`${branch.name}\` of ${branch.repo}. Look at what is there first, and stay on that branch.`,
       `When it is ready, open a pull request from it${card.kind === "issue" ? ` with "Closes #${card.number}" in its description` : ""}. Don't merge it.`,
+      askHow(who),
     ].join("\n\n");
   }
   if (card.kind === "own") {
     return [
       `Please work on card ${card.id}: ${wish(card)}`,
       `If the work is in a Git repository, use a new branch named \`${[card.id, slug(card.title)].filter(Boolean).join("-")}\`, so that I can follow it. When it is ready, open a pull request from that branch. Don't merge it.`,
+      askHow(who),
     ].join("\n\n");
   }
   return [
     `Please work on issue ${card.number}, "${card.title}": ${card.link}`,
     `Use a new branch named \`${[card.number, slug(card.title)].filter(Boolean).join("-")}\`, so that I can follow the work.`,
     `When it is ready, open a pull request with "Closes #${card.number}" in its description. Don't merge it.`,
+    askHow(who),
   ].join("\n\n");
 }
 
@@ -232,10 +244,10 @@ export function way(board: RoostBoard, card: RoostCard): Step[] {
     steps.push({ text: card.kind === "own" ? "You wrote it down" : `Issue ${card.number} is open`, at: reached > 0 ? "done" : "now" });
     steps.push({ text: card.column === "ready" ? "You want it next" : "You say start", at: at(1), gate: true });
   }
-  steps.push({ text: card.column === "working" ? (going ? `${going} ${stuck ? `wait${several ? "" : "s"} for you` : `${several ? "are" : "is"} at work`}` : pushed(card) ? "Its branch is on GitHub, without a pull request yet" : "Its pull request is a draft") : reached > 2 ? "The work is done" : will("build") ? `${will("build")} will build it` : "Somebody builds it", at: at(2) });
+  steps.push({ text: card.column === "working" ? (going ? `${going} ${stuck ? `wait${several ? "" : "s"} for you` : `${several ? "are" : "is"} at work`}` : pushed(card) ? "Its branch is on GitHub, without a pull request yet" : pull?.asks ? pull.detail : "Its pull request is a draft") : reached > 2 ? "The work is done" : will("build") ? `${will("build")} will build it` : "Somebody builds it", at: at(2) });
   if (reached > 3) steps.push({ text: "Checking is over", at: "done" });
   else {
-    if (card.column === "checking" && pull) steps.push({ text: `Pull request ${pull.number}: ${pull.detail.replace(/^./, (c) => c.toLowerCase())}`, at: "now" });
+    if (card.column === "checking" && pull) steps.push({ text: `Pull request ${pull.number}: ${pull.asks ? pull.detail : pull.detail.replace(/^./, (c) => c.toLowerCase())}`, at: "now" });
     for (const job of ["test", "review"] as const) {
       const p = pull && proof(pull, job);
       const good = !!p && p.current && p.pass;

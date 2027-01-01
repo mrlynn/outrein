@@ -109,7 +109,7 @@ import { MeetingsView } from "./components/MeetingsView";
 import { Sidebar, type Section } from "./components/Sidebar";
 import { RunningNow } from "./components/RunningNow";
 import { RoostView } from "./components/RoostView";
-import { ROOST_ASK, ROOST_TOOLS_ANSWERS, ROOST_BOARD, ROOST_BOARD_BOTH, ROOST_BOARD_PUSHED, ROOST_COPIES, ROOST_PLAN, ROOST_PLAN_CODEX, ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS, ROOST_TOOLS_MIXED, ROOST_TOOLS_NEW, ROOST_WORK } from "./ui/roostFixture";
+import { ROOST_ASK, ROOST_TOOLS_ANSWERS, ROOST_BOARD, ROOST_BOARD_BOTH, ROOST_BOARD_PUSHED, ROOST_BOARD_ASKS, ROOST_COPIES, ROOST_PLAN, ROOST_PLAN_CODEX, ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS, ROOST_TOOLS_MIXED, ROOST_TOOLS_NEW, ROOST_WORK } from "./ui/roostFixture";
 import { ActivityView } from "./components/ActivityView";
 import { QuitConfirm } from "./components/QuitConfirm";
 import { ACTIVITY_FEED, QUIT_JOBS } from "./ui/activityFeedFixture";
@@ -2293,6 +2293,8 @@ type Screen =
   | "roost-codex"
   | "roost-branch"
   | "roost-branch-card"
+  | "roost-asks"
+  | "roost-asks-card"
   | "roost-quiet"
   | "roost-others"
   | "roost-answer"
@@ -2669,6 +2671,8 @@ function screenFromHash(): Screen {
     case "roost-codex":
     case "roost-branch":
     case "roost-branch-card":
+    case "roost-asks":
+    case "roost-asks-card":
     case "roost-quiet":
     case "roost-others":
     case "roost-answer":
@@ -3116,6 +3120,8 @@ function sectionFor(screen: Screen): Section {
     case "roost-codex":
     case "roost-branch":
     case "roost-branch-card":
+    case "roost-asks":
+    case "roost-asks-card":
     case "roost-quiet":
     case "roost-others":
     case "roost-answer":
@@ -4326,14 +4332,14 @@ function PreviewScreens() {
             onTick={() => {}}
           />
         )}
-        {(screen === "roost" || screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" || screen === "roost-own" || screen === "roost-start" || screen === "roost-codex" || screen.startsWith("roost-branch") || screen === "roost-quiet" || screen === "roost-others" || screen === "roost-answer" || screen === "roost-connections") && (
+        {(screen === "roost" || screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" || screen === "roost-own" || screen === "roost-start" || screen === "roost-codex" || screen.startsWith("roost-branch") || screen.startsWith("roost-asks") || screen === "roost-quiet" || screen === "roost-others" || screen === "roost-answer" || screen === "roost-connections") && (
           <RoostView
             key={screen}
             fixture={screen === "roost" ? ROOST_WORK : screen === "roost-others" ? [...ROOST_WORK, ...ROOST_OUTSIDE] : screen === "roost-answer" ? [ROOST_ASK, ...ROOST_OUTSIDE.filter((w) => w.id !== "c1")] : []}
-            tools={screen === "roost" || screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" || screen === "roost-own" || screen === "roost-start" || screen === "roost-codex" || screen.startsWith("roost-branch") ? [] : screen === "roost-others" ? ROOST_TOOLS : screen === "roost-answer" ? ROOST_TOOLS_ANSWERS : screen === "roost-connections" ? [ROOST_TOOLS_ANSWERS[0], ...ROOST_TOOLS_MIXED.slice(1)] : ROOST_TOOLS_NEW}
+            tools={screen === "roost" || screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" || screen === "roost-own" || screen === "roost-start" || screen === "roost-codex" || screen.startsWith("roost-branch") || screen.startsWith("roost-asks") ? [] : screen === "roost-others" ? ROOST_TOOLS : screen === "roost-answer" ? ROOST_TOOLS_ANSWERS : screen === "roost-connections" ? [ROOST_TOOLS_ANSWERS[0], ...ROOST_TOOLS_MIXED.slice(1)] : ROOST_TOOLS_NEW}
             openConnections={screen === "roost-connections"}
-            board={screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" || screen === "roost-own" || screen === "roost-start" ? ROOST_BOARD : screen === "roost-codex" ? ROOST_BOARD_BOTH : screen.startsWith("roost-branch") ? ROOST_BOARD_PUSHED : undefined}
-            openCard={screen === "roost-branch-card" ? "you/seeds#36" : screen === "roost-card" ? "you/seeds#31" : screen === "roost-proof" ? "you/seeds#28" : screen === "roost-own" || screen === "roost-start" || screen === "roost-codex" ? "roost-3" : undefined}
+            board={screen === "roost-board" || screen === "roost-card" || screen === "roost-proof" || screen === "roost-own" || screen === "roost-start" ? ROOST_BOARD : screen === "roost-codex" ? ROOST_BOARD_BOTH : screen.startsWith("roost-branch") ? ROOST_BOARD_PUSHED : screen.startsWith("roost-asks") ? ROOST_BOARD_ASKS : undefined}
+            openCard={screen === "roost-branch-card" || screen === "roost-asks-card" ? "you/seeds#36" : screen === "roost-card" ? "you/seeds#31" : screen === "roost-proof" ? "you/seeds#28" : screen === "roost-own" || screen === "roost-start" || screen === "roost-codex" ? "roost-3" : undefined}
             copies={ROOST_COPIES}
             plan={screen === "roost-start" ? ROOST_PLAN : screen === "roost-codex" ? ROOST_PLAN_CODEX : undefined}
             at={ROOST_NOW}

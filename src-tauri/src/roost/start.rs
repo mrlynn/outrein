@@ -1060,6 +1060,7 @@ mod tests {
             proofs: Vec::new(),
             rounds: 0,
             look: Vec::new(),
+            asks: None,
         });
         c
     }

@@ -1,0 +1,2 @@
+- **Roost shows when an assistant in the cloud waits for you.** It can leave its question as a comment on its pull request. The card turns amber, shows the question and opens the comment. **Copy the task** tells assistants how.
+- **A pull request stays with its card.** One that doesn't say which issue it closes now belongs to the issue its branch is named after, such as `claude/12-sort-seeds`.

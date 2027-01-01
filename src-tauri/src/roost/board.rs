@@ -22,6 +22,7 @@ use super::github::{self, Pull, address, time};
 use super::own::{self, Own};
 use super::proof::{self, Proof};
 use super::start::{self, Started};
+use super::status::Asks;
 use super::tools;
 use super::{
     OUTREIN, Project, Stage, Who, Work, belongs_to_origin, projects, reporters, repository,
@@ -75,6 +76,8 @@ pub struct CardPull {
     pub rounds: usize,
     /// What deserves a look before it is merged.
     pub look: Vec<String>,
+    /// The question an assistant waits with.
+    pub asks: Option<Asks>,
 }
 
 /// An assistant that a commit names as its author.
@@ -772,6 +775,7 @@ fn cards(
         proofs: p.proofs.clone(),
         rounds: proof::rounds(&p.proofs),
         look: p.look.clone(),
+        asks: p.asks.clone(),
     };
     // A branch whose pull request came a moment ago is told by that.
     let bare = |b: &&Branch| {
@@ -849,6 +853,11 @@ fn cards(
         }
         all.push((c, String::new(), Vec::new()));
     }
+    let linked: HashSet<&str> = answer
+        .issues
+        .iter()
+        .flat_map(|i| i.pulls.iter().map(|l| l.id.as_str()))
+        .collect();
     for i in &answer.issues {
         if i.closed.is_some_and(|at| at < day_start) {
             continue;
@@ -893,27 +902,42 @@ fn cards(
                     proofs: Vec::new(),
                     rounds: 0,
                     look: Vec::new(),
+                    asks: None,
                 }),
             }
         }
+        // One that doesn't say what it closes goes by its branch, or the card
+        // would fall back when the branch gets its pull request.
+        let named: Vec<&Pull> = pulls
+            .iter()
+            .filter(|p| !done && !p.fork && p.repo.eq_ignore_ascii_case(&i.repo))
+            .filter(|p| !linked.contains(p.id.as_str()) && !placed.contains(p.id.as_str()))
+            .filter(|p| names(&p.branch, i.number))
+            .collect();
+        for p in &named {
+            placed.insert(&p.id);
+            c.pulls.push(line(p));
+            c.by.extend(by(&p.authors));
+        }
         c.column = if done {
             Column::Done
-        } else if open.iter().any(|l| !l.draft) {
+        } else if open.iter().any(|l| !l.draft) || named.iter().any(|p| !p.draft) {
             Column::Checking
-        } else if !open.is_empty() {
+        } else if !c.pulls.is_empty() {
             Column::Working
         } else if ready.contains(&c.id) {
             Column::Ready
         } else {
             Column::Ideas
         };
-        if !done && open.is_empty() {
+        if !done && c.pulls.is_empty() {
             let found = answer.branches.iter().filter(bare);
             let found =
                 found.filter(|b| b.repo.eq_ignore_ascii_case(&i.repo) && names(&b.name, i.number));
             begin(&mut c, found.collect());
         }
-        let branches = open.iter().map(|l| l.branch.clone()).collect();
+        let named = named.iter().map(|p| p.branch.clone());
+        let branches = open.iter().map(|l| l.branch.clone()).chain(named).collect();
         all.push((c, i.repo.to_lowercase(), branches));
     }
     for p in pulls.iter().filter(|p| !placed.contains(p.id.as_str())) {
@@ -1054,6 +1078,7 @@ mod tests {
             commit: String::new(),
             proofs: Vec::new(),
             look: Vec::new(),
+            asks: None,
             stage: Stage::Waiting,
             detail: "It is ready for a review".into(),
             since: Some(5),
@@ -1227,6 +1252,39 @@ mod tests {
         let now = chrono::Utc::now().timestamp_millis();
         own::finish(&conn, 1, false, now).unwrap();
         assert_eq!(of(&show(), "roost-1").column, Column::Ideas);
+    }
+
+    #[test]
+    fn a_pull_request_that_closes_nothing_goes_by_its_branch() {
+        let open = json!([
+            node(1, json!({})),
+            node(2, linked(40, "OPEN", false)),
+            node(3, json!({})),
+            node(4, json!({})),
+        ]);
+        let a = answer(open, json!([]));
+        let on = |n: i64, draft: bool, branch: &str, fork: bool| Pull {
+            branch: branch.into(),
+            fork,
+            ..pull(n, draft)
+        };
+        let pulls = [
+            on(41, true, "claude/1-sort", false),
+            // GitHub says that this one is for issue 2.
+            on(40, false, "3-other", false),
+            on(42, false, "4-theirs", true),
+        ];
+        let all = cards(&a, &pulls, &[], vec![], &HashSet::new(), 0, &[]);
+        let one = of(&all, "me/garden#1");
+        assert_eq!((one.column, one.pulls[0].number), (Column::Working, 41));
+        assert!(all.iter().all(|c| c.id != "me/garden#41"));
+        assert_eq!(of(&all, "me/garden#2").pulls[0].number, 40);
+        assert_eq!(of(&all, "me/garden#3").column, Column::Ideas);
+        assert_eq!(of(&all, "me/garden#4").column, Column::Ideas);
+        assert_eq!(of(&all, "me/garden#42").kind, "pullRequest");
+        let ready = [on(41, false, "claude/1-sort", false)];
+        let all = cards(&a, &ready, &[], vec![], &HashSet::new(), 0, &[]);
+        assert_eq!(of(&all, "me/garden#1").column, Column::Checking);
     }
 
     #[test]

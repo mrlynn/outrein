@@ -23,6 +23,7 @@ pub mod proof;
 pub mod reporters;
 pub mod server;
 pub mod start;
+pub mod status;
 pub mod tools;
 
 use std::collections::HashMap;
