@@ -50,12 +50,6 @@ export function renderCask(version, sha256) {
   binary "\#{appdir}/Outrein.app/Contents/MacOS/outrein"
 
   zap trash: "~/Library/Application Support/com.outrein.app"
-
-  caveats <<~EOS
-    Until Outrein is signed with an Apple Developer ID, macOS may say it
-    cannot check the app. Open Outrein once and click Done, then go to
-    System Settings › Privacy & Security and click Open Anyway.
-  EOS
 end
 `;
 }

@@ -25,7 +25,7 @@ brew install --cask mrlynn/outrein/outrein
 
 Or **[download Outrein.dmg](https://github.com/mrlynn/outrein/releases/latest/download/Outrein.dmg)** (macOS 13 or later, Apple Silicon and Intel), open it, and drag Outrein to Applications. Every version is on the [Releases](https://github.com/mrlynn/outrein/releases) page.
 
-The Homebrew tap is [mrlynn/homebrew-outrein](https://github.com/mrlynn/homebrew-outrein). Seed files, the CI token, the disk image, and the Gatekeeper step for unsigned builds are in [docs/install.md](docs/install.md). Until builds are signed with an Apple Developer ID, macOS says it can't check Outrein the first time you open it. Click **Done**, then open **System Settings › Privacy & Security** and click **Open Anyway**.
+The Homebrew tap is [mrlynn/homebrew-outrein](https://github.com/mrlynn/homebrew-outrein). Seed files, the CI token, and the disk image are in [docs/install.md](docs/install.md). Releases are signed with a Developer ID and notarized by Apple, so macOS opens Outrein without a Gatekeeper warning.
 
 Outrein carries its own engine (llama.cpp) for GGUF models; see [docs/built-in-engine.md](docs/built-in-engine.md). It also works with a local model server such as [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or MLX.
 
@@ -271,7 +271,7 @@ When the agent asks to run a tool, Return allows it once and Esc denies it. Righ
 1. ✅ Skeleton app talking to Ollama
 2. ✅ Agent loop with built-in tools, approvals and a visible trace
 3. ✅ MCP servers as tools, LM Studio and MLX backends, and fallback tool calling for models without native support
-4. ✅ Side-by-side model comparison, saved agent profiles, and release builds (unsigned for now)
+4. ✅ Side-by-side model comparison, saved agent profiles, and signed, notarized release builds
 
 ### Local-model phases
 
