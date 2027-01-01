@@ -122,6 +122,8 @@ pub mod rename;
 mod repo_map;
 mod repro;
 mod roost;
+/// Embedded Roost persistence API; this does not register any IPC commands.
+pub use roost::store as roost_store;
 mod roster;
 mod router;
 mod rules;
@@ -4097,6 +4099,21 @@ async fn watch_tool(app: tauri::AppHandle, tool: roost::tools::Tool) {
     // The app may have moved since the plugin was written.
     if there && let Ok(exe) = cli_install::running_binary() {
         let _ = tool.write_plugin(&dir, &exe);
+        let new = !tool
+            .has_this_plugin(&state.db.lock().unwrap())
+            .unwrap_or(true);
+        if new {
+            match tool.renew_plugin(&dir).await {
+                Ok(()) => {
+                    let conn = state.db.lock().unwrap();
+                    // It may have been turned off meanwhile.
+                    if tool.is_on(&conn).unwrap_or(false) {
+                        let _ = tool.set_plugin(&conn, true);
+                    }
+                }
+                Err(e) => eprintln!("roost: {e}"),
+            }
+        }
     }
     if tool == Tool::Claude
         && there

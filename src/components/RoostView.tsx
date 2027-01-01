@@ -5,11 +5,11 @@ import { PipScene } from "../art/PipScene";
 import { RoostBranch } from "../art/RoostBranch";
 import { cssVar, layout, radius, typeScale } from "../design/tokens";
 import {
-  birdKey, birds, canOpen, headline, hourLabel, hours, midnight, needs, projectDays, spanLabel, summary,
+  birdKey, birds, canOpen, going, headline, hourLabel, hours, midnight, needs, projectDays, spanLabel, summary,
   type Bird, type ProjectDay, type Span, type Tone,
 } from "../ui/roost";
 import { ActivityView } from "./ActivityView";
-import { NeedRow, answerNeed, answered, goToNeed } from "./RoostNeeds";
+import { GoingRow, NeedRow, answerNeed, answered, goToNeed } from "./RoostNeeds";
 import { RoostBoard } from "./RoostBoard";
 import { RoostToken } from "./RoostToken";
 import { RoostConnections } from "./RoostConnections";
@@ -320,9 +320,10 @@ export function RoostView({
   const flock = useMemo(() => birds(work ?? []), [work]);
   // The one picked may have nothing left today.
   const pick = flock.find((b) => b.key === picked) ?? null;
-  /** Tools whose plugin has spoken today. */
-  const heard = new Set((work ?? []).filter((w) => w.stage !== "unheard").map((w) => w.source));
+  /** Tools whose plugin spoke for what they did last today. */
+  const heard = new Set((work ?? []).filter((w) => w.stage !== "unheard" && !(work ?? []).some((o) => o.source === w.source && o.stage === "unheard" && (o.startedAt ?? 0) > (w.startedAt ?? 0))).map((w) => w.source));
   const asks = needs(work ?? []);
+  const busyNow = going(work ?? []).filter((w) => !pick || birdKey(w) === pick.key);
   const shown = pick ? asks.filter((w) => birdKey(w) === pick.key) : asks;
 
   const answer = async (w: RoostWork, yes: boolean) => {
@@ -370,6 +371,7 @@ export function RoostView({
     return (
       <RoostBoard fixture={board} openCard={openCard} plan={plan} at={at} active={active} views={views} problem={error ?? miss} note={note} busy={busy} onOpen={open} onAnswer={answer} onConnections={() => setConnections(true)}>
         <RoostToolsAsk {...shows} />
+        <RoostToolsLines {...shows} heard={heard} onMore={() => setConnections(true)} />
       </RoostBoard>
     );
   }
@@ -425,6 +427,16 @@ export function RoostView({
                   {pick ? `Nothing from ${pick.name} needs you.` : "Nothing needs you now."}
                 </Typography>
               )}
+            </Box>
+          </Box>
+        )}
+        {busyNow.length > 0 && (
+          <Box component="section" aria-label="Working now">
+            <SectionHeader>{pick ? `Working now, ${pick.name}` : "Working now"}</SectionHeader>
+            <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0.75, borderRadius: `${radius.lg}px`, bgcolor: cssVar.elevated, boxShadow: cssVar.shadowCard }}>
+              {busyNow.map((w) => (
+                <GoingRow key={w.id} work={w} now={now} onOpen={canOpen(w) ? () => open(w) : undefined} />
+              ))}
             </Box>
           </Box>
         )}

@@ -3,7 +3,8 @@ import { Box, Button, Typography } from "@mui/material";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, type RoostWork } from "../api";
 import { cssVar, radius, space, typeScale } from "../design/tokens";
-import { birdName, canOpen, midnight, needs, waited, yesWord } from "../ui/roost";
+import { duration } from "../ui/activityFeed";
+import { ago, birdName, canOpen, midnight, needs, waited, yesWord } from "../ui/roost";
 import { ErrorState, ListRow } from "./design";
 import { RoostAskBox } from "./RoostAsk";
 import { RoostToken } from "./RoostToken";
@@ -67,6 +68,37 @@ export function NeedRow({ work, now, busy, onOpen, onAnswer, onAsk }: { work: Ro
     </ListRow>
   );
 }
+
+/** One piece of work that goes on by itself, and what it is on right now. */
+export function GoingRow({ work, now, onOpen }: { work: RoostWork; now: number; onOpen?: () => void }) {
+  return (
+    <ListRow label={work.title} onOpen={onOpen}>
+      <RoostToken who={work.who} app={work.app} size={34} />
+      <Box sx={{ flex: "1 1 18rem", minWidth: 0 }}>
+        <Typography sx={{ ...CUT, fontSize: typeScale.body, fontWeight: 600, lineHeight: 1.4 }}>{work.title}</Typography>
+        <Typography sx={{ ...NOTE, color: cssVar.label, overflowWrap: "anywhere" }}>
+          {work.step ? <Step step={work.step} now={now} /> : work.detail || "Working on it"}
+        </Typography>
+        <Typography sx={NOTE}>{[birdName(work), work.projectName].filter(Boolean).join(" · ")}</Typography>
+      </Box>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, ml: "auto", minHeight: 34, "& button": { whiteSpace: "nowrap" } }}>
+        {work.startedAt !== null && <Typography sx={{ ...NOTE, mr: 1, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{duration(work.startedAt, null, now)}</Typography>}
+        {onOpen && (
+          <Button size="small" onClick={onOpen}>
+            {work.action === "goTo" ? "Go to it" : "Open"}
+          </Button>
+        )}
+      </Box>
+    </ListRow>
+  );
+}
+
+/** "Editing search.rs, 12 s ago". */
+export const Step = ({ step, now }: { step: NonNullable<RoostWork["step"]>; now: number }) => (
+  <>
+    {step.text}, <span style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{ago(step.at, now)}</span>
+  </>
+);
 
 export interface RoostActions {
   /** Opens Outrein's own work. */

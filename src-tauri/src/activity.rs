@@ -360,16 +360,34 @@ fn window_lock(data_dir: &Path) -> PathBuf {
 
 /// Marks the app's window as open until this process ends, however it ends.
 pub fn window_opens(data_dir: &Path) {
-    static OPEN: OnceLock<std::fs::File> = OnceLock::new();
+    static OPEN: OnceLock<WindowMark> = OnceLock::new();
     if let Some(mark) = mark_window(data_dir) {
         let _ = OPEN.set(mark);
     }
 }
 
-pub(crate) fn mark_window(data_dir: &Path) -> Option<std::fs::File> {
+/// Owns the window's mark, rather than the last descriptor for its file.
+pub(crate) struct WindowMark(std::fs::File);
+
+impl Drop for WindowMark {
+    fn drop(&mut self) {
+        // As with JobFile, a forked child can retain the same open file
+        // description until exec. Closing our descriptor alone is not enough.
+        let _ = self.0.unlock();
+    }
+}
+
+#[cfg(unix)]
+impl std::os::fd::AsRawFd for WindowMark {
+    fn as_raw_fd(&self) -> std::os::fd::RawFd {
+        std::os::fd::AsRawFd::as_raw_fd(&self.0)
+    }
+}
+
+pub(crate) fn mark_window(data_dir: &Path) -> Option<WindowMark> {
     let file = std::fs::File::create(window_lock(data_dir)).ok()?;
     file.try_lock().ok()?;
-    Some(file)
+    Some(WindowMark(file))
 }
 
 /// Whether the app's window is open on `data_dir`. Only then is what
@@ -952,5 +970,36 @@ mod tests {
         order(&mut all);
         let ids: Vec<&str> = all.iter().map(|v| v.id.as_str()).collect();
         assert_eq!(ids, ["c", "b", "a"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dropping_a_window_marker_releases_a_lock_shared_with_an_inherited_descriptor() {
+        use std::os::fd::{AsRawFd, FromRawFd};
+
+        let data = Temp::new();
+        std::fs::create_dir_all(data.path()).unwrap();
+        let mark = mark_window(data.path()).unwrap();
+        assert!(window_is_open(data.path()));
+        // dup shares the same open file description as an inherited descriptor
+        // after fork. Retain it without relying on subprocess scheduling.
+        let descriptor = unsafe { libc::dup(mark.as_raw_fd()) };
+        assert!(descriptor >= 0);
+        // SAFETY: dup returned a fresh descriptor; this File is its only owner.
+        let inherited = unsafe { std::fs::File::from_raw_fd(descriptor) };
+        drop(mark);
+        assert!(
+            !window_is_open(data.path()),
+            "a retained descriptor must not extend the window marker's lifetime"
+        );
+
+        let replacement = mark_window(data.path()).unwrap();
+        drop(inherited);
+        assert!(
+            window_is_open(data.path()),
+            "closing an old descriptor must not release a replacement marker"
+        );
+        drop(replacement);
+        assert!(!window_is_open(data.path()));
     }
 }

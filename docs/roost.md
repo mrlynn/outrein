@@ -182,7 +182,11 @@ To set up:
 
 ## Claude Code and Codex
 
-When the `claude` or `codex` command is on this Mac, Roost asks once for each whether to show it. The `codex` inside the ChatGPT app counts too. **Show** adds a small plugin, `outrein-roost`, to that tool. Its hooks run when you send a message, when the tool needs your permission, and when it finishes. They run `outrein note`, which writes a [note](#notes-from-other-tools). That is how Roost can show the command or question itself.
+When the `claude` or `codex` command is on this Mac, Roost asks once for each whether to show it. The `codex` inside the ChatGPT app counts too. **Show** adds a small plugin, `outrein-roost`, to that tool. Its hooks run when you send a message, when the tool begins a step, when it needs your permission, and when it finishes. They run `outrein note`, which writes a [note](#notes-from-other-tools). That is how Roost can show the command or question itself.
+
+**What it does right now.** While a session works, Roost shows its last step and how long ago that began, such as **Editing search.rs, 12 s ago**. You see it under **Working now** on Today and on the card on the board. It is the kind of step and the name of the file, never the command, the search, the address or the text. Outrein keeps only the last step, in a small file beside the note, and deletes both together. A step that takes long keeps its line until the next one begins.
+
+When an update of Outrein changes the plugin, Outrein has the tool take the new one the next time it opens. Start open sessions again then. Codex may ask you to review the hooks once more.
 
 **Go to it** brings forward the app the session runs in. Permission is given in the tool itself, or for Claude Code's commands [in Roost](#answering-claude-code-from-roost) when you turn that on. **Turn off**, under Connections, removes the plugin and its notes, and hides the sessions.
 
@@ -214,7 +218,7 @@ The command is kept in memory while it waits, and in the [note](#notes-from-othe
 
 Codex doesn't run a plugin's hooks until you have reviewed them. The next time you use it, it says that hooks need review. Look at them and trust them, once. They all run the same small script, `note-codex.sh` in Outrein's data folder.
 
-Outrein also asks `codex app-server` for the threads that changed last, for their names and for threads the hooks didn't speak for. That list doesn't say whether a thread is going, so Roost shows those as not heard from, with the time they were last heard. A thread that Codex named after your first words is shown by its folder instead.
+Outrein also asks `codex app-server` for the threads that changed last, for their names and for threads the hooks didn't speak for. That list doesn't say whether a thread is going, so Roost shows those as not heard from, with the time they were last heard. The board has them under **Working** for ten minutes after that. A thread that Codex named after your first words is shown by its folder instead.
 
 A few things to know:
 

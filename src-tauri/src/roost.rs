@@ -24,6 +24,7 @@ pub mod reporters;
 pub mod server;
 pub mod start;
 pub mod status;
+pub mod store;
 pub mod tools;
 
 use std::collections::HashMap;
@@ -76,6 +77,8 @@ pub struct Work {
     pub title: String,
     /// What it is on, what it asks, or how it ended.
     pub detail: String,
+    /// What another tool does right now: the kind of step, and its file.
+    pub step: Option<notes::Step>,
     pub project_id: Option<String>,
     pub project_name: Option<String>,
     pub chat_id: Option<String>,
@@ -191,6 +194,7 @@ fn blank(id: String, kind: String, title: String, stage: Stage) -> Work {
         kind,
         title,
         detail: String::new(),
+        step: None,
         project_id: None,
         project_name: None,
         chat_id: None,
@@ -406,7 +410,11 @@ pub fn others(
             Some(folder) => format!("Session in {}", folder.to_string_lossy()),
             None => r.app.clone(),
         };
+        let step = (stage == Stage::Working)
+            .then(|| notes::step(data_dir, &r.source, &r.session, r.started_at))
+            .flatten();
         out.push(Work {
+            step,
             source: r.source,
             app: Some(r.app),
             detail: match stage {
@@ -621,3 +629,7 @@ mod tests {
         assert_eq!(on[0].detail, "It waits for you");
     }
 }
+
+#[cfg(test)]
+#[path = "roost/store_tests.rs"]
+mod store_tests;

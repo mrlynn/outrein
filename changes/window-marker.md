@@ -1,0 +1,1 @@
+- Prevent a retained file handle from keeping a released window marker marked as open.

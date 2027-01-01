@@ -57,6 +57,17 @@ export function needs(work: RoostWork[]): RoostWork[] {
 
 export const waited = (w: RoostWork, now = Date.now()) => (w.since === null ? "" : duration(w.since, now));
 
+/** How long ago something began, in few words. It changes as you look. */
+export function ago(at: number, now = Date.now()): string {
+  const s = Math.max(0, Math.floor((now - at) / 1000));
+  if (s < 5) return "just now";
+  return s < 60 ? `${s} s ago` : `${duration(at, now)} ago`;
+}
+
+/** What goes on by itself now, the newest first. Pull requests are GitHub's. */
+export const going = (work: RoostWork[]) =>
+  work.filter((w) => w.stage === "working" && w.kind !== "pullRequest").sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
+
 /** Another tool's work can be gone to while its session is open, or when it is on the web. */
 export const canOpen = (w: RoostWork) => !w.app || w.action === "goTo" || !!w.link;
 

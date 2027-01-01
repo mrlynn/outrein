@@ -810,6 +810,8 @@ export interface RoostWork {
   kind: string;
   title: string;
   detail: string;
+  /** What another tool does right now: the kind of step and its file, and when it began. */
+  step: { text: string; at: number } | null;
   projectId: string | null;
   projectName: string | null;
   chatId: string | null;
