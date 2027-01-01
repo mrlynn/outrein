@@ -30,6 +30,7 @@ export function RoostAskBox({ ask, app, busy, onAnswer }: { ask: RoostAsk; app: 
       </Box>
       <Typography sx={NOTE}>In {ask.folder || "a folder it didn't name"}</Typography>
       {ask.reason && <Typography sx={NOTE}>{`${app} says: “${ask.reason}”`}</Typography>}
+      {ask.outside && <Typography sx={{ ...NOTE, color: cssVar.label }}>{`This runs outside the locked copy that ${app} works in. After a No, ${app} stops and waits for you.`}</Typography>}
       <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.5 }}>
         <Button
           size="small"

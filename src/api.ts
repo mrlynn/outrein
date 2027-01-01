@@ -796,6 +796,8 @@ export interface RoostAsk {
   folder: string;
   /** What the assistant says it is for. */
   reason: string;
+  /** It would run outside the copy that its assistant is locked in. */
+  outside: boolean;
 }
 
 /** One piece of work on Roost, from any source (roost.rs). */
@@ -4486,7 +4488,7 @@ export const api = {
   roostTools: () => invoke<RoostTool[]>("roost_tools"),
   roostSetAlerts: (id: string, on: boolean) => invoke<void>("roost_set_alerts", { id, on }),
   /** Lets the person allow or deny Claude Code's commands in Roost. */
-  roostSetAnswers: (on: boolean) => invoke<void>("roost_set_answers", { on }),
+  roostSetAnswers: (id: string, on: boolean) => invoke<void>("roost_set_answers", { id, on }),
   /** A yes or a no to the one request that `id` names. */
   roostAnswer: (id: string, yes: boolean) => invoke<void>("roost_answer", { id, yes }),
   roostSetTool: (id: string, on: boolean) => invoke<void>("roost_set_tool", { id, on }),

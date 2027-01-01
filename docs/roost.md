@@ -227,6 +227,18 @@ A few things to know:
 - Codex in a terminal can share one background process between windows, so **Go to it** may bring forward the terminal that started first.
 - After **Turn off**, Codex keeps its record that you trusted the hooks in `~/.codex/config.toml`. It does nothing without the plugin.
 
+#### Answering Codex from Roost
+
+Under **Connections**, **Let me allow or deny Codex's commands in Roost** is off until you turn it on. It is for work that you [started from a card](#starting-claude-code-or-codex). Codex works there in a locked copy and asks only when a command has to run outside it, such as a push. Roost says so above the buttons and shows all of the command, with **Allow once** and **No**.
+
+[The same limits](#answering-claude-code-from-roost) hold as for Claude Code, and these differ:
+
+- **After a No, Codex stops** and waits for you, as it does after its own No.
+- **Allow once is for that command only.** Codex can also offer to allow similar commands from then on. Roost never takes that offer.
+- **These you answer in Codex**, with **Go to it**: threads you started yourself, file edits, access to a website, and text typed into a command that already runs.
+
+Nothing is added to Codex. Roost asks its background server what the thread waits for, every 3 seconds while Roost is on screen, and looks again right before it passes on your answer.
+
 ## GitHub
 
 When the [`gh`](https://cli.github.com) command is on this Mac and signed in to github.com, Roost asks once whether to show pull requests and issues. Without it, Roost says nothing about GitHub. Outrein never sees the sign-in: it asks `gh`, and only reads.
@@ -288,7 +300,7 @@ Other tools' part is in `outside_work` (migration 61), one row for each stretch 
 
 `alerts.rs` decides which waits are told, and keeps the list for the menu bar. The loop that watches the live jobs asks it every 2 seconds and sends `roost-waiting` to the window, which shows the notification. The switches are the settings `roost_alert:<source>`.
 
-`answer.rs` passes your yes or no to Claude Code. Its plugin runs `outrein answer claude-code`, which connects to a socket of the open app (`roost/ask/s` in the data folder, for your account only), says what is asked, and prints the answer that comes back for Claude Code to read.
+`answer.rs` passes your yes or no to Claude Code. Its plugin runs `outrein answer claude-code`, which connects to a socket of the open app (`roost/ask/s` in the data folder, for your account only), says what is asked, and prints the answer that comes back for Claude Code to read. For Codex, `server.rs` joins the thread on Codex's background server, which then repeats the question it waits with. The answer goes to that question only when its turn, item, command and folder are still the ones you saw.
 
 `ask.rs` notices the question and words the answer, and `RoostNeeds.tsx` shows the waits under it.
 

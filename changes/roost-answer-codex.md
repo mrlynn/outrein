@@ -1,0 +1,1 @@
+- **Answer Codex from Roost.** When Codex works on a card and asks to run a command outside its locked copy, such as a push, Roost can show you all of it with **Allow once** and **No**. It is off until you turn it on under Connections, and only your click answers.
