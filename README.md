@@ -106,6 +106,7 @@ Run `outrein tui --model ollama::YOUR_MODEL` for streaming chat, tool approvals 
 ![Roost, dark](docs/screenshots/roost/roost-dark.webp)
 ![Roost board, light](docs/screenshots/roost/board-light.webp)
 ![Roost board, dark](docs/screenshots/roost/board-dark.webp)
+![A card with the results of testing and reviewing](docs/screenshots/roost/proof-light.webp)
 ![Activity, light](docs/screenshots/activity/activity-light.png)
 ![Activity, dark](docs/screenshots/activity/activity-dark.png)
 ![Running now, with See all in Activity, light](docs/screenshots/running-now-activity-light.png)

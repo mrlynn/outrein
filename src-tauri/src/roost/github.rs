@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use rusqlite::Connection;
 use serde_json::Value;
 
+use super::proof::{self, Proof};
 use super::tools::Status;
 use super::{Project, Stage, Work, belongs_to_origin, blank, projects};
 use crate::error::AppResult;
@@ -30,13 +31,16 @@ const QUERY: &str = "query($mine: String!, $asked: String!) {
   asked: search(type: ISSUE, first: 30, query: $asked) { nodes { ...pr } }
 }
 fragment pr on PullRequest {
-  id url title number isDraft headRefName createdAt mergeable reviewDecision
+  id url title number isDraft headRefName headRefOid createdAt mergeable reviewDecision
   repository { nameWithOwner }
   commits(last: 1) { nodes { commit { committedDate authors(first: 5) { nodes { name } } statusCheckRollup { state contexts(last: 60) { nodes {
     __typename
     ... on CheckRun { name conclusion completedAt }
     ... on StatusContext { context state createdAt }
   } } } } } }
+  comments(last: 30) { nodes { body authorAssociation createdAt url } }
+  reviews(last: 15) { nodes { body authorAssociation createdAt url } }
+  files(first: 100) { nodes { path changeType } pageInfo { hasNextPage } }
   timelineItems(last: 1, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ... on ReviewRequestedEvent { createdAt } } }
 }";
 
@@ -53,6 +57,12 @@ pub(super) struct Pull {
     pub draft: bool,
     /// Who its newest commit says wrote it.
     pub authors: Vec<String>,
+    /// Its newest commit.
+    pub commit: String,
+    /// What testing and reviewing it showed.
+    pub proofs: Vec<Proof>,
+    /// What deserves a look before it is merged.
+    pub look: Vec<String>,
     pub stage: Stage,
     pub detail: String,
     /// When it began to need the person, or when its checks began.
@@ -218,6 +228,15 @@ fn pull(n: &Value, asked: bool) -> Option<Pull> {
             // A draft that is fine isn't ready for anyone yet.
             _ if draft => return None,
             checked => {
+                let blocked =
+                    n["mergeable"] == "CONFLICTING" || n["reviewDecision"] == "CHANGES_REQUESTED";
+                let approved = n["reviewDecision"] == "APPROVED";
+                if !blocked
+                    && let Some((detail, bad, at)) = proof::verdict(&proof::proofs(n))
+                    && (bad || !approved)
+                {
+                    return made(n, Stage::Waiting, detail, at.max(done));
+                }
                 let detail = if n["mergeable"] == "CONFLICTING" {
                     "It conflicts with newer work"
                 } else if n["reviewDecision"] == "CHANGES_REQUESTED" {
@@ -258,6 +277,9 @@ fn made(n: &Value, stage: Stage, detail: String, since: Option<i64>) -> Option<P
             .flatten()
             .filter_map(|a| Some(a["name"].as_str()?.into()))
             .collect(),
+        commit: n["headRefOid"].as_str().unwrap_or_default().into(),
+        proofs: proof::proofs(n),
+        look: proof::look(n),
         stage,
         detail,
         since,
@@ -372,6 +394,28 @@ mod tests {
             "It conflicts with newer work"
         );
         assert_eq!(says(&going, true).unwrap().1, "It asks for your review");
+    }
+
+    #[test]
+    fn a_result_speaks_for_a_pull_request_unless_its_checks_or_a_reviewer_say_no() {
+        let with = |result: &str, more: Value| {
+            let mut n = node("1", more);
+            n["headRefOid"] = json!("bbbbbbb222");
+            n["comments"] = json!({ "nodes": [{ "body": format!("<!-- roost:test {result} bbbbbbb -->"),
+                "authorAssociation": "OWNER", "createdAt": "2026-01-01T12:00:00Z", "url": "https://github.com/Me/Garden/pull/1" }] });
+            pull(&n, false).unwrap()
+        };
+        let p = with("fail", json!({}));
+        assert_eq!(p.detail, "Testing found problems. Send it back to be fixed");
+        assert_eq!(p.since, time(&json!("2026-01-01T12:00:00Z")));
+        let red = json!({ "commits": checks("FAILURE", json!([])) });
+        assert_eq!(with("pass", red).detail, "Its checks failed");
+        let approved = || json!({ "reviewDecision": "APPROVED" });
+        assert_eq!(
+            with("pass", approved()).detail,
+            "It is approved and ready to merge"
+        );
+        assert!(with("fail", approved()).detail.starts_with("Testing found"));
     }
 
     #[test]

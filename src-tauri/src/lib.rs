@@ -3677,7 +3677,7 @@ async fn roost_card_ready(app: tauri::AppHandle, card: String, ready: bool) -> A
     .await
 }
 
-/// Keeps who should build or check a card, or every card when `card` is empty.
+/// Keeps who should build, test or review a card, or every card when `card` is empty.
 #[tauri::command]
 async fn roost_choose_crew(
     app: tauri::AppHandle,

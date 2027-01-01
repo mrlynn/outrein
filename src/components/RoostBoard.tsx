@@ -8,7 +8,7 @@ import { GardenGate } from "../art/GardenGate";
 import { cssVar, radius, typeScale } from "../design/tokens";
 import { canOpen, midnight } from "../ui/roost";
 import { COLUMNS, boardHeadline, boardSummary, chosen, crew, hands, inColumn, place, plan, waits, withHands, type Column } from "../ui/roostBoard";
-import { CardActions, CardLine, CrewPicker, Faces, type CardDoes } from "./RoostCardParts";
+import { CardActions, CardLine, CardProof, CrewPicker, Faces, type CardDoes } from "./RoostCardParts";
 import { RoostCardPage } from "./RoostCardPage";
 import { RoostToken } from "./RoostToken";
 import { ErrorState, LoadingState } from "./design";
@@ -17,6 +17,14 @@ const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2
 const RING = { outline: `3px solid ${cssVar.accentRing}`, outlineOffset: 1 } as const;
 /** A column shows this many before "Show all". */
 const FEW = 8;
+/** The jobs that can be given to somebody at the top of a column. */
+const JOBS: Partial<Record<Column, { job: RoostJob; label: string; name?: string }[]>> = {
+  working: [{ job: "build", label: "Who works here" }],
+  checking: [
+    { job: "test", label: "Who tests here", name: "Tests" },
+    { job: "review", label: "Who reviews here", name: "Reviews" },
+  ],
+};
 /** What dragging a card carries. */
 const DRAG = "application/x-roost-card";
 const EVERYTHING = "";
@@ -30,7 +38,7 @@ function CardView({ card, board, onPage, onReady, ...does }: CardDoes & { card: 
   const wait = waits(card);
   const session = wait?.work ?? card.work[0];
   const waiting = card.column === "ready";
-  const will = (["build", "check"] as const).flatMap((job) => chosen(board, card.id, job).hands);
+  const will = (["build", "test", "review"] as const).flatMap((job) => chosen(board, card.id, job).hands);
   const on = waiting ? will.filter((h, i) => will.findIndex((o) => o.key === h.key) === i) : hands(card);
   const meant = waiting ? plan(board, card) : "";
   // A session without an issue or a pull request has no page. It is opened instead.
@@ -85,6 +93,7 @@ function CardView({ card, board, onPage, onReady, ...does }: CardDoes & { card: 
       </Box>
       {meant && <Typography sx={NOTE}>{meant}</Typography>}
       <CardLine card={card} now={does.now} />
+      {card.column === "checking" && card.pulls[0] && <CardProof pull={card.pulls[0]} />}
       <CardActions card={card} {...does} />
     </Box>
   );
@@ -306,8 +315,7 @@ export function RoostBoard({ fixture, openCard = null, at, active, views, proble
           <Box sx={{ minWidth: 1000, display: "flex", gap: 1.75, alignItems: "stretch" }}>
             {COLUMNS.map((col) => {
               const mine = inColumn(cards, col.id);
-              const job: RoostJob | null = col.id === "working" ? "build" : col.id === "checking" ? "check" : null;
-              const crewHere = board && job ? chosen(board, "", job).hands : [];
+              const jobs = JOBS[col.id] ?? [];
               const shown = long.includes(col.id) ? mine : mine.slice(0, FEW);
               return (
                 <Fragment key={col.id}>
@@ -329,16 +337,19 @@ export function RoostBoard({ fixture, openCard = null, at, active, views, proble
                         </Box>
                       </Box>
                       <Box sx={{ ...NOTE, display: "flex", alignItems: "center", gap: 0.75, height: 28 }}>
-                        {board && job ? (
-                          <>
-                            <Faces hands={crewHere} label="Meant for" size={22} />
-                            <CrewPicker label={job === "build" ? "Who works here" : "Who checks here"} crew={board.crew} picked={crewHere} onPick={(who) => void choose("", job, who)}>
-                              {crewHere.length ? "Change" : "Choose who"}
-                            </CrewPicker>
-                          </>
-                        ) : (
-                          col.about
-                        )}
+                        {board && jobs.length
+                          ? jobs.map(({ job, label, name }) => {
+                              const crewHere = chosen(board, "", job).hands;
+                              return (
+                                <Fragment key={job}>
+                                  <Faces hands={crewHere} label={name ? `${name} by` : "Meant for"} size={22} />
+                                  <CrewPicker label={label} crew={board.crew} picked={crewHere} onPick={(who) => void choose("", job, who)}>
+                                    {name ?? (crewHere.length ? "Change" : "Choose who")}
+                                  </CrewPicker>
+                                </Fragment>
+                              );
+                            })
+                          : col.about}
                       </Box>
                     </Box>
                     <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, display: "flex", flexDirection: "column", gap: 1.25 }}>

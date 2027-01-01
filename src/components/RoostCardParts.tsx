@@ -1,10 +1,13 @@
 import { useState } from "react";
 import { Box, Button, Checkbox, Menu, MenuItem } from "@mui/material";
-import type { RoostCard, RoostHand, RoostWork } from "../api";
+import Check from "@mui/icons-material/CheckRounded";
+import Close from "@mui/icons-material/CloseRounded";
+import Remove from "@mui/icons-material/RemoveRounded";
+import type { RoostCard, RoostHand, RoostProof, RoostPull, RoostWork } from "../api";
 import { cssVar, typeScale } from "../design/tokens";
 import { duration } from "../ui/activityFeed";
 import { canOpen, yesWord } from "../ui/roost";
-import { waits } from "../ui/roostBoard";
+import { proof, waits } from "../ui/roostBoard";
 import { RoostToken } from "./RoostToken";
 
 /** What a card can do with the work on it. */
@@ -48,6 +51,37 @@ export function CardLine({ card, now }: { card: RoostCard; now: number }) {
           </Box>
         </>
       )}
+    </Box>
+  );
+}
+
+/** What a result says in two or three words. */
+export function verdict(p: RoostProof | null, job: RoostProof["job"]): string {
+  const [done, noun] = job === "test" ? ["Tested", "Testing"] : ["Reviewed", "Review"];
+  if (!p) return `Not ${done.toLowerCase()} yet`;
+  if (!p.current) return `${done} before it changed`;
+  return p.pass ? done : `${noun} found problems`;
+}
+
+export function ProofMark({ p }: { p: RoostProof | null }) {
+  const Icon = !p?.current ? Remove : p.pass ? Check : Close;
+  return <Icon aria-hidden sx={{ fontSize: 16, flex: "none", color: !p?.current ? cssVar.label2 : p.pass ? cssVar.accent : cssVar.lamp }} />;
+}
+
+/** The results of testing and reviewing, once there is one. */
+export function CardProof({ pull }: { pull: RoostPull }) {
+  if (!pull.proofs.length) return null;
+  return (
+    <Box component="ul" aria-label="Proof" sx={{ listStyle: "none", m: 0, p: 0, display: "flex", flexWrap: "wrap", gap: "2px 12px" }}>
+      {(["test", "review"] as const).map((job) => {
+        const p = proof(pull, job);
+        return (
+          <Box key={job} component="li" sx={{ display: "flex", alignItems: "center", gap: 0.5, fontSize: typeScale.small, lineHeight: 1.4 }}>
+            <ProofMark p={p} />
+            {verdict(p, job)}
+          </Box>
+        );
+      })}
     </Box>
   );
 }
