@@ -13,6 +13,8 @@
 //! - `presets.ini`: which model gets which table, written at each start
 //! - `api-key`: a random key, so other local programs can't use the engine
 //! - `engine.pid`: the router's pid, to stop one a crash left behind
+//! - `engine.port`: its port, so `outrein companion` can share it instead of
+//!   starting a second router (see `shared_engine_url`)
 //! - `logs/engine.log`
 //!
 //! The router starts the first time something asks for its models, and stops
@@ -409,6 +411,20 @@ impl LlamaEngine {
         self.root.join(pid_file(std::env::var(SIDE_ENGINE).ok()))
     }
 
+    /// Where this engine notes its own port, so the companion can find the
+    /// app's engine without a port to guess or a network scan.
+    fn port_path(&self) -> PathBuf {
+        self.root.join(port_file(std::env::var(SIDE_ENGINE).ok()))
+    }
+
+    /// The app's own engine's address, when this is the companion's side
+    /// engine and the app's engine is up. Only the companion shares: other
+    /// side engines, such as the kit runner, want one of their own so a
+    /// benchmark isn't disturbed by whatever the app is doing.
+    fn shared_with_app(&self) -> Option<String> {
+        shared_engine_url(&self.root, std::env::var(SIDE_ENGINE).ok().as_deref())
+    }
+
     pub fn problem(&self) -> Option<String> {
         binary_problem(self.binary.as_deref())
     }
@@ -477,6 +493,9 @@ impl LlamaEngine {
     /// The router's base URL, starting it if needed. A router that died is
     /// started again, unless it died twice in ten minutes.
     pub async fn ensure_running(&self) -> Result<String, String> {
+        if let Some(url) = self.shared_with_app() {
+            return Ok(url);
+        }
         let mut slot = self.running.lock().await;
         if let Some(r) = slot.as_mut() {
             match r.child.try_wait() {
@@ -523,6 +542,7 @@ impl LlamaEngine {
         *self.port.lock().unwrap() = None;
         *self.pid.lock().unwrap() = None;
         let _ = std::fs::remove_file(self.pid_path());
+        let _ = std::fs::remove_file(self.port_path());
     }
 
     /// Why the router couldn't load a model, in words that say what to do.
@@ -606,6 +626,7 @@ impl LlamaEngine {
         if let Some(pid) = pid {
             let _ = std::fs::write(self.pid_path(), pid.to_string());
         }
+        let _ = std::fs::write(self.port_path(), port.to_string());
         *self.pid.lock().unwrap() = pid;
 
         let http = reqwest::Client::builder()
@@ -650,15 +671,11 @@ impl LlamaEngine {
             return;
         };
         let _ = std::fs::remove_file(self.pid_path());
+        let _ = std::fs::remove_file(self.port_path());
         let Ok(pid) = text.trim().parse::<u32>() else {
             return;
         };
-        let comm = std::process::Command::new("ps")
-            .args(["-p", &pid.to_string(), "-o", "comm="])
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-            .unwrap_or_default();
-        if comm.contains(BINARY) {
+        if pid_is_engine(pid) {
             kill_group(Some(pid));
         }
     }
@@ -782,6 +799,44 @@ fn pid_file(side: Option<String>) -> String {
     }
 }
 
+/// Where a side engine notes its port, beside its pid file.
+fn port_file(side: Option<String>) -> String {
+    match side.as_deref() {
+        None => "engine.port".into(),
+        Some("1") => "engine-side.port".into(),
+        Some(name) => format!("engine-{name}.port"),
+    }
+}
+
+/// Whether `pid` is still our own router binary, not a reused pid.
+fn pid_is_engine(pid: u32) -> bool {
+    std::process::Command::new("ps")
+        .args(["-p", &pid.to_string(), "-o", "comm="])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .is_ok_and(|comm| comm.contains(BINARY))
+}
+
+/// The app's engine's address under `root`, for a side engine that may share
+/// it. `None` unless `side` is the companion's, and the app's own engine (no
+/// side) has left a pid and port note for a process still running.
+fn shared_engine_url(root: &Path, side: Option<&str>) -> Option<String> {
+    if side != Some(crate::companion::SIDE) {
+        return None;
+    }
+    let pid: u32 = std::fs::read_to_string(root.join(pid_file(None)))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    let port: u16 = std::fs::read_to_string(root.join(port_file(None)))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    pid_is_engine(pid).then(|| format!("http://127.0.0.1:{port}/v1"))
+}
+
 fn free_port() -> Option<u16> {
     std::net::TcpListener::bind("127.0.0.1:0")
         .ok()?
@@ -871,6 +926,27 @@ mod tests {
             files,
             ["engine.pid", "engine-side.pid", "engine-companion.pid"]
         );
+        let ports = names.map(|n| port_file(n.map(String::from)));
+        assert_eq!(
+            ports,
+            ["engine.port", "engine-side.port", "engine-companion.port"]
+        );
+    }
+
+    #[test]
+    fn only_the_companion_looks_to_share_the_apps_engine() {
+        let t = TempDir::new();
+        // No note from the app yet: nothing to share.
+        assert_eq!(shared_engine_url(&t.0, Some(crate::companion::SIDE)), None);
+
+        std::fs::write(t.0.join("engine.pid"), std::process::id().to_string()).unwrap();
+        std::fs::write(t.0.join("engine.port"), "4321").unwrap();
+        // This test process isn't the router binary, so its own pid doesn't count.
+        assert_eq!(shared_engine_url(&t.0, Some(crate::companion::SIDE)), None);
+        // The kit runner's side engine ("1") never shares, even with a real pid.
+        assert_eq!(shared_engine_url(&t.0, Some("1")), None);
+        // Neither does the app's own engine, which has no side to share with.
+        assert_eq!(shared_engine_url(&t.0, None), None);
     }
 
     #[test]

@@ -1,0 +1,1 @@
+- **Companion shares the built-in engine.** With Outrein open and its built-in engine running, `outrein companion` now answers through that same engine instead of starting a second one, so the model isn't loaded into memory twice.
