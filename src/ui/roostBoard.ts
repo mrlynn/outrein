@@ -143,8 +143,12 @@ export function proof(pull: RoostPull, job: RoostProof["job"]): RoostProof | nul
 }
 
 /** Whether Claude Code can be started on it. What else is missing, the Start screen says. */
-export const canStart = (board: RoostBoard, card: RoostCard) =>
-  board.canStart && card.mine && (card.column === "ideas" || card.column === "ready") && !card.work.length;
+export function canStart(board: RoostBoard, card: RoostCard, job: RoostJob = "build"): boolean {
+  if (!board.canStart || card.work.length) return false;
+  if (job === "build") return card.mine && (card.column === "ideas" || card.column === "ready");
+  const pull = card.pulls[0];
+  return card.column !== "done" && !!pull?.mine && !!pull.commit && (card.mine || card.kind === "pullRequest");
+}
 
 /** What to paste to an assistant so that it does its job on a card, in a way Roost can follow. */
 export function task(card: RoostCard, job: RoostJob, who: Hand[] = []): string | null {

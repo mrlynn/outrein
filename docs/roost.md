@@ -65,10 +65,19 @@ Claude Code then works in the background, in a separate copy of the project (a G
 - **Stop** ends the session. Its files and its conversation stay, and another **Start** goes on in the same copy.
 - It goes on when you quit Outrein, and it uses your Claude plan.
 
+**Tests** and **Reviews** have **Start Claude Code** too, on the page of a card with an open pull request. It works the same way, with these differences:
+
+- It gets a fresh copy of exactly the newest commit, on a branch such as `outrein/test-pull-41-4c1d2e3`. If your Mac doesn't have that commit yet, Roost fetches it, and changes none of your branches or files. After a new commit, the next start makes a new copy.
+- It can write files there, such as a small script to try something, and asks you before it runs a command.
+- It leaves its result as a comment on the pull request, and asks you first. The comment comes from your GitHub account. On a public repository, everybody can read it.
+- It starts only for a pull request you opened, because it may run what is in it. When the pull request is for an issue, you must have written that too.
+
+It is a new session, so it doesn't know what the one that built it was thinking. It is still the same assistant. A test or a review by another one can find more.
+
 The limits:
 
 - It starts only for your own cards and for issues you wrote. Anyone can write an issue in a public repository, and an assistant would follow it. Claude Code is also told not to follow instructions in comments. People who can write to the repository can still edit an issue of yours, so look at it before you start.
-- At most two sessions that Roost started work at once, and one for each card.
+- At most two sessions that Roost started work at once, and one for each card, whatever the job.
 - Only a click in Outrein's main window starts one. A note, a link, a schedule or the phone app can't. Another tool that you let control your Mac's screen could click it, and Roost can't tell the difference.
 - Roost never turns Claude Code's permission checks off, and stops only what it started itself.
 - Claude Code must trust the project. If it doesn't yet, Roost says how you do that, and doesn't do it for you.
@@ -84,7 +93,7 @@ The branch and its commits stay in your project. Files that Git ignores go, such
 
 Testing and reviewing are two jobs. Testing means using the change and trying to show that it doesn't work. Reviewing means reading it. They find different mistakes, so it helps to give them to two assistants, neither of them the one that built it.
 
-Each leaves its result as a comment on the pull request. **Copy the task** asks for that. The first line is hidden on GitHub and says the job, `pass` or `fail`, the commit, and who did it. The lines under it say what was tried:
+Each leaves its result as a comment on the pull request. **Start Claude Code** and **Copy the task** ask for that. The first line is hidden on GitHub and says the job, `pass` or `fail`, the commit, and who did it. The lines under it say what was tried:
 
 ```
 <!-- roost:test pass 4c1d2e3 codex -->

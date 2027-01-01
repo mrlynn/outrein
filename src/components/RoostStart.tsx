@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
 import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
-import { api, type RoostCard, type RoostPlan } from "../api";
+import { api, type RoostCard, type RoostJob, type RoostPlan } from "../api";
 import { cssVar, radius, typeScale } from "../design/tokens";
 import { ErrorState } from "./design";
 
 const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2 } as const;
+const TITLE = { build: "Start Claude Code?", test: "Start Claude Code to test it?", review: "Start Claude Code to review it?" } as const;
 const plain = (e: unknown) => String(e).replace(/^Error: /, "");
 
 /** Shows exactly what would start, and starts it only after a yes. */
-export function RoostStart({ card, fixture, onStarted, onClose }: { card: RoostCard; fixture?: RoostPlan; onStarted: () => void; onClose: () => void }) {
+export function RoostStart({ card, job, fixture, onStarted, onClose }: { card: RoostCard; job: RoostJob; fixture?: RoostPlan; onStarted: () => void; onClose: () => void }) {
   const [plan, setPlan] = useState<RoostPlan | null>(fixture ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -16,11 +17,11 @@ export function RoostStart({ card, fixture, onStarted, onClose }: { card: RoostC
   useEffect(() => {
     if (fixture) return;
     let here = true;
-    api.roostStartPlan(card.id).then((p) => here && setPlan(p), (e) => here && setError(plain(e)));
+    api.roostStartPlan(card.id, job).then((p) => here && setPlan(p), (e) => here && setError(plain(e)));
     return () => {
       here = false;
     };
-  }, [card.id, fixture]);
+  }, [card.id, job, fixture]);
 
   const start = async () => {
     if (!plan || fixture) return;
@@ -35,7 +36,7 @@ export function RoostStart({ card, fixture, onStarted, onClose }: { card: RoostC
     }
     // What changed is shown before another yes.
     try {
-      setPlan(await api.roostStartPlan(card.id));
+      setPlan(await api.roostStartPlan(card.id, job));
     } catch {
       setPlan(null);
     }
@@ -45,7 +46,7 @@ export function RoostStart({ card, fixture, onStarted, onClose }: { card: RoostC
   return (
     <Dialog open onClose={() => !busy && onClose()} maxWidth="sm" fullWidth aria-labelledby="start-title">
       <DialogTitle id="start-title" sx={{ fontSize: typeScale.title2, fontWeight: 600, pb: 1.25 }}>
-        Start Claude Code?
+        {TITLE[job]}
       </DialogTitle>
       <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
         {error && <ErrorState>{error}</ErrorState>}
@@ -54,7 +55,11 @@ export function RoostStart({ card, fixture, onStarted, onClose }: { card: RoostC
           <>
             <Box component="ul" sx={{ m: 0, pl: 2.5, fontSize: typeScale.body, lineHeight: 1.5, "& li + li": { mt: 0.5 } }}>
               <li>{plan.copy ? "It goes on in the copy from before. Your own folder stays as it is." : "It works in a separate copy of the project. Your own folder stays as it is."}</li>
-              <li>It changes files there by itself, and asks you before it runs a command, pushes or opens a pull request.</li>
+              {job === "build" ? (
+                <li>It changes files there by itself, and asks you before it runs a command, pushes or opens a pull request.</li>
+              ) : (
+                <li>It can write files there by itself, and asks you before it runs a command or comments on the pull request. The comment comes from your GitHub account.</li>
+              )}
               <li>Commands you already allow in Claude Code, and simple ones that make or move files there, run without asking.</li>
               <li>It uses your Claude plan, and goes on when you quit Outrein. You can stop it here at any time.</li>
             </Box>

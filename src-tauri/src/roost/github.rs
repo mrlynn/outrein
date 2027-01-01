@@ -53,6 +53,8 @@ pub(super) struct Pull {
     /// `owner/name`.
     pub repo: String,
     pub number: i64,
+    /// The person opened it.
+    pub mine: bool,
     pub branch: String,
     pub draft: bool,
     /// Who its newest commit says wrote it.
@@ -170,6 +172,9 @@ fn parse(data: &Value) -> Option<Vec<Pull>> {
         .iter()
         .filter_map(|n| pull(n, false).or_else(|| draft(n)))
         .collect();
+    for p in &mut out {
+        p.mine = true;
+    }
     for p in asked.iter().filter_map(|n| pull(n, true)) {
         if !out.iter().any(|o| o.id == p.id) {
             out.push(p);
@@ -270,6 +275,7 @@ fn made(n: &Value, stage: Stage, detail: String, since: Option<i64>) -> Option<P
         title: n["title"].as_str()?.trim().into(),
         repo: n["repository"]["nameWithOwner"].as_str()?.into(),
         number: n["number"].as_i64().unwrap_or(0),
+        mine: false,
         branch: n["headRefName"].as_str().unwrap_or_default().into(),
         draft: n["isDraft"] == true,
         authors: authors
@@ -426,7 +432,11 @@ mod tests {
         });
         let all = parse(&data).unwrap();
         assert_eq!(all.len(), 1);
+        assert!(all[0].mine);
         assert!(parse(&json!({ "mine": null })).is_none());
+        // One that only asks for a review was opened by somebody else.
+        let data = json!({ "mine": { "nodes": [] }, "asked": { "nodes": [node("1", json!({}))] } });
+        assert!(!parse(&data).unwrap()[0].mine);
 
         let t = super::super::notes::tests::Temp::new();
         let git = |args: &[&str]| {

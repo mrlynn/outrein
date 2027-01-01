@@ -1,0 +1,1 @@
+- **Start a test or a review from a card.** On the page of a card in Roost, Claude Code can test or review your own pull request. It gets a fresh copy of the newest commit, asks you before it runs a command, and leaves its result on the pull request once you say yes. The card then shows it.

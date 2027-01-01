@@ -5,7 +5,7 @@ import type { RoostBoard, RoostCard, RoostJob, RoostPull } from "../api";
 import { GardenGate } from "../art/GardenGate";
 import { cssVar, layout, radius, typeScale } from "../design/tokens";
 import { duration } from "../ui/activityFeed";
-import { chosen, place, proof, task, waits, way, type Step } from "../ui/roostBoard";
+import { canStart, chosen, place, proof, task, waits, way, type Step } from "../ui/roostBoard";
 import { RemoveCopy } from "./RoostCopies";
 import { RoostCardDialog, type Draft } from "./RoostCardDialog";
 import { CardActions, CardLine, CrewPicker, Faces, ProofMark, verdict, type CardDoes } from "./RoostCardParts";
@@ -20,7 +20,7 @@ const JOBS: { job: RoostJob; name: string; who: string }[] = [
   { job: "review", name: "Reviews", who: "Who reviews it" },
 ];
 
-function JobRow({ card, board, job, name, who, onChoose, onCopy }: { card: RoostCard; board: RoostBoard; job: RoostJob; name: string; who: string; onChoose: (who: string[]) => void; onCopy: (text: string) => void }) {
+function JobRow({ card, board, job, name, who, onChoose, onCopy, onStart }: { card: RoostCard; board: RoostBoard; job: RoostJob; name: string; who: string; onChoose: (who: string[]) => void; onCopy: (text: string) => void; onStart?: () => void }) {
   const { hands, own } = chosen(board, card.id, job);
   const text = task(card, job, hands);
   return (
@@ -43,6 +43,11 @@ function JobRow({ card, board, job, name, who, onChoose, onCopy }: { card: Roost
         {text && (
           <Button size="small" aria-label={`Copy the task to ${job} it`} onClick={() => onCopy(text)}>
             Copy the task
+          </Button>
+        )}
+        {onStart && (
+          <Button size="small" aria-label={`Start Claude Code to ${job} it`} onClick={onStart}>
+            Start Claude Code
           </Button>
         )}
       </Box>
@@ -127,8 +132,8 @@ export function RoostCardPage({ card, board, problem, onReady, onChoose, own, on
   onChoose: (job: RoostJob, who: string[]) => void;
   /** Only for a card the person wrote. */
   own?: { onSave: (d: Draft) => Promise<string | null>; onDone: (done: boolean) => void; onDelete: () => void };
-  /** Opens the Start screen. Only when nobody is on the card. */
-  onStart?: () => void;
+  /** Opens the Start screen. */
+  onStart: (job: RoostJob) => void;
   /** Opens the session Roost started before. */
   onSession?: () => void;
   /** Its copy was removed. */
@@ -218,26 +223,26 @@ export function RoostCardPage({ card, board, problem, onReady, onChoose, own, on
             </SectionHeader>
             <Box component="ul" sx={{ ...PANEL, py: 0.5, listStyle: "none", m: 0 }}>
               {JOBS.map((j) => (
-                <JobRow key={j.job} {...j} card={card} board={board} onChoose={(who) => onChoose(j.job, who)} onCopy={copy} />
+                <JobRow key={j.job} {...j} card={card} board={board} onChoose={(who) => onChoose(j.job, who)} onCopy={copy} onStart={j.job !== "build" && canStart(board, card, j.job) ? () => onStart(j.job) : undefined} />
               ))}
             </Box>
-            <Typography sx={{ ...NOTE, mt: 1 }}>Choosing somebody starts nothing. Copy the task, when there is one, and paste it to them.</Typography>
-            {onStart && (
-              <Button variant="contained" onClick={onStart} sx={{ mt: 1.5 }}>
+            <Typography sx={{ ...NOTE, mt: 1 }}>Choosing somebody starts nothing. Start Claude Code here, or copy the task and paste it to them.</Typography>
+            {canStart(board, card) && (
+              <Button variant="contained" onClick={() => onStart("build")} sx={{ mt: 1.5 }}>
                 Start Claude Code
               </Button>
             )}
             {card.started && !card.started.running && (
               <Box sx={{ mt: 1.5 }}>
                 <Typography sx={{ ...NOTE, overflowWrap: "anywhere" }}>
-                  Claude Code was started here before. Its work is on the branch {card.started.branch}, in {card.started.folder}.
+                  {card.started.job === "build" ? "Claude Code was started here before. Its work is" : `Claude Code was started to ${card.started.job} it. Its copy is`} on the branch {card.started.branch}, in {card.started.folder}.
                 </Typography>
                 {card.started.session && onSession && (
                   <Button size="small" onClick={onSession} sx={{ ml: -1, px: 1 }}>
                     Open its session
                   </Button>
                 )}
-                <RemoveCopy card={card.id} branch={card.started.branch} onGone={onGone} />
+                <RemoveCopy folder={card.started.folder} branch={card.started.branch} onGone={onGone} />
               </Box>
             )}
           </Box>
