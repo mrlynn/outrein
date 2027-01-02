@@ -234,9 +234,13 @@ test("who answers is said with a new chat, and with the next message of an old o
   await turn();
   expect(asked.at(-1)).toMatchObject({ text: "More", with: undefined });
 
-  // The next launch remembers, until the Mac no longer has her.
+  // The next launch remembers, until the Mac no longer has her. Opening the
+  // list while the Mac is away doesn't empty it.
   const again = await link("Studio", false);
+  again.look();
+  expect(again.get().choices?.models).toEqual([gemma]);
   expect(again.get().who.assistant?.name).toBe("Wren");
+  says({ is: "here", here: true, level: 2 });
   says(all([]));
   expect(again.get().who).toEqual({ assistant: null, model: null });
 });

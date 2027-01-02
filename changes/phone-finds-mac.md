@@ -1,0 +1,2 @@
+- **Your phone finds your Mac again.** Turning on **Reach this Mac without Tailscale** could move the Mac to another port, and a phone that was paired before then called the old one, on every network. The Mac now keeps its port, and goes back to the usual one by itself. You don't need to pair again.
+- **Picking who answers on the phone.** The list of assistants and models no longer disappears when you open it while the Mac is away, and the phone says why when there is nothing to pick.

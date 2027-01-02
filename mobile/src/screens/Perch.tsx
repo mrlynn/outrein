@@ -95,12 +95,10 @@ export function Perch({ onAsk, onChat, onRoost }: { onAsk: (ask: Ask) => void; o
         </footer>
       </div>
       <MacSheet open={about} onClose={() => setAbout(false)} />
-      {choices && (
-        <ButtonBase className="who" onClick={() => setChoosing(true)} aria-label={`${name} answers. Change`}>
-          <b>{name}</b> with {who.model?.name ?? who.assistant?.model ?? (choices.usual || "the usual model")}
-          <ExpandMoreRounded aria-hidden />
-        </ButtonBase>
-      )}
+      <ButtonBase className="who" onClick={() => setChoosing(true)} aria-label={`${name} answers. Change`}>
+        <b>{name}</b> with {who.model?.name ?? who.assistant?.model ?? (choices?.usual || "the usual model")}
+        <ExpandMoreRounded aria-hidden />
+      </ButtonBase>
       <WhoSheet open={choosing} who={who} onClose={() => setChoosing(false)} />
       <Composer
         placeholder={!away ? `Ask ${name}` : `Leave ${name} a note`}

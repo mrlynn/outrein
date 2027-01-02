@@ -27,8 +27,11 @@ use crate::{AppState, auto, db, menubar, place, profiles, secrets, vision};
 
 const SETTING: &str = "phones";
 const KEY: &str = "phone.key";
-/// Tried first, so the port is the same after the data is moved to a new Mac.
+/// Always tried first: every phone knows it, whatever else it was told.
 const PORT: u16 = 47_310;
+/// How long a port that phones know may take to come free. A door that was
+/// just closed, here or by an Outrein that is quitting, holds on for a moment.
+const PATIENCE: Duration = Duration::from_secs(4);
 const INVITED_FOR: Duration = Duration::from_secs(5 * 60);
 const TRIES: u8 = 5;
 /// Links at the same time, strangers included.
@@ -64,6 +67,7 @@ pub struct Known {
 #[serde(default)]
 struct Config {
     on: bool,
+    /// Where the door was last, when something else had [`PORT`].
     port: u16,
     phones: Vec<Known>,
     /// Phones may come from other networks too.
@@ -228,16 +232,12 @@ async fn open_door(host: &AnyHost) -> AppResult<()> {
     .map_err(|e| AppError::Other(e.to_string()))?;
     let c = config(host.state());
     let relays = c.relays();
-    let kept = match c.port {
-        0 => PORT,
-        port => port,
+    // Nobody looks for it before there is a phone.
+    let patience = match c.phones.is_empty() {
+        true => Duration::ZERO,
+        false => PATIENCE,
     };
-    let endpoint = match endpoint(key.clone(), kept, &relays).await {
-        Ok(e) => e,
-        Err(_) => endpoint(key, 0, &relays)
-            .await
-            .map_err(|e| AppError::Other(e.to_string()))?,
-    };
+    let endpoint = take_port(key, [PORT, c.port], patience, &relays).await?;
     let port = endpoint.bound_sockets().first().map_or(0, |a| a.port());
     change(host.state(), |c| {
         c.on = true;
@@ -261,6 +261,33 @@ async fn open_door(host: &AnyHost) -> AppResult<()> {
         host: local.map_or_else(String::new, |l| format!("{l}.local:{port}")),
     });
     Ok(())
+}
+
+/// Takes a port that phones know. Any other leaves them calling where nobody
+/// answers, on every network, so it is the last resort.
+async fn take_port(
+    key: SecretKey,
+    known: [u16; 2],
+    patience: Duration,
+    relays: &[String],
+) -> AppResult<Endpoint> {
+    let until = Instant::now() + patience;
+    loop {
+        for port in known {
+            if port != 0
+                && let Ok(found) = endpoint(key.clone(), port, relays).await
+            {
+                return Ok(found);
+            }
+        }
+        if Instant::now() >= until {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    endpoint(key, 0, relays)
+        .await
+        .map_err(|e| AppError::Other(e.to_string()))
 }
 
 pub async fn close(host: &AnyHost) -> AppResult<()> {
@@ -305,6 +332,8 @@ pub async fn away(host: &AnyHost, on: bool, with: &str) -> AppResult<()> {
         let door = OPEN.lock().await.take();
         if let Some(door) = door {
             door.endpoint.close().await;
+            // It has the port for as long as it is around.
+            drop(door);
             open(host).await?;
         }
     }
@@ -326,6 +355,18 @@ fn places_of(endpoint: &Endpoint, host: &str) -> Vec<String> {
         ips.push(host.into());
     }
     ips
+}
+
+/// The same places at [`PORT`] too, where the door will be again once that is
+/// free.
+fn with_usual(mut at: Vec<String>) -> Vec<String> {
+    let usual: Vec<String> = at
+        .iter()
+        .filter_map(|a| Some(format!("{}:{PORT}", a.rsplit_once(':')?.0)))
+        .filter(|a| !at.contains(a))
+        .collect();
+    at.extend(usual);
+    at
 }
 
 /// The addresses worth telling a phone: at home first, then over Tailscale.
@@ -352,7 +393,7 @@ async fn welcome(door: &Endpoint, mac: &str) -> ToPhone {
     };
     ToPhone::Welcome {
         mac: mac.to_string(),
-        at: places_of(door, &local),
+        at: with_usual(places_of(door, &local)),
         relays,
         level: LEVEL,
     }
@@ -1394,7 +1435,7 @@ mod tests {
         let shown = status(&host).await.unwrap().invitation.unwrap();
         assert!(shown.code.iter().all(|r| r.len() == shown.code.len()));
         // A machine in a cloud may have no address at home.
-        let mut to = {
+        let to = {
             let open = OPEN.lock().await;
             let open = open.as_ref().unwrap();
             let port = open.endpoint.bound_sockets()[0].port();
@@ -1639,7 +1680,8 @@ mod tests {
             let open = OPEN.lock().await;
             let port = open.as_ref().unwrap().endpoint.bound_sockets()[0].port();
             drop(open);
-            to.at = vec![format!("mac:{port}")];
+            // It still looks where the Mac was.
+            assert_eq!(to.at, [format!("mac:{port}")]);
             p = Pocket::call(&key, &to, hello()).await;
             p.until("in again", |p| p.welcome).await;
             assert_eq!(p.relays, relays);
@@ -1935,6 +1977,30 @@ mod tests {
         }
         assert!(prepare(&state, &new, with(Some(&wren), None)).unwrap().new);
         assert_eq!(who(&new).as_deref(), Some("Wren"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_door_waits_for_the_port_that_phones_know() {
+        let key = SecretKey::generate;
+        let port = |e: &Endpoint| e.bound_sockets()[0].port();
+        // Not the usual port, which the other test uses.
+        let old = endpoint(key(), 0, &[]).await.unwrap();
+        let known = [port(&old), 0];
+        let other = take_port(key(), known, Duration::ZERO, &[]).await;
+        assert_ne!(port(&other.unwrap()), known[0]);
+        let (next, ()) = tokio::join!(take_port(key(), known, PATIENCE, &[]), async {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            old.close().await;
+            drop(old);
+        });
+        assert_eq!(port(&next.unwrap()), known[0]);
+    }
+
+    #[test]
+    fn a_phone_is_told_the_usual_port_too() {
+        let at = |port: u16| vec![format!("10.0.0.6:{port}"), format!("mini.local:{port}")];
+        assert_eq!(with_usual(at(PORT)), at(PORT));
+        assert_eq!(with_usual(at(59_249)), [at(59_249), at(PORT)].concat());
     }
 
     #[test]

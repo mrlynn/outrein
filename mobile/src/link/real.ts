@@ -228,6 +228,8 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
   };
 
   function look() {
+    // While the Mac is away, who it last had can still be picked for a note.
+    if (!here) return;
     if (level >= CHOOSES) void please({ ask: "choices" }).catch(() => {});
     else if (choices) saveWho({ who: (who = PIP), choices: (choices = null) });
   }

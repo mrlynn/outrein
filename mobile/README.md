@@ -46,7 +46,7 @@ If Tauri says a simulator SDK is not installed, your newest simulator is older t
 2. On the phone, choose **Scan the code**. A simulator has no camera, so it asks for the link: choose **Copy as a link** on the Mac and paste it.
 3. Compare the three words and choose **They match** on the Mac.
 
-The two find each other by their keys, on the same network unless the Mac allows more (below). The phone keeps its key in the Keychain and tries the addresses the Mac last had. macOS and iOS each ask once whether Outrein may use the local network.
+The two find each other by their keys, on the same network unless the Mac allows more (below). The phone keeps its key in the Keychain and tries the addresses the Mac last had. The Mac therefore always tries port 47310 first, and tells phones about it even when something else has it. macOS and iOS each ask once whether Outrein may use the local network.
 
 ## Away from home
 
