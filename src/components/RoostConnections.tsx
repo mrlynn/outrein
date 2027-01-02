@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Box, Button, FormControlLabel, Switch, Typography } from "@mui/material";
-import { api, type RoostCloud, type RoostCopy, type RoostTool } from "../api";
+import { api, type RoostBoard, type RoostCloud, type RoostCopy, type RoostTool } from "../api";
 import { cssVar, radius, typeScale } from "../design/tokens";
 import { notifyEnabled } from "../notify";
 import { NOTE_EXAMPLE, noteInstructions } from "../ui/roostNotes";
@@ -119,8 +119,63 @@ function Source({ tool: t, now, busy, choose, tell, answers }: { tool: RoostTool
   );
 }
 
+/** Projects the board can be about, each with a way to leave it off entirely. */
+function Projects({ fixture }: { fixture?: RoostBoard["projects"] }) {
+  const [places, setPlaces] = useState<RoostBoard["projects"] | null>(fixture ?? null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (fixture) return;
+    void api.roostProjects().then(setPlaces, (e) => setError(String(e).replace(/^Error: /, "")));
+  }, [fixture]);
+  if (!places?.length) return null;
+  const hide = async (id: string, hidden: boolean) => {
+    setBusy(id);
+    setPlaces((ps) => ps && ps.map((p) => (p.id === id ? { ...p, hidden } : p)));
+    if (!fixture) {
+      try {
+        await api.roostHideProject(id, hidden);
+        setError(null);
+      } catch (e) {
+        setError(String(e).replace(/^Error: /, ""));
+      }
+    }
+    setBusy(null);
+  };
+  return (
+    <Box component="section" aria-label="Projects">
+      <SectionHeader>Projects</SectionHeader>
+      <Typography sx={{ ...NOTE, maxWidth: 620, mb: 1 }}>
+        A hidden project leaves the board, the menu and Today. Hiding it changes nothing on GitHub and stops no work; what still needs you there is pointed out.
+      </Typography>
+      {error && <ErrorState>{error}</ErrorState>}
+      <Box component="ul" aria-label="Projects" sx={{ listStyle: "none", m: 0, p: 0, borderRadius: `${radius.lg}px`, bgcolor: cssVar.elevated, boxShadow: cssVar.shadowCard }}>
+        {places.map((p) => (
+          <Box component="li" key={p.id} aria-label={p.name} sx={{ display: "flex", alignItems: "center", gap: 2, p: 2, "& + &": { borderTop: `1px solid ${cssVar.separator}` } }}>
+            <Typography sx={{ flex: 1, fontSize: typeScale.body, fontWeight: 600 }}>{p.name}</Typography>
+            <FormControlLabel
+              sx={{ mr: 0, "& .MuiFormControlLabel-label": { ...NOTE, color: cssVar.label } }}
+              control={<Switch size="small" checked={!p.hidden} disabled={busy === p.id} onChange={(_, shown) => void hide(p.id, !shown)} />}
+              label={p.hidden ? "Hidden" : "Shown"}
+            />
+          </Box>
+        ))}
+      </Box>
+    </Box>
+  );
+}
+
 /** Everything Roost can show, with a way to turn each on or off and to add more. */
-export function RoostConnections({ tools, busy, error, choose, tell, answers, heard, folder: known, copies, clouds, now = Date.now(), onBack }: Tools & { heard: Set<string>; folder?: string; copies?: RoostCopy[]; clouds?: RoostCloud[]; now?: number; onBack: () => void }) {
+export function RoostConnections({ tools, busy, error, choose, tell, answers, heard, folder: known, copies, clouds, projects, now = Date.now(), onBack }: Tools & {
+  heard: Set<string>;
+  folder?: string;
+  copies?: RoostCopy[];
+  clouds?: RoostCloud[];
+  /** Made-up projects, for previews. */
+  projects?: RoostBoard["projects"];
+  now?: number;
+  onBack: () => void;
+}) {
   const [folder, setFolder] = useState(known ?? "");
   const [copied, setCopied] = useState("");
   useEffect(() => {
@@ -150,6 +205,7 @@ export function RoostConnections({ tools, busy, error, choose, tell, answers, he
           </Typography>
         )}
         <RoostClouds fixture={clouds} github={tools.some((t) => t.id === "github" && t.choice === "on")} />
+        <Projects fixture={projects} />
         <RoostCopies fixture={copies} />
         <Box component="section" aria-label="Add another tool">
           <SectionHeader>Add another tool</SectionHeader>

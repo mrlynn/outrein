@@ -83,6 +83,113 @@ export function inColumn(cards: RoostCard[], column: Column): RoostCard[] {
 export const withHands = (board: RoostBoard, picked: string[]) =>
   picked.length ? board.cards.filter((c) => about(board, c).some((h) => picked.includes(h.key))) : board.cards;
 
+/** Whether anything waits for the person, is actively being worked on, or neither. */
+export type CardState = "needsYou" | "active" | "idle";
+
+export const STATE_LABEL: Record<CardState, string> = { needsYou: "Needs you", active: "Active now", idle: "Idle" };
+
+export function cardState(card: RoostCard): CardState {
+  if (waits(card)) return "needsYou";
+  return card.work.some((w) => w.stage === "working") ? "active" : "idle";
+}
+
+/** How long ago a card last changed: a session, a pull request or a branch. */
+export function lastActivity(card: RoostCard): number | null {
+  const times = [
+    ...card.work.flatMap((w) => [w.startedAt, w.since, w.endedAt]),
+    ...card.pulls.flatMap((p) => [p.since, ...p.proofs.map((pr) => pr.at)]),
+    ...card.branches.map((b) => b.at),
+    card.handed?.at ?? null,
+  ].filter((t): t is number => t !== null && t !== undefined);
+  return times.length ? Math.max(...times) : null;
+}
+
+export type Recency = "today" | "week" | "older";
+
+export const RECENCY_LABEL: Record<Recency, string> = { today: "Today", week: "This week", older: "Older" };
+
+/** When a card last changed, against today and the last seven days. */
+export function recency(card: RoostCard, now: number): Recency | null {
+  const at = lastActivity(card);
+  if (at === null) return null;
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  if (at >= start.getTime()) return "today";
+  return now - at <= 7 * 24 * 3_600_000 ? "week" : "older";
+}
+
+export const JOB_LABEL: Record<RoostJob, string> = { build: "Builds", test: "Tests", review: "Reviews" };
+
+export const KIND_LABEL: Record<RoostCard["kind"], string> = { issue: "Issue", own: "Own card", pullRequest: "Pull request", session: "Session" };
+
+/** Who does this job on a card: chosen for it alone, and, for building, who is at work on it. The board's default plan doesn't count: nobody is on it yet. */
+function handsForJob(board: RoostBoard, card: RoostCard, job: RoostJob): Hand[] {
+  const c = chosen(board, card.id, job);
+  const chosenHands = c.own && card.column !== "done" ? c.hands : [];
+  if (job !== "build") return chosenHands;
+  const doing = hands(card);
+  return [...doing, ...chosenHands].filter((h, i, all) => all.findIndex((o) => o.key === h.key) === i);
+}
+
+/** Every filter a card can be narrowed by. Empty lists mean "any". */
+export interface Filters {
+  projects: string[];
+  stages: Column[];
+  hands: string[];
+  jobs: RoostJob[];
+  kinds: RoostCard["kind"][];
+  states: CardState[];
+  recency: Recency[];
+}
+
+export const NO_FILTERS: Filters = { projects: [], stages: [], hands: [], jobs: [], kinds: [], states: [], recency: [] };
+
+export const hasFilters = (f: Filters): boolean => Object.values(f).some((v) => v.length > 0);
+
+/** Whether a card has anybody among the picked assistants doing one of the picked jobs. */
+function matchesCrew(board: RoostBoard, card: RoostCard, f: Filters): boolean {
+  if (!f.hands.length && !f.jobs.length) return true;
+  const jobs = f.jobs.length ? f.jobs : (["build", "test", "review"] as const);
+  return jobs.some((job) => {
+    const keys = handsForJob(board, card, job).map((h) => h.key);
+    return f.hands.length ? keys.some((k) => f.hands.includes(k)) : keys.length > 0;
+  });
+}
+
+/** The cards left once every filter is applied. */
+export function filtered(board: RoostBoard, cards: RoostCard[], f: Filters, now: number): RoostCard[] {
+  return cards.filter(
+    (c) =>
+      (!f.projects.length || (c.projectName !== null && f.projects.includes(c.projectName))) &&
+      (!f.stages.length || f.stages.includes(c.column)) &&
+      (!f.kinds.length || f.kinds.includes(c.kind)) &&
+      matchesCrew(board, c, f) &&
+      (!f.states.length || f.states.includes(cardState(c))) &&
+      (!f.recency.length || (recency(c, now) !== null && f.recency.includes(recency(c, now)!))),
+  );
+}
+
+/** One chip for each active filter, so every one can be cleared on its own. */
+export function chips(board: RoostBoard, f: Filters): { key: string; label: string; clear: Filters }[] {
+  const crewName = (key: string) => crew(board).find((h) => h.key === key)?.name ?? key;
+  const out: { key: string; label: string; clear: Filters }[] = [];
+  for (const p of f.projects) out.push({ key: `project:${p}`, label: p, clear: { ...f, projects: f.projects.filter((x) => x !== p) } });
+  for (const s of f.stages) out.push({ key: `stage:${s}`, label: COLUMNS.find((c) => c.id === s)?.name ?? s, clear: { ...f, stages: f.stages.filter((x) => x !== s) } });
+  for (const h of f.hands) out.push({ key: `hand:${h}`, label: crewName(h), clear: { ...f, hands: f.hands.filter((x) => x !== h) } });
+  for (const j of f.jobs) out.push({ key: `job:${j}`, label: JOB_LABEL[j], clear: { ...f, jobs: f.jobs.filter((x) => x !== j) } });
+  for (const k of f.kinds) out.push({ key: `kind:${k}`, label: KIND_LABEL[k], clear: { ...f, kinds: f.kinds.filter((x) => x !== k) } });
+  for (const s of f.states) out.push({ key: `state:${s}`, label: STATE_LABEL[s], clear: { ...f, states: f.states.filter((x) => x !== s) } });
+  for (const r of f.recency) out.push({ key: `recency:${r}`, label: RECENCY_LABEL[r], clear: { ...f, recency: f.recency.filter((x) => x !== r) } });
+  return out;
+}
+
+/** Why an empty result came up, naming the filters that did it. */
+export function emptyReason(board: RoostBoard, f: Filters): string {
+  const labels = chips(board, f).map((c) => c.label);
+  if (!labels.length) return "No card has that title or number.";
+  return `Nothing matches ${labels.join(", ")}.`;
+}
+
 /** The cards with all these words in their title, or with this number: `217`, `#217`, `roost-7`. */
 export function matching(cards: RoostCard[], query: string): RoostCard[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
