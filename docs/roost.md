@@ -44,7 +44,9 @@ The same work on cards, in the stage it has reached:
 
 Cards move by themselves, except between **Ideas** and **Ready**. Roost never changes anything on GitHub, and nothing starts when you move a card. The two gates mark where work waits for your yes: before it starts, and before it merges.
 
-A card that needs you turns amber and goes to the top of its column. You can answer there, as on Today. Pick one or more assistants above the board to see only the cards they are on.
+A card that needs you turns amber and goes to the top of its column. You can answer there, as on Today.
+
+**Filter.** One **Filter** button opens a panel: several projects, a stage, an assistant and its job (builds, tests or reviews), a kind (issue, your own card, pull request or session), whether it needs you, is being worked on now or neither, and how recent its last activity is. What is on shows as a chip next to the button, which clears on its own; **Clear all** clears every one, and the count beside them says how many cards are left. When nothing matches, the note under the button says which filters did it. Filters survive a restart.
 
 **Finding a card.** A column shows its first eight cards, and **Show all** shows the rest. **Find a card** above the board searches every column for a title or a number, such as `217`.
 
@@ -222,6 +224,8 @@ One page for every source: whether it is shown, when it was last heard, and what
 **Add another tool** copies instructions to paste to any assistant that can write files on this Mac. With them, it leaves [notes](#notes-from-other-tools) and gets a perch of its own. It is listed under Connections once it has left one, and can be turned off like the rest. An assistant that runs somewhere else can't leave notes.
 
 **In the cloud** lists the assistants you can [hand cards to](#handing-a-card-to-the-cloud), all off until you turn them on, and what to set up on their side. For Grok Bot, it copies instructions to paste there once.
+
+**Projects** lists every project and a switch to hide it. A hidden project leaves the board, the menu and Today, and GitHub isn't asked about its repository either, which leaves room for the rest. Hiding it changes nothing on GitHub and stops no work: what still needs you there is pointed out, and a click brings it back.
 
 To set up:
 

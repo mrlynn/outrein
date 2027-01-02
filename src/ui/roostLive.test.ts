@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoostCard } from "../api";
-import { hands, inColumn, way } from "./roostBoard";
+import { NO_FILTERS, hands, inColumn, recency, way, type Filters } from "./roostBoard";
 import { ROOST_BOARD, ROOST_BOARD_LIVE, ROOST_NOW } from "./roostFixture";
 import { jobState, latest, livePill, looseFor, past, recent, trusted } from "./roostLive";
 
@@ -72,12 +72,26 @@ describe("what is live on the board", () => {
   });
 
   it("lets the filters of the board choose among the branches too", () => {
-    const names = (...f: [string[], string, string]) => looseFor(ROOST_BOARD_LIVE, ...f).map((b) => b.name);
-    expect(names([], "", "")).toHaveLength(2);
-    expect(names(["codex"], "", "")).toEqual(["codex/try-a-faster-index"]);
-    expect(names([], "Site refresh", "")).toEqual(["darker-footer"]);
-    expect(names([], "", "Faster index")).toEqual(["codex/try-a-faster-index"]);
-    expect(looseFor(ROOST_BOARD, [], "", "")).toEqual([]);
+    const names = (f: Partial<Filters>, query = "", board = ROOST_BOARD_LIVE, now = ROOST_NOW) => looseFor(board, { ...NO_FILTERS, ...f }, query, now).map((b) => b.name);
+    expect(names({})).toHaveLength(2);
+    expect(names({ hands: ["codex"] })).toEqual(["codex/try-a-faster-index"]);
+    expect(names({ projects: ["Site refresh"] })).toEqual(["darker-footer"]);
+    expect(names({ projects: ["Site refresh", "Seed catalog"] })).toHaveLength(2);
+    expect(names({}, "Faster index")).toEqual(["codex/try-a-faster-index"]);
+    expect(names({ recency: ["today"] })).toHaveLength(2);
+    expect(names({ recency: ["today"] }, "", ROOST_BOARD_LIVE, ROOST_NOW + 2 * 24 * 3_600_000)).toEqual([]);
+    // A branch without a card has no stage, job, kind or state.
+    for (const f of [{ stages: ["working"] }, { jobs: ["build"] }, { kinds: ["issue"] }, { states: ["active"] }] as Partial<Filters>[]) expect(names(f)).toEqual([]);
+    const away = { ...ROOST_BOARD_LIVE, projects: ROOST_BOARD_LIVE.projects.map((p) => ({ ...p, hidden: p.name === "Site refresh" })) };
+    expect(names({}, "", away)).toEqual(["codex/try-a-faster-index"]);
+    expect(names({}, "", ROOST_BOARD)).toEqual([]);
+  });
+
+  it("dates a card for the filter by the same things that Latest activity shows", () => {
+    expect(recency(idle, ROOST_NOW)).toBe("week");
+    const old = ROOST_NOW - 3 * 24 * 3_600_000;
+    expect(recency({ ...building, work: building.work.map((w) => ({ ...w, startedAt: old })) }, ROOST_NOW)).toBe("today");
+    expect(recency({ ...idle, ended: ROOST_NOW - 60_000 }, ROOST_NOW)).toBe("today");
   });
 
   it("tells time in days once hours say little", () => {

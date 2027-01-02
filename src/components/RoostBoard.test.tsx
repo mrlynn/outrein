@@ -54,15 +54,22 @@ describe("Roost's board", () => {
     expect(within(screen.getByRole("listitem", { name: "Bigger photos" })).getByRole("img", { name: "By Claude Code and Codex" })).toBeTruthy();
   });
 
-  it("shows the work of several assistants at once", async () => {
+  it("shows the work of several assistants at once, as filter chips that clear one by one", async () => {
     shown();
-    const by = within(screen.getByRole("group", { name: "Show work by" }));
-    await userEvent.click(by.getByRole("button", { name: "Wren" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Filter/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Wren" }));
+    await userEvent.keyboard("{Escape}");
     expect(titles("Working")).toEqual(["Spring letter"]);
-    await userEvent.click(by.getByRole("button", { name: "Codex" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Filter/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Codex" }));
+    await userEvent.keyboard("{Escape}");
     expect(titles("Working")).toEqual(["Spring letter", "Tidy the parser"]);
     expect(titles("Done")).toEqual(["Smaller fonts"]);
-    await userEvent.click(screen.getByRole("button", { name: "Show everyone" }));
+    const chips = within(screen.getByRole("group", { name: "Filters on" }));
+    expect(chips.getByRole("button", { name: "Remove filter: Wren" })).toBeTruthy();
+    await userEvent.click(chips.getByRole("button", { name: "Remove filter: Codex" }));
+    expect(titles("Working")).toEqual(["Spring letter"]);
+    await userEvent.click(chips.getByRole("button", { name: "Clear all" }));
     expect(titles("Ideas")).toHaveLength(3);
   });
 
@@ -90,6 +97,29 @@ describe("Roost's board", () => {
     expect(screen.getByText("No card has that title or number.")).toBeTruthy();
     await userEvent.type(box, "{Escape}");
     expect(titles("Ideas")).toHaveLength(8);
+  });
+
+  it("leaves a hidden project's cards off the board, but still points out what needs the person there", () => {
+    const board = { ...ROOST_BOARD, projects: ROOST_BOARD.projects.map((p) => (p.name === "Seed catalog" ? { ...p, hidden: true } : p)) };
+    render(<RoostView fixture={ROOST_WORK} board={board} at={ROOST_NOW} {...handlers()} />);
+    expect(titles("Working")).not.toContain("New database layout");
+    expect(titles("Ideas")).not.toContain("Sowing calendar");
+    // "New database layout" and "Faster search" both wait, and both are in the hidden project.
+    expect(screen.getByText("2 hidden cards need you.", { exact: false })).toBeTruthy();
+  });
+
+  it("keeps the filters on after the board is remounted", async () => {
+    const { unmount } = render(<RoostView {...handlers()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Board" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Filter/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Codex" }));
+    await userEvent.keyboard("{Escape}");
+    expect(titles("Working")).not.toContain("New database layout");
+    unmount();
+    render(<RoostView {...handlers()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Board" }));
+    expect(await screen.findByRole("button", { name: /^Filter, 1 on/ })).toBeTruthy();
+    expect(titles("Working")).not.toContain("New database layout");
   });
 
   it("says on the card what goes on right now, or when it was last heard", () => {

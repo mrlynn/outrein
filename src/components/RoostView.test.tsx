@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RoostTool } from "../api";
+import type { RoostBoard as Board, RoostTool } from "../api";
 import { EMPTY_FEED } from "../ui/activityFeed";
 import { ROOST_ASK, ROOST_ASK_CODEX, ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS_ANSWERS, ROOST_TOOLS_MIXED, ROOST_TOOLS_NEW, ROOST_WORK } from "../ui/roostFixture";
 
@@ -15,6 +15,8 @@ const calls = {
   roostSetAnswers: vi.fn((_id: string, _on: boolean) => Promise.resolve()),
   roostAnswer: vi.fn((_id: string, _yes: boolean) => Promise.resolve()),
   roostNotesFolder: vi.fn(() => Promise.resolve("/data/roost/notes")),
+  roostProjects: vi.fn(() => Promise.resolve([] as Board["projects"])),
+  roostHideProject: vi.fn((_id: string, _hidden: boolean) => Promise.resolve()),
   roostGoTo: vi.fn((_source: string, _session: string) => Promise.resolve()),
   respondToolCall: vi.fn(() => Promise.resolve()),
 };
@@ -183,8 +185,24 @@ describe("Roost", () => {
     expect(screen.getByText("A quiet day so far")).toBeTruthy();
   });
 
+  it("hides a project under Connections, and brings it back", async () => {
+    calls.roostFeed.mockResolvedValue([]);
+    calls.roostProjects.mockResolvedValue([{ id: "p1", name: "Garden", hidden: false }, { id: "p2", name: "Site", hidden: true }]);
+    render(<RoostView {...handlers()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Connections" }));
+    await screen.findByRole("listitem", { name: "Garden" });
+    const row = (name: string) => within(screen.getByRole("listitem", { name }));
+    expect(row("Garden").getByRole("switch", { name: "Shown" })).toBeTruthy();
+    expect(row("Site").getByRole("switch", { name: "Hidden" })).toBeTruthy();
+    await userEvent.click(row("Garden").getByRole("switch"));
+    expect(calls.roostHideProject).toHaveBeenCalledWith("p1", true);
+    await userEvent.click(row("Site").getByRole("switch"));
+    expect(calls.roostHideProject).toHaveBeenCalledWith("p2", false);
+  });
+
   it("lets the person choose which tools may notify, and says when notifications are off", async () => {
     calls.roostFeed.mockResolvedValue([]);
+    calls.roostProjects.mockResolvedValue([]);
     calls.roostTools.mockResolvedValue(ROOST_TOOLS_MIXED);
     render(<RoostView {...handlers()} />);
     await userEvent.click(await screen.findByRole("button", { name: "Connections" }));

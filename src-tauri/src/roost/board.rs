@@ -28,6 +28,7 @@ use super::tools;
 use super::{
     OUTREIN, Project, Stage, Who, Work, belongs_to_origin, projects, reporters, repository,
 };
+use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::gitops;
 
@@ -181,6 +182,8 @@ pub struct Loose {
 pub struct Place {
     pub id: String,
     pub name: String,
+    /// Left off the board, the menu and Today. GitHub isn't asked about it either.
+    pub hidden: bool,
 }
 
 /// A pull request as an issue names it.
@@ -244,10 +247,36 @@ pub fn forget() {
     *LAST.lock().unwrap() = (None, None);
 }
 
+/// The ones the person hid, as a JSON list of project ids.
+const HIDDEN: &str = "roost_projects_hidden";
+
+/// The projects hidden from the board, the menu and Today.
+pub fn hidden_projects(conn: &Connection) -> AppResult<Vec<String>> {
+    Ok(db::get_setting(conn, HIDDEN)?
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default())
+}
+
+/// Hides a project, or brings it back.
+pub fn hide_project(conn: &Connection, id: &str, hidden: bool) -> AppResult<()> {
+    let mut ids = hidden_projects(conn)?;
+    ids.retain(|p| p != id);
+    if hidden {
+        ids.push(id.into());
+    }
+    db::set_setting(conn, HIDDEN, &serde_json::json!(ids).to_string())
+}
+
 /// The folders whose repositories the board is about: those of the projects,
-/// and those the other tools worked in lately.
+/// and those the other tools worked in lately. A hidden project is left out,
+/// so GitHub isn't asked about it and there is room for the rest.
 pub fn folders(conn: &Connection) -> AppResult<Vec<String>> {
-    let mut out: Vec<String> = projects(conn)?.into_iter().map(|(_, _, at)| at).collect();
+    let hidden = hidden_projects(conn)?;
+    let mut out: Vec<String> = projects(conn)?
+        .into_iter()
+        .filter(|(id, _, _)| !hidden.contains(id))
+        .map(|(_, _, at)| at)
+        .collect();
     let after = chrono::Utc::now().timestamp_millis() - DAYS * 24 * 3_600_000;
     let mut stmt = conn.prepare(
         "SELECT folder FROM outside_work WHERE folder <> '' AND seen_at > ?1
@@ -604,11 +633,15 @@ pub fn choose(conn: &Connection, card: &str, job: &str, who: &[String]) -> AppRe
     Ok(())
 }
 
-fn places(conn: &Connection) -> AppResult<Vec<Place>> {
+/// The projects a card can be for, and which are hidden.
+pub fn places(conn: &Connection) -> AppResult<Vec<Place>> {
+    let hidden = hidden_projects(conn)?;
     let mut stmt = conn.prepare("SELECT id, name FROM projects ORDER BY name COLLATE NOCASE")?;
     let rows = stmt.query_map([], |r| {
+        let id: String = r.get(0)?;
         Ok(Place {
-            id: r.get(0)?,
+            hidden: hidden.contains(&id),
+            id,
             name: r.get(1)?,
         })
     })?;
@@ -1672,6 +1705,28 @@ mod tests {
         assert_eq!(all.last().unwrap(), "robin");
         reporters::choose(&conn, &t.0, "robin", false).unwrap();
         assert!(!keys(&conn).contains(&"robin".to_string()));
+    }
+
+    #[test]
+    fn a_hidden_project_is_left_out_of_the_folders_github_is_asked_about() {
+        let conn = db::open_in_memory().unwrap();
+        conn.execute_batch(
+            "INSERT INTO projects (id, name, workspace, created_at, updated_at)
+                VALUES ('p1', 'Garden', '/garden', '', ''),
+                       ('p2', 'Shed', '/shed', '', '')",
+        )
+        .unwrap();
+        assert_eq!(folders(&conn).unwrap(), ["/garden", "/shed"]);
+        assert!(!places(&conn).unwrap().iter().any(|p| p.hidden));
+
+        hide_project(&conn, "p1", true).unwrap();
+        assert_eq!(folders(&conn).unwrap(), ["/shed"]);
+        let places = places(&conn).unwrap();
+        assert!(places.iter().find(|p| p.id == "p1").unwrap().hidden);
+        assert!(!places.iter().find(|p| p.id == "p2").unwrap().hidden);
+
+        hide_project(&conn, "p1", false).unwrap();
+        assert_eq!(folders(&conn).unwrap(), ["/garden", "/shed"]);
     }
 
     /// Writes the question out, so that it can be checked against GitHub's schema.

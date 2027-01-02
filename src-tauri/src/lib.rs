@@ -4018,6 +4018,21 @@ async fn roost_card_ready(app: tauri::AppHandle, card: String, ready: bool) -> A
     .await
 }
 
+/// The projects a card can be for, and which are hidden.
+#[tauri::command]
+async fn roost_projects(app: tauri::AppHandle) -> AppResult<Vec<roost::board::Place>> {
+    on_worker(app, |state| roost::board::places(&state.db.lock().unwrap())).await
+}
+
+/// Hides a project from the board, the menu and Today, or brings it back.
+#[tauri::command]
+async fn roost_hide_project(app: tauri::AppHandle, id: String, hidden: bool) -> AppResult<()> {
+    on_worker(app, move |state| {
+        roost::board::hide_project(&state.db.lock().unwrap(), &id, hidden)
+    })
+    .await
+}
+
 /// Keeps who should build, test or review a card, or every card when `card` is empty.
 #[tauri::command]
 async fn roost_choose_crew(
@@ -9755,6 +9770,8 @@ pub fn run() {
             roost_save_dependencies,
             roost_initiative_child,
             roost_card_ready,
+            roost_projects,
+            roost_hide_project,
             roost_choose_crew,
             roost_save_card,
             roost_start_plan,

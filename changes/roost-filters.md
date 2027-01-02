@@ -1,0 +1,3 @@
+- Roost's board has one Filter button that combines project, stage, assistant, job, kind, state and last-activity, each shown as a chip that clears on its own, with a count of cards left and, when nothing matches, which filters did it.
+- Projects can be hidden from Connections. A hidden project leaves the board, Today and GitHub's repository list, but what still needs you there is pointed out and can be brought back.
+- Filters and hidden projects survive a restart.

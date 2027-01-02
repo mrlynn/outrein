@@ -290,6 +290,7 @@ export function RoostView({
 }) {
   const [work, setWork] = useState<RoostWork[] | null>(fixture ?? null);
   const [now, setNow] = useState(at ?? Date.now());
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [picked, setPicked] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const [view, setView] = useState<View>(() => (board || (!fixture && localStorage.getItem(VIEW_KEY) === "board") ? "board" : "today"));
@@ -323,13 +324,21 @@ export function RoostView({
     return () => clearInterval(t);
   }, [fixture, active, all, view, look]);
 
-  const flock = useMemo(() => birds(work ?? []), [work]);
+  useEffect(() => {
+    if (fixture || connections) return;
+    void api.roostProjects().then((ps) => setHidden(new Set(ps.filter((p) => p.hidden).map((p) => p.id))), () => {});
+  }, [fixture, connections]);
+
+  // A hidden project leaves Today, but what needs the person there still has to be findable.
+  const shownWork = useMemo(() => (work ?? []).filter((w) => !w.projectId || !hidden.has(w.projectId)), [work, hidden]);
+  const hiddenNeeds = useMemo(() => needs(work ?? []).filter((w) => w.projectId && hidden.has(w.projectId)).length, [work, hidden]);
+  const flock = useMemo(() => birds(shownWork), [shownWork]);
   // The one picked may have nothing left today.
   const pick = flock.find((b) => b.key === picked) ?? null;
   /** Tools whose plugin spoke for what they did last today. */
-  const heard = new Set((work ?? []).filter((w) => w.stage !== "unheard" && !(work ?? []).some((o) => o.source === w.source && o.stage === "unheard" && (o.startedAt ?? 0) > (w.startedAt ?? 0))).map((w) => w.source));
-  const asks = needs(work ?? []);
-  const busyNow = going(work ?? []).filter((w) => !pick || birdKey(w) === pick.key);
+  const heard = new Set(shownWork.filter((w) => w.stage !== "unheard" && !shownWork.some((o) => o.source === w.source && o.stage === "unheard" && (o.startedAt ?? 0) > (w.startedAt ?? 0))).map((w) => w.source));
+  const asks = needs(shownWork);
+  const busyNow = going(shownWork).filter((w) => !pick || birdKey(w) === pick.key);
   const shown = pick ? asks.filter((w) => birdKey(w) === pick.key) : asks;
 
   const answer = async (w: RoostWork, yes: boolean) => {
@@ -364,7 +373,7 @@ export function RoostView({
 
   if (initiative) return <RoostInitiative onBack={() => setInitiative(false)} />;
   if (all) return <ActivityView active={active} {...history} onBack={() => setAll(false)} />;
-  if (connections) return <RoostConnections {...shows} heard={heard} folder={fixture && "~/Library/Application Support/com.outrein.app/roost/notes"} copies={copies ?? (fixture && [])} clouds={clouds ?? (fixture && [])} now={now} onBack={() => setConnections(false)} />;
+  if (connections) return <RoostConnections {...shows} heard={heard} folder={fixture && "~/Library/Application Support/com.outrein.app/roost/notes"} copies={copies ?? (fixture && [])} clouds={clouds ?? (fixture && [])} projects={fixture && []} now={now} onBack={() => setConnections(false)} />;
   const views = (
     <ViewSwitch
       value={view}
@@ -398,9 +407,9 @@ export function RoostView({
         <Box component="header" sx={{ position: "relative" }}>
           <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25, minHeight: { md: 150 }, pr: { xs: 0, md: "230px" }, pb: 3 }}>
             <Typography component="h1" sx={{ fontSize: typeScale.large, fontWeight: 600, letterSpacing: "-0.022em", lineHeight: 1.1 }}>
-              {headline(work)}
+              {headline(shownWork)}
             </Typography>
-            <Typography sx={{ fontSize: typeScale.callout, lineHeight: 1.45, maxWidth: 600, textWrap: "pretty" }}>{summary(work, now)}</Typography>
+            <Typography sx={{ fontSize: typeScale.callout, lineHeight: 1.45, maxWidth: 600, textWrap: "pretty" }}>{summary(shownWork, now)}</Typography>
             <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.5 }}>
               {views}
               <Button size="small" onClick={() => setAll(true)}>
@@ -414,6 +423,13 @@ export function RoostView({
           <Perch list={flock} picked={pick?.key ?? null} onPick={(key) => setPicked(key === pick?.key ? null : key)} />
         </Box>
         {(error ?? miss) && <ErrorState>{error ?? miss}</ErrorState>}
+        {hiddenNeeds > 0 && (
+          <Typography role="status" sx={NOTE}>
+            <Box component="button" type="button" onClick={() => setConnections(true)} sx={{ p: 0, border: 0, bgcolor: "transparent", color: "inherit", font: "inherit", textDecoration: "underline", cursor: "pointer" }}>
+              {hiddenNeeds === 1 ? "1 hidden thing needs you." : `${hiddenNeeds} hidden things need you.`}
+            </Box>
+          </Typography>
+        )}
         <RoostToolsAsk {...shows} />
         {(asks.length > 0 || note) && (
           <Box component="section" aria-label="Needs you" data-rows>
@@ -448,8 +464,8 @@ export function RoostView({
             </Box>
           </Box>
         )}
-        {work.length ? (
-          <Today work={work} now={now} picked={pick?.key ?? null} onOpen={open} onOpenProject={onOpenProject} />
+        {shownWork.length ? (
+          <Today work={shownWork} now={now} picked={pick?.key ?? null} onOpen={open} onOpenProject={onOpenProject} />
         ) : (
           <EmptyState title="A quiet day so far" body="Start a chat, a recipe or a download, then come back. Older work is under All activity." />
         )}

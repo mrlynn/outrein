@@ -946,7 +946,7 @@ export interface RoostBoard {
   /** Who the person wants for a job. An empty `card` stands for all cards without a choice of their own. */
   choices: { card: string; job: RoostJob; who: string[] }[];
   /** The projects a card can be for. */
-  projects: { id: string; name: string }[];
+  projects: { id: string; name: string; hidden: boolean }[];
   /** The assistants that can be started from a card. */
   canStart: RoostStarter[];
   /** The assistants in the cloud that can get a card. */
@@ -4493,8 +4493,12 @@ export const api = {
   /** Today's work and what waits. `dayStart` is local midnight in Unix milliseconds. */
   roostFeed: (dayStart: number) => invoke<RoostWork[]>("roost_feed", { dayStart }),
   roostBoard: (dayStart: number) => invoke<RoostBoard>("roost_board", { dayStart }),
+  /** The projects a card can be for, and which are hidden. */
+  roostProjects: () => invoke<RoostBoard["projects"]>("roost_projects"),
   /** Says that the person wants a card next, or takes that back. */
   roostCardReady: (card: string, ready: boolean) => invoke<void>("roost_card_ready", { card, ready }),
+  /** Hides a project from the board, the menu and Today, or brings it back. */
+  roostHideProject: (id: string, hidden: boolean) => invoke<void>("roost_hide_project", { id, hidden }),
   /** Keeps who should build, test or review a card. With no `card`, all of them; with nobody, the choice goes. */
   roostChooseCrew: (card: string, job: RoostJob, who: string[]) => invoke<void>("roost_choose_crew", { card, job, who }),
   /** Writes a card of the person's own, or changes it. Says its number. */

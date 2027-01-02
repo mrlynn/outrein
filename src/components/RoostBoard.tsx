@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { Box, Button, Drawer, IconButton, InputBase, MenuItem, Select, Tooltip, Typography } from "@mui/material";
+import { Box, Button, Drawer, IconButton, InputBase, Tooltip, Typography } from "@mui/material";
 import Add from "@mui/icons-material/AddRounded";
 import ArrowBack from "@mui/icons-material/ArrowBackRounded";
 import ArrowForward from "@mui/icons-material/ArrowForwardRounded";
@@ -9,15 +9,18 @@ import { api, type RoostBoard as Board, type RoostCard, type RoostCloud, type Ro
 import { GardenGate } from "../art/GardenGate";
 import { cssVar, layout, radius, typeScale } from "../design/tokens";
 import { canOpen, midnight } from "../ui/roost";
-import { COLUMNS, boardHeadline, boardSummary, canStart, chosen, matching, STARTER, starter, crew, hands, inColumn, place, plan, waits, withHands, type Column } from "../ui/roostBoard";
+import {
+  COLUMNS, NO_FILTERS, boardHeadline, boardSummary, canStart, chosen, crew, emptyReason, filtered, hands, hasFilters, inColumn, matching, place, plan, STARTER, starter, waits,
+  type Column, type Filters,
+} from "../ui/roostBoard";
 import { LiveEdge, Bars, RoostRecent } from "./RoostLive";
 import { livePill, looseFor, recent, trusted } from "../ui/roostLive";
 import { CardActions, CardLine, CardProof, CrewPicker, Faces, type CardDoes } from "./RoostCardParts";
 import { RoostCardDialog, type Draft } from "./RoostCardDialog";
 import { RoostCardPage } from "./RoostCardPage";
+import { RoostFilterButton, RoostFilterChips } from "./RoostFilterPanel";
 import { RoostHand } from "./RoostHand";
 import { RoostStart } from "./RoostStart";
-import { RoostToken } from "./RoostToken";
 import { ErrorState, LoadingState, StatusPill } from "./design";
 
 const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2 } as const;
@@ -34,7 +37,16 @@ const JOBS: Partial<Record<Column, { job: RoostJob; label: string; name?: string
 };
 /** What dragging a card carries. */
 const DRAG = "application/x-roost-card";
-const EVERYTHING = "";
+const FILTERS_KEY = "oh.roostFilters";
+
+function loadFilters(): Filters {
+  try {
+    const saved = JSON.parse(localStorage.getItem(FILTERS_KEY) ?? "null");
+    return saved ? { ...NO_FILTERS, ...saved } : NO_FILTERS;
+  } catch {
+    return NO_FILTERS;
+  }
+}
 
 const plain = (e: unknown) => String(e).replace(/^Error: /, "");
 
@@ -168,10 +180,9 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
   const lastDetail = useRef<string | null>(null);
   const [board, setBoard] = useState<Board | null>(fixture ?? null);
   const [now, setNow] = useState(at ?? Date.now());
+  const [filters, setFilters] = useState<Filters>(() => (fixture ? NO_FILTERS : loadFilters()));
   /** When the board was last answered. */
   const [seen, setSeen] = useState(now);
-  const [picked, setPicked] = useState<string[]>([]);
-  const [project, setProject] = useState(EVERYTHING);
   const [query, setQuery] = useState("");
   const [long, setLong] = useState<Column[]>([]);
   const [page, setPage] = useState<string | null>(openCard);
@@ -205,13 +216,18 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
   }, [fixture, active, look]);
 
   const all = useMemo(() => trusted(board?.cards ?? [], seen, error ? now : seen), [board, seen, error, now]);
+  const hiddenIds = useMemo(() => new Set((board?.projects ?? []).filter((p) => p.hidden).map((p) => p.id)), [board]);
+  // A hidden project leaves the board, but what needs the person there still has to be findable.
+  const visible = useMemo(() => all.filter((c) => !c.projectId || !hiddenIds.has(c.projectId)), [all, hiddenIds]);
+  const hiddenNeeds = useMemo(() => all.filter((c) => c.projectId && hiddenIds.has(c.projectId) && waits(c)).length, [all, hiddenIds]);
   const everyone = useMemo(() => (board ? crew(board) : []), [board]);
-  const names = useMemo(() => [...new Set(all.flatMap((c) => c.projectName ?? []))].sort((a, b) => a.localeCompare(b)), [all]);
-  // One picked earlier may have left the board.
-  const on = picked.filter((k) => everyone.some((h) => h.key === k));
-  const inside = names.includes(project) ? project : EVERYTHING;
-  const cards = matching((board ? withHands({ ...board, cards: all }, on) : []).filter((c) => !inside || c.projectName === inside), query);
+  const names = useMemo(() => [...new Set(visible.flatMap((c) => c.projectName ?? []))].sort((a, b) => a.localeCompare(b)), [visible]);
+  const cards = board ? matching(filtered(board, visible, filters, now), query) : [];
   const searching = query.trim() !== "";
+  const changeFilters = (next: Filters) => {
+    setFilters(next);
+    if (!fixture) localStorage.setItem(FILTERS_KEY, JSON.stringify(next));
+  };
   const opened = page === null ? undefined : all.find((c) => c.id === page);
 
   useEffect(() => {
@@ -391,7 +407,12 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
       {start}
       {cloud}
       {writing && board && (
-        <RoostCardDialog projects={board.projects} project={board.projects.find((p) => p.name === inside)?.id} onSave={(d) => save(null, d)} onClose={() => setWriting(false)} />
+        <RoostCardDialog
+          projects={board.projects}
+          project={filters.projects.length === 1 ? board.projects.find((p) => p.name === filters.projects[0])?.id : undefined}
+          onSave={(d) => save(null, d)}
+          onClose={() => setWriting(false)}
+        />
       )}
       <Box sx={{ maxWidth: 1560, mx: "auto", px: { xs: 3, sm: 4 }, pt: 4.5, pb: 6, display: "flex", flexDirection: "column", gap: 2.5 }}>
         <Box component="header" sx={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: "12px 24px" }}>
@@ -417,37 +438,15 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
             {board.github === "off" && "Your open issues become cards here too once you show GitHub, under Connections."}
           </Typography>
         )}
-        <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
-          <Box role="group" aria-label="Show work by" sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
-            {everyone.map((h) => {
-              const lit = on.includes(h.key);
-              return (
-                <Box
-                  key={h.key}
-                  component="button"
-                  type="button"
-                  aria-pressed={lit}
-                  onClick={() => setPicked(lit ? on.filter((k) => k !== h.key) : [...on, h.key])}
-                  sx={{
-                    display: "flex", alignItems: "center", gap: 1, minHeight: 36, p: "0 14px 0 4px", borderRadius: "18px", cursor: "pointer", color: cssVar.label,
-                    border: `1px solid ${lit ? cssVar.accent : cssVar.separator}`, bgcolor: lit ? cssVar.accentSoft : cssVar.elevated,
-                    fontFamily: "inherit", fontSize: typeScale.small, fontWeight: 600, "&:focus-visible": RING,
-                  }}
-                >
-                  <RoostToken who={h.who} app={h.app} size={26} />
-                  {h.name}
-                </Box>
-              );
-            })}
-          </Box>
-          {on.length > 0 && (
-            <Button size="small" onClick={() => setPicked([])}>
-              Show everyone
-            </Button>
-          )}
-          <Typography role="status" sx={{ ...NOTE, flex: 1 }}>
-            {searching && !cards.length ? "No card has that title or number." : note}
+        {hiddenNeeds > 0 && (
+          <Typography role="status" sx={NOTE}>
+            <Box component="button" type="button" onClick={onConnections} sx={{ p: 0, border: 0, bgcolor: "transparent", color: "inherit", font: "inherit", textDecoration: "underline", cursor: "pointer" }}>
+              {hiddenNeeds === 1 ? "1 hidden card needs you." : `${hiddenNeeds} hidden cards need you.`}
+            </Box>
           </Typography>
+        )}
+        <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
+          {board && <RoostFilterButton board={board} everyone={everyone} names={names} value={filters} onChange={changeFilters} />}
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, px: 1.25, height: 36, width: 220, borderRadius: "10px", bgcolor: "var(--oh-fill)", "&:focus-within": RING }}>
             <SearchIcon aria-hidden sx={{ fontSize: 18, color: cssVar.label2 }} />
             <InputBase
@@ -464,18 +463,12 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
               sx={{ flex: 1, fontSize: typeScale.small }}
             />
           </Box>
-          {names.length > 1 && (
-            <Select size="small" displayEmpty value={inside} onChange={(e) => setProject(e.target.value)} inputProps={{ "aria-label": "Project" }} sx={{ fontSize: typeScale.small, maxWidth: 240 }}>
-              <MenuItem value={EVERYTHING}>All projects</MenuItem>
-              {names.map((n) => (
-                <MenuItem key={n} value={n}>
-                  {n}
-                </MenuItem>
-              ))}
-            </Select>
-          )}
+          {board && <RoostFilterChips board={board} value={filters} onChange={changeFilters} count={cards.length} />}
+          <Typography role="status" sx={{ ...NOTE, flex: 1 }}>
+            {board && !cards.length && (searching || hasFilters(filters)) ? (hasFilters(filters) ? emptyReason(board, filters) : "No card has that title or number.") : note}
+          </Typography>
         </Box>
-        {board && <RoostRecent list={recent(cards, looseFor(board, on, inside, query), hands, now)} now={now} onCard={(c) => (c.number !== null ? () => setPage(c.id) : undefined)} onLink={link} />}
+        {board && <RoostRecent list={recent(cards, looseFor(board, filters, query, now), hands, now)} now={now} onCard={(c) => (c.number !== null ? () => setPage(c.id) : undefined)} onLink={link} />}
         <Box sx={{ overflowX: "auto", mx: -1, px: 1, pb: 1.5 }}>
           <Box sx={{ minWidth: 1000, display: "flex", gap: 1.75, alignItems: "stretch" }}>
             {COLUMNS.map((col) => {

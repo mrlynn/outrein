@@ -156,8 +156,8 @@ export const ROOST_BOARD: RoostBoard = {
   canHand: [],
   branches: [],
   projects: [
-    { id: GARDEN.projectId, name: GARDEN.projectName },
-    { id: SITE.projectId, name: SITE.projectName },
+    { id: GARDEN.projectId, name: GARDEN.projectName, hidden: false },
+    { id: SITE.projectId, name: SITE.projectName, hidden: false },
   ],
   cards: [
     card({ id: "you/seeds#32", column: "ideas", title: "Sowing calendar", ...GARDEN }),
