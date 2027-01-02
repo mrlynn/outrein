@@ -13,6 +13,10 @@
 //! to the one program that asked. It is never read from a file, and what is
 //! asked is never written to one here. When the app is closed, the switch is
 //! off or anything is odd, nothing is answered.
+//!
+//! When the app goes away under a question, for an update or a restart, that
+//! program waits a few minutes for it to come back and asks again. The app
+//! takes it only when it is still what the session waits with.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -68,6 +72,9 @@ struct Message {
     command: Option<String>,
     #[serde(default)]
     reason: String,
+    /// It was asked before, and the app went away.
+    #[serde(default)]
+    again: bool,
 }
 
 /// A command that the person can answer in Roost.
@@ -135,6 +142,7 @@ fn message(input: &Value) -> Option<Message> {
         folder: input["cwd"].as_str().unwrap_or_default().into(),
         command: command.map(Into::into),
         reason: line(what["description"].as_str().unwrap_or_default(), 200),
+        again: false,
     })
 }
 
@@ -360,12 +368,20 @@ mod wire {
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
     use tokio::net::{UnixListener, UnixStream};
 
+    use super::super::notes::waits_with;
     use super::{MAX_MESSAGE, Message, decision, message, open, with};
+
+    /// How long a question waits for the app to come back. A build of it from
+    /// source takes a few minutes.
+    const BACK: Duration = Duration::from_secs(5 * 60);
+    /// Tells the program that its question is over here, so that it ends. When
+    /// the app itself ends, there is no word.
+    const OVER: &[u8] = b"over\n";
 
     static LISTENS: Mutex<Option<tokio::task::JoinHandle<()>>> = Mutex::new(None);
 
@@ -389,11 +405,12 @@ mod wire {
         let _ = std::fs::remove_file(&at);
         let listener = UnixListener::bind(&at)?;
         std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o600))?;
+        let data_dir = data_dir.to_path_buf();
         *listens = Some(tokio::spawn(async move {
             loop {
                 match listener.accept().await {
                     Ok((stream, _)) => {
-                        tokio::spawn(hear(stream));
+                        tokio::spawn(hear(stream, data_dir.clone()));
                     }
                     Err(_) => tokio::time::sleep(Duration::from_secs(1)).await,
                 }
@@ -410,7 +427,15 @@ mod wire {
         super::clear(super::Tool::Claude);
     }
 
-    async fn hear(mut stream: UnixStream) {
+    /// Whether a question that comes back is still the one its session waits
+    /// with. A newer one may have come while the app was away.
+    fn still(data_dir: &Path, m: &Message) -> bool {
+        let newer = with(|all| all.values().any(|o| o.session == m.session));
+        let command = m.command.as_deref();
+        !newer && command.is_some_and(|c| waits_with(data_dir, &m.session, c))
+    }
+
+    async fn hear(mut stream: UnixStream, data_dir: PathBuf) {
         // SAFETY: it only asks who runs this.
         let me = unsafe { libc::geteuid() };
         if stream.peer_cred().map_or(true, |c| c.uid() != me) {
@@ -426,10 +451,12 @@ mod wire {
         ) {
             return;
         }
-        let Ok(m) = serde_json::from_str::<Message>(&text) else {
-            return;
-        };
-        let Some((id, answer)) = open(m, chrono::Utc::now().timestamp_millis()) else {
+        let opened = serde_json::from_str::<Message>(&text)
+            .ok()
+            .filter(|m| !m.again || still(&data_dir, m))
+            .and_then(|m| open(m, chrono::Utc::now().timestamp_millis()));
+        let Some((id, answer)) = opened else {
+            let _ = to.write_all(OVER).await;
             return;
         };
         let mut rest = [0u8; 1];
@@ -441,6 +468,8 @@ mod wire {
                     if to.write_all(word).await.is_ok() && matches!(from.read(&mut rest).await, Ok(0)) {
                         let _ = arrived.send(());
                     }
+                } else {
+                    let _ = to.write_all(OVER).await;
                 }
             }
             _ = from.read(&mut rest) => {}
@@ -455,31 +484,45 @@ mod wire {
         if input.take(32 * 1024 * 1024).read_to_end(&mut text).is_err() {
             return;
         }
-        let Some(m) = serde_json::from_slice(&text)
+        let Some(mut m) = serde_json::from_slice(&text)
             .ok()
             .as_ref()
             .and_then(message)
         else {
             return;
         };
-        let Ok(mut app) = std::os::unix::net::UnixStream::connect(place(data_dir)) else {
-            return;
-        };
-        let said = serde_json::to_string(&m).expect("plain text");
-        let mut word = String::new();
-        if app.write_all(format!("{said}\n").as_bytes()).is_err()
-            || std::io::BufReader::new((&app).take(16))
-                .read_line(&mut word)
-                .is_err()
-        {
+        let mut lost: Option<Instant> = None;
+        loop {
+            let Ok(mut app) = std::os::unix::net::UnixStream::connect(place(data_dir)) else {
+                // One that was never there isn't waited for.
+                if lost.is_none_or(|at| at.elapsed() > BACK) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(500));
+                continue;
+            };
+            let said = serde_json::to_string(&m).expect("plain text");
+            let mut word = String::new();
+            let heard = app
+                .write_all(format!("{said}\n").as_bytes())
+                .and_then(|()| std::io::BufReader::new((&app).take(16)).read_line(&mut word));
+            let yes = match word.as_str() {
+                "allow\n" => true,
+                "deny\n" => false,
+                // It ended without a word, so the app is gone and not the question.
+                "" if m.command.is_some() => {
+                    drop(heard);
+                    m.again = true;
+                    lost = Some(Instant::now());
+                    std::thread::sleep(Duration::from_millis(100));
+                    continue;
+                }
+                _ => return,
+            };
+            // Closing it, once this is passed on, tells the app that it arrived.
+            let _ = writeln!(out, "{}", decision(yes)).and_then(|()| out.flush());
             return;
         }
-        let yes = match word.as_str() {
-            "allow\n" => true,
-            "deny\n" => false,
-            _ => return,
-        };
-        let _ = writeln!(out, "{}", decision(yes)).and_then(|()| out.flush());
     }
 }
 
@@ -734,6 +777,75 @@ mod tests {
         assert!(of("s").is_none());
         assert_eq!(p.await.unwrap(), "");
         assert_eq!(program(&t.0, bash("s", "ls")).await.unwrap(), "");
+    }
+
+    /// An app that hears one question and ends without a word.
+    async fn dies_under(dir: &std::path::Path, asks: String) -> tokio::task::JoinHandle<String> {
+        let at = dir.join("roost/ask/s");
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        let _ = std::fs::remove_file(&at);
+        let app = tokio::net::UnixListener::bind(&at).unwrap();
+        let p = program(dir, asks);
+        let (mut stream, _) = app.accept().await.unwrap();
+        let mut some = [0u8; 8];
+        tokio::io::AsyncReadExt::read(&mut stream, &mut some)
+            .await
+            .unwrap();
+        p
+    }
+
+    fn noted(dir: &std::path::Path, asks: &str) {
+        super::super::notes::take(dir, "claude-code", None, asks.as_bytes());
+    }
+
+    #[tokio::test]
+    async fn a_question_comes_back_after_the_app_was_started_again() {
+        let _turn = TURN.lock().await;
+        let t = short();
+        noted(&t.0, &bash("s", "ls -la"));
+        let p = dies_under(&t.0, bash("s", "ls -la")).await;
+        start(&t.0).unwrap();
+        until(|| of("s").is_some()).await;
+        let ask = of("s").unwrap();
+        assert_eq!(ask.command, "ls -la");
+        // It has to be read again, and its session still has to wait.
+        assert!(pass(&ask.id, true, &waits("s"), now()).await.is_err());
+        pass(&ask.id, true, &waits("s"), later()).await.unwrap();
+        assert!(p.await.unwrap().contains(r#""behavior":"allow""#));
+        stop(&t.0);
+    }
+
+    #[tokio::test]
+    async fn a_question_that_is_over_by_then_doesnt_come_back() {
+        let _turn = TURN.lock().await;
+        let t = short();
+        // Without a note, and with the note of a newer question.
+        let p = dies_under(&t.0, bash("s", "ls")).await;
+        start(&t.0).unwrap();
+        assert_eq!(p.await.unwrap(), "");
+        stop(&t.0);
+        noted(&t.0, &bash("s", "ls"));
+        noted(&t.0, &bash("s", "rm -rf seeds"));
+        let p = dies_under(&t.0, bash("s", "ls")).await;
+        start(&t.0).unwrap();
+        assert_eq!(p.await.unwrap(), "");
+        assert!(of("s").is_none());
+        // It never takes the place of one that is here.
+        let new = program(&t.0, bash("s", "rm -rf seeds"));
+        until(|| of("s").is_some()).await;
+        let id = of("s").unwrap().id;
+        let mut old = std::os::unix::net::UnixStream::connect(t.0.join("roost/ask/s")).unwrap();
+        let said = r#"{"session":"s","command":"rm -rf seeds","again":true}"#;
+        std::io::Write::write_all(&mut old, format!("{said}\n").as_bytes()).unwrap();
+        let word = tokio::task::spawn_blocking(move || {
+            let mut word = String::new();
+            std::io::Read::read_to_string(&mut old, &mut word).unwrap();
+            word
+        });
+        assert_eq!(word.await.unwrap(), "over\n");
+        assert_eq!(of("s").unwrap().id, id);
+        stop(&t.0);
+        assert_eq!(new.await.unwrap(), "");
     }
 
     #[tokio::test]
