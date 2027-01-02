@@ -392,9 +392,8 @@ pub fn knows(state: &AppState, id: &str) -> bool {
 
 pub fn remove(host: &AnyHost, id: &str) -> AppResult<()> {
     change(host.state(), |c| c.phones.retain(|p| p.id != id))?;
-    // Another phone, later, doesn't answer Claude Code because this one did.
     if config(host.state()).phones.is_empty() {
-        roost::let_answer(host.state(), false)?;
+        roost::forget_phones(host.state())?;
     }
     let links = HERE.lock().unwrap().remove(id).unwrap_or_default();
     for link in links {
@@ -885,6 +884,29 @@ fn please(
                     hub::changed();
                     passed.err()
                 }
+                Request::Plan { card, tool, job } => {
+                    let plan = on_host(&host, move |h| {
+                        roost::plan(h.state(), &key, &card, &tool, &job)
+                    });
+                    match plan.await {
+                        Some(Ok(plan)) => {
+                            let _ = done.send(ToPhone::Plan(plan)).await;
+                            None
+                        }
+                        Some(Err(e)) => Some(e.to_string()),
+                        None => Some("Something went wrong.".into()),
+                    }
+                }
+                Request::Start { plan } => {
+                    let begun = roost::begin(&host, &key, &phone, &plan).await;
+                    hub::changed();
+                    begun.err().map(|e| e.to_string())
+                }
+                Request::Halt { card } => {
+                    let ended = roost::halt(&host, &key, &phone, card).await;
+                    hub::changed();
+                    ended.err().map(|e| e.to_string())
+                }
                 Request::Answer { id, yes } => {
                     let call = on_host(&host, move |h| view::answer(h.state(), &id, yes, &phone));
                     let call = call.await.flatten();
@@ -1211,7 +1233,7 @@ fn pick(state: &AppState, chat: &str, with: &With) -> AppResult<Option<String>> 
 mod tests {
     use super::*;
     use crate::agent::tests::{fake_ollama, fake_ollama_with, state_for, workspace_with};
-    use outrein_phone_link::{Change, Choices, Entry, KEPT, Stage, StepState, connect};
+    use outrein_phone_link::{Change, Choices, Entry, KEPT, Plan, Stage, StepState, connect};
 
     struct Bench {
         state: AppState,
@@ -1251,6 +1273,7 @@ mod tests {
         kept: Vec<ChatUpdate>,
         choices: Choices,
         roost: Option<Roost>,
+        plan: Option<Plan>,
         refused: Option<Refusal>,
         re: u32,
         /// The key's own end, which must live as long as the link.
@@ -1277,6 +1300,7 @@ mod tests {
                 kept: Vec::new(),
                 choices: Choices::default(),
                 roost: None,
+                plan: None,
                 refused: None,
                 re: 0,
                 _own: own,
@@ -1298,6 +1322,7 @@ mod tests {
                         ToPhone::Kept(chat) => self.kept.push(chat),
                         ToPhone::Choices(all) => self.choices = all,
                         ToPhone::Roost(board) => self.roost = Some(board),
+                        ToPhone::Plan(plan) => self.plan = Some(plan),
                         ToPhone::Sound { .. } => panic!("no voice is here"),
                         ToPhone::Done { re, error } => {
                             self.done.insert(re, error);
@@ -1673,6 +1698,7 @@ mod tests {
             .await;
 
         claude_code_hears_the_phone(&host, &mut p).await;
+        a_card_is_started_and_stopped(&host, &mut p).await;
 
         // Removing it ends the link, and it is a stranger again.
         let id = key.public().to_string();
@@ -1684,7 +1710,8 @@ mod tests {
         p.until("refused", |p| p.refused.is_some()).await;
         assert_eq!(p.refused, Some(Refusal::Stranger));
         // The next phone asks for that again.
-        assert!(!roost::answers(host.state()).unwrap().on);
+        let may = roost::answers(host.state()).unwrap();
+        assert!(!may.on && !may.starts);
         close(&host).await.unwrap();
         assert!(!status(&host).await.unwrap().on);
         assert!(HELD.lock().unwrap().always.is_none());
@@ -1769,6 +1796,87 @@ mod tests {
         last.abort();
         roost::let_answer(host.state(), true).unwrap();
         *claude::PRETEND.lock().unwrap() = None;
+    }
+
+    /// A card of the person's own, built by a stand-in for Claude Code.
+    async fn a_card_is_started_and_stopped(host: &AnyHost, p: &mut Pocket) {
+        use crate::roost::{answer, claude, start};
+        let _turn = answer::tests::TURN.lock().await;
+        *claude::PRETEND.lock().unwrap() = Some("[]");
+        let garden = workspace_with("a.txt", "a");
+        start::tests::repo(std::path::Path::new(&garden));
+        let id = {
+            let conn = host.state().db.lock().unwrap();
+            let sql = "INSERT INTO projects (id, name, workspace, created_at, updated_at) VALUES ('g', 'Garden', ?1, '', '')";
+            conn.execute(sql, [&garden]).unwrap();
+            let project = Some("g".to_string());
+            crate::roost::own::save(&conn, None, "Water the beans", "", project.as_deref()).unwrap()
+        };
+        let id = format!("roost-{id}");
+        let card = |p: &Pocket| {
+            let mut all = p.roost.iter().flat_map(|r| &r.cards);
+            all.find(|c| c.title == "Water the beans").cloned()
+        };
+        let plan = || Request::Plan {
+            card: id.clone(),
+            tool: "claude-code".into(),
+            job: "build".into(),
+        };
+        let yes = |plan: &str| Request::Start { plan: plan.into() };
+        p.until("the card", |p| card(p).is_some()).await;
+        assert!(card(p).unwrap().could.is_empty());
+        let refused = p.please(plan()).await.unwrap();
+        assert!(refused.contains("Connections"), "{refused}");
+
+        roost::let_start(host.state(), true).unwrap();
+        hub::changed();
+        p.until("what could start", |p| !card(p).unwrap().could.is_empty())
+            .await;
+        assert_eq!(p.please(plan()).await, None);
+        let first = p.plan.take().unwrap();
+        assert!(first.text.contains("Water the beans"));
+        // Only the plan that was shown last, and only as long as it holds.
+        assert!(p.please(yes("another")).await.is_some());
+        let note = "And the peas";
+        {
+            let conn = host.state().db.lock().unwrap();
+            let sql = "UPDATE board_cards SET note = ?1 WHERE title = 'Water the beans'";
+            assert_eq!(conn.execute(sql, [note]).unwrap(), 1);
+        }
+        let refused = p.please(yes(&first.id)).await.unwrap();
+        assert!(refused.contains("changed"), "{refused}");
+        assert_eq!(p.please(plan()).await, None);
+        let second = p.plan.take().unwrap();
+        assert!(second.text.contains(note));
+        // Turned off between the look and the yes.
+        roost::let_start(host.state(), false).unwrap();
+        assert!(p.please(yes(&second.id)).await.is_some());
+        roost::let_start(host.state(), true).unwrap();
+        assert_eq!(p.please(yes(&second.id)).await, None);
+        assert!(p.please(yes(&second.id)).await.is_some(), "only once");
+
+        // It is at work, so it can be stopped, and nothing else can.
+        {
+            let conn = host.state().db.lock().unwrap();
+            let sql = "INSERT INTO outside_work (id, source, app, session, folder, title, stage, started_at, seen_at)
+                       VALUES ('w', 'claude-code', 'Claude Code', 'abcdef12-1', '', 'Beans', 'working', ?1, ?1)";
+            let now = chrono::Utc::now().timestamp_millis();
+            conn.execute(sql, [now]).unwrap();
+        }
+        p.until("it at work", |p| card(p).unwrap().halt.is_some())
+            .await;
+        let halt = |card: &str| Request::Halt { card: card.into() };
+        assert!(p.please(halt("s1")).await.is_some());
+        assert_eq!(p.please(halt(&id)).await, None);
+        let did: Vec<_> = roost::answers(host.state()).unwrap().said;
+        let did: Vec<_> = did.iter().take(2).map(|s| s.did.as_str()).collect();
+        assert_eq!(did, ["stop", "start"]);
+
+        let conn = host.state().db.lock().unwrap();
+        let copy = start::all(&conn).unwrap().pop().unwrap().folder;
+        *claude::PRETEND.lock().unwrap() = None;
+        std::fs::remove_dir_all(copy).unwrap();
+        std::fs::remove_dir_all(garden).unwrap();
     }
 
     /// A Mac for a phone or simulator to visit, with a scripted model behind

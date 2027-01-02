@@ -418,3 +418,32 @@ test("an answer to a command shows at once, and comes back to ask again when it 
   await turn();
   expect(asked.filter((a) => a.ask === "command")).toEqual([{ ask: "command", id: "q1", yes: true }]);
 });
+
+test("a start shows at once until the Mac shows it, and a plan is the one that was asked for", async () => {
+  const l = await link();
+  says({ is: "here", here: true, level: 7 });
+  l.watch(true);
+  const could = { ...board("ideas").what };
+  could.cards = could.cards.map((c) => ({ ...c, could: [{ job: "build", tool: "codex" }] }));
+  says({ is: "said", what: could });
+  const plan = { id: "p", card: "roost-7", job: "build" as const, tool: "codex", text: "Do it", folder: "", branch: "", base: null };
+  const got = vi.fn();
+  void l.plan("roost-7", "build", "codex").then(got);
+  says({ is: "said", what: { is: "plan", ...plan, id: "other", tool: "claude-code" } });
+  await turn();
+  expect(got).not.toHaveBeenCalled();
+  says({ is: "said", what: { is: "plan", ...plan } });
+  await turn();
+  expect(got).toHaveBeenCalledWith(expect.objectContaining({ id: "p" }));
+  const card = () => l.get().roost!.cards[0];
+  answer = () => Promise.reject("away");
+  await expect(l.start(plan)).rejects.toMatch(/may have started/);
+  expect(card().begun).toBeUndefined();
+  answer = async () => {};
+  await l.start(plan);
+  expect(asked.at(-1)).toEqual({ ask: "start", plan: "p" });
+  expect(card()).toMatchObject({ begun: true, could: [] });
+  const busy = { ...could, cards: could.cards.map((c) => ({ ...c, could: [], halt: "Codex" })) };
+  says({ is: "said", what: busy });
+  expect(card().begun).toBeUndefined();
+});

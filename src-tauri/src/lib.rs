@@ -3850,7 +3850,7 @@ async fn roost_start_plan(
     on_worker(app, move |state| start_plan(state, &card, &job, &tool)).await
 }
 
-fn start_plan(
+pub(crate) fn start_plan(
     state: &AppState,
     card: &str,
     job: &str,
@@ -3911,14 +3911,31 @@ async fn roost_start(
     window: tauri::WebviewWindow,
     plan: roost::start::Plan,
 ) -> AppResult<()> {
-    use roost::start;
     if window.label() != "main" {
         return Err(AppError::Other("Start it from Roost.".into()));
     }
+    begin_work(&phone::commands::host(app), plan).await
+}
+
+/// [`on_worker`], for what a phone may do too.
+async fn for_host<T, F>(host: &phone::AnyHost, work: F) -> AppResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce(&AppState) -> AppResult<T> + Send + 'static,
+{
+    let host = host.clone();
+    tauri::async_runtime::spawn_blocking(move || work(host.state()))
+        .await
+        .map_err(|e| AppError::Other(e.to_string()))?
+}
+
+/// Starts what the person just saw and said yes to, here or on their phone.
+pub(crate) async fn begin_work(host: &phone::AnyHost, plan: roost::start::Plan) -> AppResult<()> {
+    use roost::start;
     let _turn = start::TURN.lock().await;
     let list = start::list().await?;
     let now = chrono::Utc::now().timestamp_millis();
-    let plan = on_worker(app.clone(), move |state| {
+    let plan = for_host(host, move |state| {
         if start_plan(state, &plan.card, &plan.job, &plan.tool)? != plan {
             return Err(AppError::Other(
                 "The card changed. Look at what would start now, and press Start again.".into(),
@@ -3941,14 +3958,14 @@ async fn roost_start(
         // Without GitHub, it begins at the newest this Mac knows.
         let _ = git::newest(std::path::Path::new(&plan.folder)).await;
     }
-    let (plan, folder) = on_worker(app.clone(), move |state| {
+    let (plan, folder) = for_host(host, move |state| {
         let conn = state.db.lock().unwrap();
         let folder = start::copy(&conn, &state.data_dir, &plan, now)?;
         Ok((plan, folder))
     })
     .await?;
     let session = start::launch(&plan, &folder).await?;
-    on_worker(app, move |state| {
+    for_host(host, move |state| {
         let conn = state.db.lock().unwrap();
         start::keep(&conn, &folder, &session, now)?;
         if plan.job != "build" {
@@ -3996,14 +4013,19 @@ async fn roost_remove_copy(
 /// Stops a session that Roost started. What it did stays.
 #[tauri::command]
 async fn roost_stop(app: tauri::AppHandle, session: String) -> AppResult<()> {
+    end_work(&phone::commands::host(app), session).await
+}
+
+/// Stops a session, if Roost started it.
+pub(crate) async fn end_work(host: &phone::AnyHost, session: String) -> AppResult<()> {
     use roost::start;
-    let session = on_worker(app.clone(), move |state| {
+    let session = for_host(host, move |state| {
         start::ours(&state.db.lock().unwrap(), &session)
     })
     .await?
     .ok_or_else(|| AppError::Other("Roost didn't start that session.".into()))?;
     start::stop(&session).await?;
-    on_worker(app, move |state| {
+    for_host(host, move |state| {
         start::stopped(&state.db.lock().unwrap(), &session)
     })
     .await
@@ -9820,6 +9842,7 @@ pub fn run() {
             phone::commands::phone_awake,
             phone::commands::phone_answers,
             phone::commands::phone_let_answer,
+            phone::commands::phone_let_start,
             phone::commands::phone_tailscale,
             phone::commands::phone_tailscale_show,
             activity_now,

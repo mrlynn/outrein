@@ -8,12 +8,15 @@ import { LiveEdge } from "../../../src/components/RoostLive";
 import { RoostToken } from "../../../src/components/RoostToken";
 import { duration } from "../../../src/ui/activityFeed";
 import { ago, WORDS } from "../../../src/ui/roost";
-import type { Card, Command, Glance, Proof, Roost, Stage } from "../link/link";
+import type { Card, Command, Glance, Proof, Roost, Stage, StartJob } from "../link/link";
 import { useLink, useMac } from "../link/LinkContext";
 import { tick, visit } from "../touch";
 import { featherWidth } from "./AskSheet";
 import { Bird } from "./Bird";
 import { HoldFeather } from "./HoldFeather";
+import { canShow, forJob, StartWork } from "./StartWork";
+
+type Starter = NonNullable<Roost["starters"]>[number];
 
 const STAGES: { id: Stage; name: string; none: string }[] = [
   { id: "ideas", name: "Ideas", none: "No open issues, and no cards of your own." },
@@ -141,7 +144,7 @@ export function RoostScreen({ onBack, onChat }: { onBack: () => void; onChat: (i
             {more > 0 && <p className="note missing">{more} more on your Mac.</p>}
           </div>
         )}
-      <CardSheet card={open} now={now} onClose={() => setShown(null)} onChat={onChat} />
+      <CardSheet card={open} starters={canShow(roost?.starters)} now={now} onClose={() => setShown(null)} onChat={onChat} />
     </main>
   );
 }
@@ -168,10 +171,11 @@ function CardRow({ card: c, now, stage, onOpen }: { card: Card; now: number; sta
 function State({ card: c, now }: { card: Card; now: number }) {
   return (
     <>
+      {c.begun && <span className="roost-last" role="status">Started. Your Mac shows it here in a moment.</span>}
       {c.needs?.answered && <span className="roost-last" role="status">{c.needs.answered === "yes" ? "You allowed it once." : "You said no."} Your Mac is passing it on.</span>}
       {c.needs && waits(c) && <span className="roost-needs">{c.needs.text}{c.needs.since !== null && <>, <time>{duration(c.needs.since, now).replace(/^Less/, "less")}</time></>}</span>}
       {c.doing.map((d, i) => <span key={i} className="roost-doing"><b>{d.text}.</b> {d.step}{d.step && d.at !== null && ", "}{d.at !== null && <time>{d.step ? ago(d.at, now) : `Started ${ago(d.at, now)}`}</time>}</span>)}
-      {!c.needs && !c.doing.length && c.last && <span className="roost-last">{c.last.text} {ago(c.last.at, now).replace(/^Less/, "less")}</span>}
+      {!c.needs && !c.doing.length && !c.begun && c.last && <span className="roost-last">{c.last.text} {ago(c.last.at, now).replace(/^Less/, "less")}</span>}
     </>
   );
 }
@@ -195,15 +199,20 @@ function Proofs({ pull }: { pull: Card["pulls"][number] }) {
   );
 }
 
-function CardSheet({ card: c, now, onClose, onChat }: { card: Card | null; now: number; onClose: () => void; onChat: (id: string) => void }) {
+function CardSheet({ card: c, starters, now, onClose, onChat }: { card: Card | null; starters: Starter[]; now: number; onClose: () => void; onChat: (id: string) => void }) {
   const link = useLink();
   const { mac } = useMac();
+  const [job, setJob] = useState<StartJob | null>(null);
+  useEffect(() => setJob(null), [c?.id]);
   const needs = c?.needs;
+  const could = starters.length ? (c?.could ?? []) : [];
+  const starting = could.find((x) => x.job === job);
   const chat = needs?.chat;
   const web = needs?.link ?? c?.pulls[0]?.link ?? c?.link;
   return (
     <Drawer anchor="bottom" open={!!c} onClose={onClose} slotProps={{ paper: { className: "ask-sheet who-sheet roost-sheet", "aria-labelledby": "card-title" } }}>
-      {c && (
+      {c && starting && <StartWork card={c} job={starting.job} first={starting.tool} starters={starters} onClose={() => setJob(null)} />}
+      {c && !starting && (
         <>
           <span className="roost-card-top"><small>{[STAGES.find((s) => s.id === c.stage)!.name, c.place].filter(Boolean).join(" · ")}</small><Faces who={c.who} size={34} /></span>
           <h2 id="card-title" className="oh-display">{c.title}</h2>
@@ -219,6 +228,12 @@ function CardSheet({ card: c, now, onClose, onChat }: { card: Card | null; now: 
             </div>
           ))}
           {chat && <Button className="wide" variant="contained" disableElevation onClick={() => (onClose(), onChat(chat))}>Answer in the chat</Button>}
+          {could.map(({ job, tool }) => (
+            <Button key={job} className="wide" variant={c.stage === "ideas" ? "outlined" : "contained"} disableElevation onClick={() => (tick(), setJob(job))}>
+              Start {(starters.find((s) => s.id === tool) ?? starters[0]).name}{forJob[job]}…
+            </Button>
+          ))}
+          {c.halt && <Halt card={c.id} who={c.halt} />}
           {c.movable && (
             <Button className="wide" variant={c.stage === "ideas" ? "contained" : "outlined"} disableElevation onClick={() => (tick(), link.ready(c.id, c.stage === "ideas"), onClose())}>
               {c.stage === "ideas" ? "Move to Ready" : "Back to Ideas"}
@@ -230,6 +245,39 @@ function CardSheet({ card: c, now, onClose, onChat }: { card: Card | null; now: 
         </>
       )}
     </Drawer>
+  );
+}
+
+/** Stops who Roost started, after a second tap. */
+function Halt({ card, who }: { card: string; who: string }) {
+  const link = useLink();
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const stop = async () => {
+    setBusy(true);
+    try {
+      await link.halt(card);
+      setError("");
+    } catch (e) {
+      setError(String(e));
+    }
+    setBusy(false);
+    setSure(false);
+  };
+  return (
+    <>
+      {error && <p className="ask-why" role="alert">{error}</p>}
+      {!sure
+        ? <Button className="wide" variant="outlined" onClick={() => (tick(), setSure(true))}>Stop {who}…</Button>
+        : (
+          <div className="roost-halt" role="group" aria-label={`Stop ${who}?`}>
+            <p>Stop {who}? What it did so far stays on your Mac.</p>
+            <Button className="wide" variant="contained" disableElevation disabled={busy} onClick={() => void stop()}>{busy ? "Stopping…" : `Yes, stop ${who}`}</Button>
+            <Button className="wide" variant="outlined" disabled={busy} onClick={() => setSure(false)}>Let it go on</Button>
+          </div>
+        )}
+    </>
   );
 }
 

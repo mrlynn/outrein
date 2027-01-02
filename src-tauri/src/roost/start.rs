@@ -5,9 +5,10 @@
 //! The rules, in short: only for a card the person wrote or an issue they
 //! wrote, and for the rest only a pull request they opened; only with the text
 //! they just saw; in a copy of the project on a branch of its own; never with
-//! its permission checks off; at most two at once. Nothing else may call this:
-//! no note, no schedule, no link, no phone. What it asks is answered in Claude
-//! Code or in Codex. Roost can stop what it started, and nothing else, and
+//! its permission checks off; at most two at once. A phone may start one too,
+//! once the person lets it, by the id of a plan that it was shown
+//! (phone/roost.rs). Nothing else may call this: no note, no schedule, no link.
+//! What it asks is answered in Claude Code, in Codex or in Roost. Roost can stop what it started, and nothing else, and
 //! keeps the files.
 //!
 //! Both run commands by themselves, locked in the copy, and ask before one goes
@@ -255,6 +256,34 @@ fn words(text: &str) -> String {
     text.chars()
         .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
         .collect()
+}
+
+/// Whether it is worth asking for a [`plan`]. What else is missing, that says.
+/// The same as `canStart` in src/ui/roostBoard.ts.
+pub fn can(card: &Card, job: &str) -> bool {
+    if !card.work.is_empty() {
+        return false;
+    }
+    if job == "build" {
+        let again = !card.branches.is_empty()
+            && card.pulls.is_empty()
+            && card.column != Column::Done
+            && card.started.as_ref().is_some_and(|s| {
+                // Roost started it before, and its branch was pushed.
+                card.branches.iter().all(|b| b.name == s.branch)
+            });
+        return card.mine
+            && card.handed.is_none()
+            && (again || matches!(card.column, Column::Ideas | Column::Ready));
+    }
+    let Some(p) = card.pulls.first() else {
+        return false;
+    };
+    card.column != Column::Done
+        && p.mine
+        && !p.commit.is_empty()
+        && (card.mine || card.kind == "pullRequest")
+        && (job != "fix" || !proof::bad(&p.proofs).is_empty())
 }
 
 /// What starting this card would do, or why it can't be started.
@@ -625,6 +654,10 @@ fn is_id(word: &str) -> bool {
 
 /// Starts it in the background. Says the session's id.
 pub async fn launch(plan: &Plan, folder: &Path) -> AppResult<String> {
+    #[cfg(test)]
+    if claude::PRETEND.lock().unwrap().is_some() {
+        return Ok("abcdef12".into());
+    }
     match Tool::from_id(&plan.tool) {
         Some(Tool::Claude) => launch_claude(plan, folder).await,
         Some(Tool::Codex) => launch_codex(plan, folder).await,
@@ -749,6 +782,10 @@ pub fn of(conn: &Connection, session: &str) -> AppResult<Option<Started>> {
 
 /// Ends the session. Its folder and its conversation stay.
 pub async fn stop(session: &str) -> AppResult<()> {
+    #[cfg(test)]
+    if claude::PRETEND.lock().unwrap().is_some() {
+        return Ok(());
+    }
     if server::is_id(session) {
         // Without the server, nothing runs there.
         return match server::connect().await.map_err(AppError::Other)? {
@@ -958,7 +995,7 @@ pub async fn list() -> AppResult<Vec<Session>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::super::blank;
     use super::super::notes::CLAUDE;
     use super::super::notes::tests::Temp;
@@ -998,7 +1035,7 @@ mod tests {
         }
     }
 
-    fn repo(at: &Path) {
+    pub(crate) fn repo(at: &Path) {
         std::fs::create_dir_all(at).unwrap();
         for args in [
             &["init", "-q", "-b", "trunk"][..],

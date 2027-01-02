@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Ask, Chat, Choices, Draft, Entry, Glance, Job, Link, Meeting, Roost, Snapshot, Who } from "./link";
+import type { Ask, Chat, Choices, Draft, Entry, Glance, Job, Link, Meeting, Plan, Roost, Snapshot, Who } from "./link";
 import { inWords, type Shared } from "./shared";
 import { atRest, Shelf, type ChatLine, type Page } from "./shelf";
 import { when } from "./when";
@@ -10,6 +10,7 @@ import { PIP, savedWho, saveWho, still } from "./who";
 type Said =
   | { is: "home"; asks: Ask[]; jobs: Job[]; chats: ChatLine[]; roost?: Glance | null }
   | ({ is: "roost" } & Roost)
+  | ({ is: "plan" } & Plan)
   /** What changed in the open chat. */
   | ({ is: "chat"; order: string[] | null } & Page)
   /** All of a chat, to keep. */
@@ -54,6 +55,8 @@ const WHY: Record<Why, string> = {
 
 /** How long the Mac may take to answer before the screens say that it doesn't. */
 const LOOKING = 5000;
+/** How long a card says that somebody was started on it, if the Mac never shows them. */
+const BEGUN = 60_000;
 const NOTES = "outrein.notes";
 const AWAY = "away";
 /** Pip is still writing in that chat. `BUSY` in phone-link/src/proto.rs. */
@@ -135,6 +138,10 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
   const moved = new Map<string, "ideas" | "ready">();
   /** Commands this phone has answered, until the Mac stops asking. */
   const passed = new Map<string, "yes" | "no">();
+  /** Cards on which this phone has started somebody, until the Mac shows them there. */
+  const begun = new Set<string>();
+  /** Who waits for a plan. The last one that was asked for counts. */
+  let planned: ((p: Plan) => void) | null = null;
   const shelf = new Shelf((text) => core.call("shelf_write", { text }));
   let { who, choices } = savedWho();
   /** Picked for a chat, and not said to the Mac yet. */
@@ -196,7 +203,7 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
       asks: here ? asks.filter((a) => !answered.has(a.id)) : [],
       jobs: here ? jobs : [],
       glance: here ? glance : null,
-      roost: here && roost ? withAnswers(withMoves(roost)) : null,
+      roost: here && roost ? withBegun(withAnswers(withMoves(roost))) : null,
       chats: [...fresh.map((id) => chat(id)), ...lines.map((l) => chat(l.id, l))],
     };
     heard.forEach((f) => f());
@@ -222,6 +229,14 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
       return c.needs && answered ? { ...c, needs: { ...c.needs, answered } } : c;
     }) };
   }
+
+  function withBegun(r: Roost): Roost {
+    if (!begun.size) return r;
+    return { ...r, cards: r.cards.map((c) => (begun.has(c.id) ? { ...c, begun: true, could: [] } : c)) };
+  }
+
+  /** What went wrong, in words to show. */
+  const why = (e: unknown, away: string) => (String(e) === AWAY ? away : String(e));
 
   const watch = () => {
     if (here && level >= ROOSTS) void please({ ask: "roost", on: watching }).catch(() => {});
@@ -369,6 +384,7 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
       roost = null;
       moved.clear();
       passed.clear();
+      begun.clear();
       if (here) {
         answered.clear();
         full.clear();
@@ -392,10 +408,12 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
       void fetchChats();
     } else if (n.what.is === "kept") shelf.put(pageOf(n.what));
     else if (n.what.is === "roost") {
-      const { github, counts, hidden, cards } = n.what;
-      if (watching) roost = { github, counts, hidden, cards };
+      const { github, counts, hidden, cards, starters } = n.what;
+      if (watching) roost = { github, counts, hidden, cards, starters };
       for (const c of cards) if (moved.get(c.id) === c.stage) moved.delete(c.id);
-    } else if (n.what.is === "choices") {
+      for (const c of cards) if (c.halt || c.needs || c.doing.length) begun.delete(c.id);
+    } else if (n.what.is === "plan") planned?.(n.what);
+    else if (n.what.is === "choices") {
       const { assistants, models, usual, voices } = n.what;
       choices = { assistants, models, usual, voices };
       who = still(who, choices);
@@ -579,6 +597,24 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
         draw();
       });
     },
+    plan: (card, job, tool) => new Promise((done, fail) => {
+      planned = (p) => p.card === card && p.job === job && p.tool === tool && done(p);
+      please({ ask: "plan", card, job, tool }).catch((e) => fail(why(e, "Your Mac didn’t hear that. Try again when it’s back.")));
+    }),
+    async start({ id, card }) {
+      try {
+        await please({ ask: "start", plan: id });
+      } catch (e) {
+        // It isn't sent again by itself. The Mac shows whether it began.
+        throw why(e, "The link to your Mac broke, so it may have started. Look again when it’s back.");
+      }
+      begun.add(card);
+      window.setTimeout(() => begun.delete(card) && draw(), BEGUN);
+      draw();
+    },
+    halt: (card) => please({ ask: "halt", card }).catch((e) => {
+      throw why(e, "The link to your Mac broke, so it may not have heard that. Look again when it’s back.");
+    }),
     ready(cardId, ready) {
       moved.set(cardId, ready ? "ready" : "ideas");
       draw();

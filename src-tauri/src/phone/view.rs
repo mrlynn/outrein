@@ -914,6 +914,9 @@ pub fn sensible(what: &Request) -> bool {
             id: sound, text, ..
         } => id(sound) && !text.trim().is_empty() && text.chars().count() <= BREATH,
         Request::Command { id: ask, .. } => id(ask),
+        Request::Plan { card, tool, job } => id(card) && id(tool) && id(job),
+        Request::Start { plan } => id(plan),
+        Request::Halt { card } => id(card),
         Request::Ready { card, .. } => id(card),
         Request::Ping | Request::Choices | Request::Roost { .. } => true,
     }

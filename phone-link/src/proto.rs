@@ -15,7 +15,8 @@ pub const VERSION: u32 = 1;
 /// 4: [`Request::Sound`], and `voices` in [`Choices`]
 /// 5: [`Request::Roost`] and [`Request::Ready`], and `roost` in [`Home`]
 /// 6: [`Request::Command`], and `ask` in [`Command`]
-pub const LEVEL: u32 = 6;
+/// 7: [`Request::Plan`], [`Request::Start`] and [`Request::Halt`]
+pub const LEVEL: u32 = 7;
 
 /// The most bytes in one [`Request::Bring`], before base64.
 pub const PIECE: usize = 256 * 1024;
@@ -108,6 +109,18 @@ pub enum Request {
     /// Yes, this once, or no, to the command that Claude Code or Codex asks
     /// about. `id` is its [`Command::ask`].
     Command { id: String, yes: bool },
+    /// What starting this assistant on a card would do. Answered with a
+    /// [`ToPhone::Plan`]. It starts nothing.
+    Plan {
+        card: String,
+        tool: String,
+        job: String,
+    },
+    /// Yes to the plan with this id, which the Mac wrote and the phone showed.
+    /// The phone has no way to say what an assistant is told.
+    Start { plan: String },
+    /// Stop what Roost started on this card.
+    Halt { card: String },
     /// Move a card of Roost from Ideas to Ready, or back. It starts nothing.
     Ready { card: String, ready: bool },
     /// Is the Mac still there?
@@ -147,6 +160,8 @@ pub enum ToPhone {
     Choices(Choices),
     /// All of Roost's board, as far as a phone shows it.
     Roost(Roost),
+    /// What a start would do.
+    Plan(Plan),
     /// A WAV file in base64.
     Sound {
         id: String,
@@ -244,8 +259,8 @@ pub struct Glance {
     pub pulls: usize,
 }
 
-/// Roost's board. It is only to look at: what waits for another assistant is
-/// answered on the Mac, and nothing can be started from here.
+/// Roost's board. What may be answered, started or stopped says so, and the Mac
+/// says it only to a phone that the person lets do that.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Roost {
     /// `off`, `asking`, `silent` when it didn't answer, or `on`.
@@ -256,6 +271,9 @@ pub struct Roost {
     pub hidden: usize,
     /// At most [`CARDS`] of each stage, those that need the person first.
     pub cards: Vec<Card>,
+    /// Who may be started. Empty when the phone may not start anybody.
+    #[serde(default)]
+    pub starters: Vec<Starter>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -297,6 +315,12 @@ pub struct Card {
     pub pulls: Vec<PullRequest>,
     /// The last thing known to have happened.
     pub last: Option<Last>,
+    /// What could be started on it, while the phone may.
+    #[serde(default)]
+    pub could: Vec<Could>,
+    /// Who can be stopped on it: Roost started them.
+    #[serde(default)]
+    pub halt: Option<String>,
 }
 
 /// An assistant on a card.
@@ -307,6 +331,39 @@ pub struct Bird {
     pub app: Option<String>,
     pub look: Option<String>,
     pub icon: Option<String>,
+}
+
+/// An assistant that Roost can start.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Starter {
+    /// `claude-code` or `codex`.
+    pub id: String,
+    pub name: String,
+}
+
+/// Something that could be started on a card.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Could {
+    /// `build`, `test`, `review` or `fix`.
+    pub job: String,
+    /// The [`Starter::id`] of who the person chose for it, or the first.
+    pub tool: String,
+}
+
+/// What a start would do, all of it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Plan {
+    pub id: String,
+    pub card: String,
+    pub tool: String,
+    pub job: String,
+    /// Every word the assistant is told.
+    pub text: String,
+    pub folder: String,
+    pub branch: String,
+    /// What a new branch starts from. None when it goes on in the copy from
+    /// before.
+    pub base: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -1440,11 +1440,12 @@ export interface PhoneStatus {
   reachable: boolean;
 }
 
-/** Whether phones may answer Claude Code and Codex, and the newest answers first. */
+/** Whether phones may answer Claude Code and Codex, and start them, and what they did, newest first. */
 export interface PhoneAnswers {
   on: boolean;
-  /** `arrived` is false when the Mac can't tell. */
-  said: { at: number; phone: string; who: string; title: string; yes: boolean; arrived: boolean }[];
+  starts: boolean;
+  /** `did` is empty for an answer. `arrived` is false when the Mac can't tell. */
+  said: { did: "" | "start" | "stop"; at: number; phone: string; who: string; title: string; yes: boolean; arrived: boolean }[];
 }
 
 /** Whether Tailscale is on this Mac, and whether a phone is signed in to the same account. */
@@ -4962,6 +4963,7 @@ export const api = {
   phoneAwake: (on: boolean) => invoke<PhoneStatus>("phone_awake", { on }),
   phoneAnswers: () => invoke<PhoneAnswers>("phone_answers"),
   phoneLetAnswer: (on: boolean) => invoke<PhoneAnswers>("phone_let_answer", { on }),
+  phoneLetStart: (on: boolean) => invoke<PhoneAnswers>("phone_let_start", { on }),
   phoneTailscale: () => invoke<Tailscale>("phone_tailscale"),
   /** Brings Tailscale's window to the front. False when it has none. */
   phoneTailscaleShow: () => invoke<boolean>("phone_tailscale_show"),

@@ -1,0 +1,1 @@
+- **Start and stop Claude Code and Codex from your phone.** Open a card, read what would start, and hold the feather. It is off until you turn it on in Roost, under **Connections**, where the Mac also lists what your phones started and stopped.
