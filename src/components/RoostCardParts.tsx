@@ -6,9 +6,10 @@ import Remove from "@mui/icons-material/RemoveRounded";
 import type { RoostCard, RoostHand, RoostProof, RoostPull, RoostWork } from "../api";
 import { cssVar, typeScale } from "../design/tokens";
 import { duration } from "../ui/activityFeed";
-import { ago, birdName, canOpen, yesWord } from "../ui/roost";
+import { birdName, canOpen, yesWord } from "../ui/roost";
 import { newPull, proof, pushed, waits } from "../ui/roostBoard";
 import { handedLine } from "../ui/roostHand";
+import { doing, lastCommit, live, past } from "../ui/roostLive";
 import { RoostAskBox } from "./RoostAsk";
 import { Step } from "./RoostNeeds";
 import { RoostToken } from "./RoostToken";
@@ -46,15 +47,12 @@ export function Faces({ hands, label, size = 24 }: { hands: RoostHand[]; label: 
 export function CardLine({ card, now }: { card: RoostCard; now: number }) {
   const wait = waits(card);
   const said = wait?.asks?.text;
-  const working = card.work.filter((w) => w.stage === "working");
-  const steps = working.filter((w) => w.step);
-  const quiet = card.work.find((w) => w.stage === "unheard");
-  const going = working.find((w) => !w.step);
+  const working = live(card);
+  const quiet = card.work.filter((w) => w.stage === "unheard");
+  const commit = lastCommit(card);
   // The command itself is below, as it would run.
-  const line =
-    (wait?.work?.ask ? `${wait.work.app} wants to run this command` : wait?.detail) ??
-    (going ? going.detail || "Working on it" : steps.length ? null : quiet?.endedAt ? `${quiet.app ?? "It"} was heard ${ago(quiet.endedAt, now)}` : card.pulls[0]?.detail);
-  const since = wait ? wait.since : (going?.startedAt ?? null);
+  const line = (wait?.work?.ask ? `${wait.work.app} wants to run this command` : wait?.detail) ?? (card.work.length ? null : card.pulls[0]?.detail);
+  const since = wait?.since ?? null;
   const branch = pushed(card);
   if (branch) {
     return (
@@ -70,7 +68,7 @@ export function CardLine({ card, now }: { card: RoostCard; now: number }) {
       </Box>
     );
   }
-  if (!line && !steps.length && !said) return null;
+  if (!line && !card.work.length && !said) return null;
   return (
     <Box sx={{ fontSize: typeScale.small, lineHeight: 1.4, overflowWrap: "anywhere", "& p": { m: 0 } }}>
       {line && (
@@ -87,14 +85,25 @@ export function CardLine({ card, now }: { card: RoostCard; now: number }) {
         </Box>
       )}
       {said && <Box component="p" sx={{ color: cssVar.label }}>“{said}”</Box>}
-      {steps.map((w) => (
+      {working.map((w) => (
         <p key={w.id}>
-          {card.work.length > 1 && `${birdName(w)}: `}
-          <Step step={w.step!} now={now} />
+          <Box component="span" sx={{ fontWeight: 600 }}>{doing(card, w)}.</Box>{" "}
+          {w.step ? <Step step={w.step} now={now} /> : [w.detail, w.startedAt !== null && `Started ${past(w.startedAt, now)}`].filter(Boolean).join(", ")}
         </p>
       ))}
+      {quiet.map((w) => (
+        <Box key={w.id} component="p" sx={{ color: cssVar.label2 }}>
+          {birdName(w)} was heard {past(w.endedAt ?? now, now)}. Roost can't see if it still works.
+          {w.source === "codex" && " Codex shows its steps once you trust Outrein's hooks there."}
+        </Box>
+      ))}
+      {commit && !card.work.length && card.column !== "done" && (
+        <Box component="p" sx={{ color: cssVar.label2 }}>
+          Last commit {past(commit.at, now)} on <Box component="span" sx={{ fontFamily: "var(--oh-mono)", fontSize: typeScale.caption }}>{commit.branch}</Box>
+        </Box>
+      )}
       {/* Roost starts it so that it asks, so it has to say when that ended. */}
-      {card.started?.running && steps.some((w) => w.step!.free) && (
+      {card.started?.running && working.some((w) => w.step?.free) && (
         <Box component="p" sx={{ color: cssVar.label2 }}>
           It no longer asks you before commands. That was chosen in Claude Code.
         </Box>

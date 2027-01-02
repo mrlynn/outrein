@@ -943,6 +943,7 @@ mod tests {
             started: None,
             repo: None,
             handed: None,
+            ended: None,
         }
     }
 
@@ -1104,6 +1105,7 @@ mod tests {
             waiting: false,
             since: None,
             commit: commit.into(),
+            pushed: None,
             proofs: Vec::new(),
             rounds: 0,
             look: Vec::new(),

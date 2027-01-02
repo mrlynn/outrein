@@ -62,8 +62,9 @@ pub struct CardPull {
     pub number: i64,
     /// The person opened it, so an assistant may be started on it.
     pub mine: bool,
-    #[serde(skip)]
     pub branch: String,
+    /// When its newest commit was made.
+    pub pushed: Option<i64>,
     #[serde(skip)]
     pub fork: bool,
     pub link: String,
@@ -143,6 +144,8 @@ pub struct Card {
     pub repo: Option<String>,
     /// The assistant in the cloud that got it, while nothing was heard.
     pub handed: Option<Handed>,
+    /// When it was finished.
+    pub ended: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -160,6 +163,18 @@ pub struct Board {
     pub can_start: Vec<String>,
     /// The assistants in the cloud that can get a card.
     pub can_hand: Vec<String>,
+    /// The branches on GitHub that belong to no card. The newest comes first.
+    pub branches: Vec<Loose>,
+}
+
+/// A branch without a card, so that work under way isn't missed.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Loose {
+    #[serde(flatten)]
+    pub branch: CardBranch,
+    pub by: Vec<By>,
+    pub project_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -691,6 +706,7 @@ pub fn board(
     hand::mark(conn, &mut cards, &projects)?;
     Ok(Board {
         github: state.into(),
+        branches: loose(&answer, &pulls, &cards, &projects),
         cards,
         crew: crew(conn, data_dir)?,
         choices: choices(conn)?,
@@ -732,15 +748,16 @@ struct Session {
     card: Option<String>,
 }
 
-fn session(work: Work, started: &[Started]) -> Session {
+fn session(mut work: Work, started: &[Started]) -> Session {
     let card = start::card_of(started, &work).map(Into::into);
     let folder = work.folder.clone().filter(|f| !f.is_empty());
+    work.branch = folder.as_deref().and_then(branch);
     Session {
         repo: folder
             .as_deref()
             .and_then(repository)
             .and_then(|(_, o)| Some(o.strip_prefix("github.com/")?.to_string())),
-        branch: folder.as_deref().and_then(branch),
+        branch: work.branch.clone(),
         card,
         work,
     }
@@ -748,6 +765,55 @@ fn session(work: Work, started: &[Started]) -> Session {
 
 fn id_of(repo: &str, number: i64) -> String {
     format!("{}#{number}", repo.to_lowercase())
+}
+
+/// The project of a repository, or else the repository's own name.
+fn home(repo: &str, projects: &[Project]) -> (Option<String>, Option<String>) {
+    match belongs_to_origin(&format!("github.com/{repo}"), projects) {
+        Some((id, name, _)) => (Some(id.clone()), Some(name.clone())),
+        None => (None, repo.rsplit('/').next().map(Into::into)),
+    }
+}
+
+/// Who a branch says works on it: its newest commit, or else its name.
+fn by_branch(b: &Branch) -> Vec<By> {
+    let named = by(&b.authors);
+    if named.is_empty() {
+        by(&b.owner().into_iter().collect::<Vec<_>>())
+    } else {
+        named
+    }
+}
+
+/// Whether nothing but the branch tells of its work. One whose pull request
+/// came a moment ago is told by that.
+fn bare(b: &Branch, answer: &Answer, pulls: &[Pull]) -> bool {
+    let here = |repo: &str, branch: &str| repo.eq_ignore_ascii_case(&b.repo) && branch == b.name;
+    !pulls.iter().any(|p| !p.fork && here(&p.repo, &p.branch))
+        && !answer.merged.iter().any(|m| here(&m.repo, &m.branch))
+}
+
+/// The branches that no card shows, the newest first.
+fn loose(answer: &Answer, pulls: &[Pull], cards: &[Card], projects: &[Project]) -> Vec<Loose> {
+    let shown = |b: &Branch| {
+        cards.iter().any(|c| {
+            c.branches
+                .iter()
+                .any(|o| o.name == b.name && o.repo.eq_ignore_ascii_case(&b.repo))
+                || c.work.iter().any(|w| w.branch.as_ref() == Some(&b.name))
+        })
+    };
+    let free = answer.branches.iter().filter(|b| bare(b, answer, pulls));
+    let mut out: Vec<Loose> = free
+        .filter(|b| !shown(b))
+        .map(|b| Loose {
+            branch: b.shown(),
+            by: by_branch(b),
+            project_name: home(&b.repo, projects).1,
+        })
+        .collect();
+    out.sort_by_key(|l| std::cmp::Reverse(l.branch.at));
+    out
 }
 
 fn cards(
@@ -759,12 +825,8 @@ fn cards(
     day_start: i64,
     projects: &[Project],
 ) -> Vec<Card> {
-    let place = |repo: &str| match belongs_to_origin(&format!("github.com/{repo}"), projects) {
-        Some((id, name, _)) => (Some(id.clone()), Some(name.clone())),
-        None => (None, repo.rsplit('/').next().map(Into::into)),
-    };
     let card = |repo: &str, number: i64, kind: &str, title: &str, link: &str, column: Column| {
-        let (project_id, project_name) = place(repo);
+        let (project_id, project_name) = home(repo, projects);
         Card {
             id: id_of(repo, number),
             column,
@@ -783,6 +845,7 @@ fn cards(
             started: None,
             repo: None,
             handed: None,
+            ended: None,
         }
     };
     let line = |p: &Pull| CardPull {
@@ -795,28 +858,18 @@ fn cards(
         waiting: p.stage == Stage::Waiting,
         since: p.since,
         commit: p.commit.clone(),
+        pushed: p.pushed,
         proofs: p.proofs.clone(),
         rounds: proof::rounds(&p.proofs),
         look: p.look.clone(),
         asks: p.asks.clone(),
     };
-    // A branch whose pull request came a moment ago is told by that.
-    let bare = |b: &&Branch| {
-        let here =
-            |repo: &str, branch: &str| repo.eq_ignore_ascii_case(&b.repo) && branch == b.name;
-        !pulls.iter().any(|p| !p.fork && here(&p.repo, &p.branch))
-            && !answer.merged.iter().any(|m| here(&m.repo, &m.branch))
-    };
+    let bare = |b: &&Branch| bare(b, answer, pulls);
     // Work that can only be seen by its branch has begun too.
     let begin = |c: &mut Card, mut found: Vec<&Branch>| {
         found.sort_by_key(|b| std::cmp::Reverse(b.at));
         for b in found {
-            let named = by(&b.authors);
-            c.by.extend(if named.is_empty() {
-                by(&b.owner().into_iter().collect::<Vec<_>>())
-            } else {
-                named
-            });
+            c.by.extend(by_branch(b));
             c.branches.push(b.shown());
             c.column = Column::Working;
         }
@@ -849,6 +902,7 @@ fn cards(
             started: None,
             repo: None,
             handed: None,
+            ended: o.done,
         };
         let mine =
             |repo: &str, branch: &str, title: &str| for_own(o, repo, branch, title, projects);
@@ -889,6 +943,7 @@ fn cards(
         }
         let mut c = card(&i.repo, i.number, "issue", &i.title, &i.link, Column::Ideas);
         c.mine = i.mine;
+        c.ended = i.closed;
         let done = i.closed.is_some();
         let mut open = Vec::new();
         let draft = |l: &Linked| {
@@ -928,6 +983,7 @@ fn cards(
                     waiting: false,
                     since: None,
                     commit: String::new(),
+                    pushed: None,
                     proofs: Vec::new(),
                     rounds: 0,
                     look: Vec::new(),
@@ -996,6 +1052,7 @@ fn cards(
             Column::Done,
         );
         c.by = by(&m.authors);
+        c.ended = Some(m.at);
         all.push((c, m.repo.to_lowercase(), Vec::new()));
     }
     let mut loose = Vec::new();
@@ -1046,6 +1103,7 @@ fn cards(
                 started: None,
                 repo: None,
                 handed: None,
+                ended: None,
             });
         }
     }
@@ -1107,6 +1165,7 @@ mod tests {
             draft,
             authors: vec!["Dana".into(), "Claude Opus 5".into()],
             commit: String::new(),
+            pushed: None,
             proofs: Vec::new(),
             look: Vec::new(),
             asks: None,
@@ -1203,6 +1262,8 @@ mod tests {
                 (Some(7), Column::Done),
             ]
         );
+        let seven = of(&all, "me/garden#7").ended;
+        assert_eq!(seven, time(&json!("2026-01-02T10:00:00Z")));
         let four = of(&all, "me/garden#4");
         assert!(four.pulls[0].waiting);
         assert_eq!(four.by[0].app, "Claude Code");
@@ -1371,6 +1432,17 @@ mod tests {
         assert_eq!(one.column, Column::Working);
         let names: Vec<&str> = one.branches.iter().map(|b| b.name.as_str()).collect();
         assert_eq!(names, ["claude/1-sort", "1-sort"]);
+        // The ones without a card are told apart, and no branch is told twice.
+        let free = loose(&a, &[], &all, &[]);
+        let names: Vec<&str> = free.iter().map(|l| l.branch.name.as_str()).collect();
+        assert_eq!(names, ["2-sort", "3-sort", "work-4"]);
+        assert_eq!(free[0].by[0].app, "Claude Code");
+        assert_eq!(free[0].project_name.as_deref(), Some("other"));
+        // One that a session here works on is told by its card.
+        let mut here = at_work("Here", Some("work-4"));
+        here.work.branch = Some("work-4".into());
+        let with = cards(&a, &[], &own, vec![here], &HashSet::new(), 0, &[]);
+        assert_eq!(loose(&a, &[], &with, &[]).len(), 2);
         assert_eq!(one.by[0].app, "Claude Code");
         // In another repository, or with a name that says too little.
         for id in ["me/garden#2", "me/garden#4"] {
