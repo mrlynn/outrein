@@ -96,6 +96,18 @@ Roost knows the job only of a session it started. For any other it says **Workin
 
 **On a card's page**, **Builds**, **Tests** and **Reviews** each say how far they are: not started, working, waiting for you, done, or found problems. **Activity** has each session and each branch, with when it was last heard or changed.
 
+### On your phone
+
+The [phone app](../mobile/README.md) has Roost too, under what needs you on its first screen. It shows the same cards in the same stages, those that need you first, what each assistant does right now, and how testing and reviewing went. **Find a card** searches every stage.
+
+- **To look at.** You see what Claude Code or Codex asks, with all of the command, and answer it on the Mac. A question from Outrein's own assistants opens its chat, where you can answer.
+- **One thing to change.** A card can go from **Ideas** to **Ready** and back. That starts nothing, as on the Mac.
+- **Only while the phone shows it.** The Mac sends the board to a phone you paired, encrypted, while Roost is open there, and then asks GitHub as often as when the board is open on the Mac. The phone keeps none of it, so there is nothing to see while the Mac is away.
+- A phone gets up to 60 cards of each stage. Cards of hidden projects stay on the Mac, and the phone says how many of them need you.
+- It needs the same or a newer version of Outrein on the Mac. Filters, the table, latest activity and choosing who works on a card are on the Mac only.
+
+Code: `src-tauri/src/phone/roost.rs`, `mobile/src/screens/RoostScreen.tsx`. Preview: `npm run mobile:dev`, then `?pair=0&roost`.
+
 ### Who works on a card
 
 **Who is on it.** The assistants at work now, and those that the newest commit of the pull request names as an author: Claude, Codex, Cursor, Copilot or Grok.

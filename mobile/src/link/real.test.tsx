@@ -339,3 +339,60 @@ test("what was shared with photos keeps them until the Mac has them", async () =
   expect(l.get().chats[0].entries).toMatchObject([{ text: "What is this?", files: [{ id: "S2-0" }] }]);
   expect(bag.has("S2-0")).toBe(true);
 });
+
+const board = (stage: "ideas" | "ready"): News => ({
+  is: "said",
+  what: {
+    is: "roost", github: "on", hidden: 0, counts: { ideas: stage === "ideas" ? 1 : 0, ready: stage === "ready" ? 1 : 0, working: 0, checking: 0, done: 0 },
+    cards: [{ id: "roost-7", stage, title: "Print labels", note: "", place: "Card 7", link: null, movable: true, who: [], needs: null, doing: [], pulls: [], last: null }],
+  },
+});
+const roosts = () => asked.filter((a) => a.ask === "roost").map((a) => a.on);
+
+test("Roost is asked for only while it is on screen, and again when the Mac comes back", async () => {
+  const l = await link();
+  says({ is: "here", here: true, level: 5 });
+  says(home({ roost: { waiting: ["Codex"], working: [], pulls: 0 } }));
+  expect(l.get().glance?.waiting).toEqual(["Codex"]);
+  expect(roosts()).toEqual([]);
+  l.watch(true);
+  says(board("ideas"));
+  expect(l.get().roost?.cards).toHaveLength(1);
+  says({ is: "here", here: false });
+  expect([l.get().roost, l.get().glance]).toEqual([null, null]);
+  says({ is: "here", here: true, level: 5 });
+  expect(l.get().roost).toBeNull();
+  l.watch(false);
+  // One that was on its way doesn't bring it back.
+  says(board("ideas"));
+  expect(l.get().roost).toBeNull();
+  expect(roosts()).toEqual([true, true, false]);
+});
+
+test("an older Mac isn't asked for Roost", async () => {
+  const l = await link();
+  says({ is: "here", here: true, level: 4 });
+  says(home());
+  l.watch(true);
+  expect(roosts()).toEqual([]);
+  expect(l.get().glance).toBeNull();
+});
+
+test("a card moves at once, and goes back when the Mac says no", async () => {
+  const l = await link();
+  says({ is: "here", here: true, level: 5 });
+  l.watch(true);
+  says(board("ideas"));
+  l.ready("roost-7", true);
+  expect(l.get().roost).toMatchObject({ counts: { ideas: 0, ready: 1 }, cards: [{ stage: "ready" }] });
+  await turn();
+  says(board("ready"));
+  answer = async () => {
+    throw "Somebody began it.";
+  };
+  l.ready("roost-7", false);
+  expect(l.get().roost?.cards[0].stage).toBe("ideas");
+  await turn();
+  expect(l.get().roost?.cards[0].stage).toBe("ready");
+  expect(l.get().trouble).toBe("Somebody began it.");
+});

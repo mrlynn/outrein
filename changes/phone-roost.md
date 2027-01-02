@@ -1,0 +1,1 @@
+- **Roost on your phone.** The phone app shows every assistant's work on the same cards as the Mac: what needs you, what each one is doing now, and what was tested and reviewed. Move an idea to **Ready** from anywhere. Claude Code and Codex are still answered on the Mac.

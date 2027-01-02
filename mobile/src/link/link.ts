@@ -139,6 +139,55 @@ export interface Chat {
   fresh?: boolean;
 }
 
+export type Stage = "ideas" | "ready" | "working" | "checking" | "done";
+
+/** Roost in one line: what assistants other than Outrein's own are up to. */
+export interface Glance {
+  /** Names, one for each wait. */
+  waiting: string[];
+  working: string[];
+  /** Pull requests that need the person. */
+  pulls: number;
+}
+
+/** Roost's board. Times are Unix milliseconds. */
+export interface Roost {
+  github: "off" | "asking" | "silent" | "on";
+  /** How many cards each stage has on the Mac, which may be more than came. */
+  counts: Record<Stage, number>;
+  /** Cards of hidden projects that need the person. */
+  hidden: number;
+  /** Those that need the person come first, then those with live work. */
+  cards: Card[];
+}
+
+export interface Card {
+  id: string;
+  stage: Stage;
+  title: string;
+  note: string;
+  /** "Garden · Issue 12". */
+  place: string;
+  link: string | null;
+  /** It can go to Ready, or back to Ideas. */
+  movable: boolean;
+  who: { name: string; app: string | null; look: string | null; icon: string | null }[];
+  needs: {
+    text: string;
+    since: number | null;
+    command: { text: string; folder: string; reason: string; outside: boolean } | null;
+    /** The chat to answer it in, when it is Outrein's own. */
+    chat: string | null;
+    link: string | null;
+  } | null;
+  doing: { text: string; step: string; at: number | null }[];
+  pulls: { number: number; link: string; text: string; test: Proof | null; review: Proof | null }[];
+  last: { text: string; at: number } | null;
+}
+
+/** `old` is about an older commit. */
+export type Proof = "good" | "bad" | "old";
+
 /** Meeting a Mac: calling it, comparing the words, or why it didn't work. */
 export type Meeting = { is: "calling" } | { is: "words"; words: string } | { is: "refused"; why: string };
 
@@ -162,6 +211,10 @@ export interface Snapshot {
   choices: Choices | null;
   /** Who answers in new chats. */
   who: Who;
+  /** Nothing when the Mac is away or too old for Roost. */
+  glance: Glance | null;
+  /** Roost's board while it is watched, once it came. */
+  roost: Roost | null;
 }
 
 export interface Link {
@@ -191,6 +244,10 @@ export interface Link {
   /** `files` says to which, for an ask that lets them be picked. The rest are turned down. */
   answer(askId: string, answer: "allow" | "deny", files?: string[]): void;
   stop(chatId: string): void;
+  /** Whether Roost is on screen. Only then the Mac sends it. */
+  watch(on: boolean): void;
+  /** Moves a card of Roost to Ready, or back to Ideas. It starts nothing. */
+  ready(cardId: string, ready: boolean): void;
   /** The person has seen the trouble. */
   seen(): void;
 }

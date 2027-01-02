@@ -1,4 +1,4 @@
-import type { Chat, Choices, Draft, Entry, Link, Snapshot } from "./link";
+import type { Card, Chat, Choices, Draft, Entry, Link, Roost, Snapshot, Stage } from "./link";
 import { PIP } from "./who";
 
 const LOCAL = "Qwen3.5 9B on Mac mini";
@@ -21,12 +21,54 @@ const CHOICES: Choices = {
   ],
 };
 
+const CLAUDE = { name: "Claude Code", app: "Claude Code", look: null, icon: null };
+const CODEX = { name: "Codex", app: "Codex", look: null, icon: null };
+const ROOK = { name: "Rook", app: null, look: "lens", icon: null };
+const STAGES: Stage[] = ["ideas", "ready", "working", "checking", "done"];
+
+/** A card of the tour. */
+const card = (n: number, stage: Stage, title: string, more: Partial<Card> = {}): Card => ({
+  id: `garden#${n}`, stage, title, note: "", place: `Garden · Issue ${n}`, link: `https://github.com/example/garden/issues/${n}`,
+  movable: stage === "ideas" || stage === "ready", who: [], needs: null, doing: [], pulls: [], last: null, ...more,
+});
+
+const counted = (cards: Card[]): Roost => ({
+  github: "on", hidden: 0, cards,
+  counts: Object.fromEntries(STAGES.map((s) => [s, cards.filter((c) => c.stage === s).length])) as Roost["counts"],
+});
+
+function board(): Roost {
+  const now = Date.now();
+  const min = 60_000;
+  const pull = (number: number, text: string, more = {}) => ({ number, link: `https://github.com/example/garden/pull/${number}`, text, test: null, review: null, ...more });
+  return counted([
+    card(31, "checking", "Sort the seed list by sowing month", {
+      who: [CODEX], needs: { text: "It is ready for you to merge", since: now - 95 * min, command: null, chat: null, link: "https://github.com/example/garden/pull/40" },
+      pulls: [pull(40, "It is ready for you to merge", { test: "good", review: "good" })], last: { text: "Reviewed", at: now - 95 * min },
+    }),
+    card(28, "working", "Print labels for every bed", {
+      who: [CLAUDE],
+      needs: {
+        text: "Claude Code wants to run this command", since: now - 4 * min, chat: null, link: null,
+        command: { text: "npm test -- labels\nnpm run build", folder: "~/code/garden-labels", reason: "Check that the labels still fit the page", outside: false },
+      },
+    }),
+    card(33, "working", "Warn about frost the evening before", { who: [ROOK, CODEX], doing: [{ text: "Codex is building", step: "Editing forecast.ts", at: now - 8_000 }] }),
+    card(36, "ready", "Show which beds need water", { last: null }),
+    card(37, "ideas", "Share a garden with a neighbor"),
+    card(38, "ideas", "Count how many jars of beans we made", { id: "roost-7", place: "Garden · Card 7", link: null, note: "Jars from last autumn too. A number on the first page is enough." }),
+    card(22, "done", "Keep photos in the right order", { who: [CLAUDE], last: { text: "Finished", at: now - 200 * min } }),
+  ]);
+}
+
 const start = (paired: boolean, awake: boolean, quiet: boolean): Snapshot => ({
   paired,
   meeting: null,
   trouble: null,
   choices: CHOICES,
   who: PIP,
+  glance: !awake ? null : quiet ? { waiting: [], working: [], pulls: 0 } : { waiting: ["Claude Code"], working: ["Codex"], pulls: 1 },
+  roost: null,
   mac: { name: "Mac mini", awake },
   asks: quiet || !awake
     ? []
@@ -193,6 +235,10 @@ export function demoLink({ params = new URLSearchParams(location.search), paired
       return id;
     },
     look: () => {},
+    watch: (on) => set({ roost: on && now.mac.awake ? (params.get("quiet") === "1" ? counted([]) : board()) : null }),
+    ready(id, ready) {
+      if (now.roost) set({ roost: counted(now.roost.cards.map((c) => (c.id === id ? { ...c, stage: ready ? "ready" : "ideas" } : c))) });
+    },
     pick: (chatId, who) => (chatId ? edit(chatId, () => ({ who, fresh: true })) : set({ who })),
     confirm: async () => true,
     answer(askId, answer, files) {

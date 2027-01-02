@@ -189,7 +189,7 @@ impl Lookup<'_> {
     }
 }
 
-fn blank(id: String, kind: String, title: String, stage: Stage) -> Work {
+pub(crate) fn blank(id: String, kind: String, title: String, stage: Stage) -> Work {
     Work {
         id,
         source: OUTREIN.into(),

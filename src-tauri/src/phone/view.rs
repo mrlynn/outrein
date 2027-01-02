@@ -38,7 +38,7 @@ fn millis(iso: &str) -> i64 {
 }
 
 /// A folder as a person writes it: `~/code/outrein`.
-fn folder(path: &str) -> String {
+pub(super) fn folder(path: &str) -> String {
     match dirs::home_dir().and_then(|h| h.to_str().map(str::to_string)) {
         Some(home) if path == home => "~".into(),
         Some(home) => path
@@ -93,7 +93,16 @@ pub fn home(state: &AppState) -> AppResult<Home> {
             });
         }
     }
-    Ok(Home { asks, jobs, chats })
+    drop(find);
+    drop(conn);
+    // The chats matter more than this line.
+    let roost = super::roost::glance(state).ok();
+    Ok(Home {
+        asks,
+        jobs,
+        chats,
+        roost,
+    })
 }
 
 fn job(j: activity::View) -> Job {
@@ -904,7 +913,8 @@ pub fn sensible(what: &Request) -> bool {
         Request::Sound {
             id: sound, text, ..
         } => id(sound) && !text.trim().is_empty() && text.chars().count() <= BREATH,
-        Request::Ping | Request::Choices => true,
+        Request::Ready { card, .. } => id(card),
+        Request::Ping | Request::Choices | Request::Roost { .. } => true,
     }
 }
 
