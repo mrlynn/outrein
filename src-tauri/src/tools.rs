@@ -509,6 +509,10 @@ pub fn default_permission(name: &str) -> Permission {
     if name == crate::recall::RECALL_TOOL {
         return Permission::Allow;
     }
+    // The built-in guide is the app's own help, read only.
+    if name == crate::help::HELP_TOOL {
+        return Permission::Allow;
+    }
     // The project wiki is the agent's own notebook in the app's data folder.
     if crate::wiki::TOOLS.contains(&name) {
         return Permission::Allow;

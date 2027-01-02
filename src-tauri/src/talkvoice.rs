@@ -364,7 +364,7 @@ async fn complete(
     Ok(out)
 }
 
-const VOICE_NOTE: &str = "You are Pip, talking. Answer in one to three short sentences, the way a person speaks. No lists, headings, tables, links or emoji. If you cannot do the thing they asked, say so briefly.";
+const VOICE_NOTE: &str = "You are Pip, talking. Answer in one to three short sentences, the way a person speaks. No lists, headings, tables, links or emoji. If you cannot do the thing they asked, say so briefly. If they ask what Outrein can do, do not invent a feature; say you are not sure of the details and they can ask in the chat.";
 
 const ROUTE_NOTE: &str = "Decide how to handle a spoken request. Reply with JSON only: {\"route\":\"chat\"} for small talk, a clarifying question, or something you can answer without tools; {\"route\":\"work\"} for tools, files, research, code, calendar, or long reasoning; {\"route\":\"stop\"} to stop work already running; {\"route\":\"also\"} to add another task.";
 

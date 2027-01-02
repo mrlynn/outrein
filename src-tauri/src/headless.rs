@@ -284,7 +284,8 @@ struct ProveCmd {
     /// Runs of each task on each arm. Default 3, so a gap can be judged against noise.
     #[arg(long, default_value_t = crate::prove::DEFAULT_REPEATS)]
     repeats: u32,
-    /// `quick` (a short probe set and the smoke bench) or `full`.
+    /// `quick` (a short probe set and the smoke bench), `full`, or `help`
+    /// (questions about Outrein itself).
     #[arg(long, default_value = "quick")]
     suite: String,
     /// Where to write report.md, evidence.json and progress.json.
@@ -2851,8 +2852,27 @@ async fn run_kits(state: &AppState, cmd: KitsCmd, out: Out) -> AppResult<Outcome
 }
 
 async fn run_prove(state: &AppState, cmd: ProveCmd, out: Out) -> AppResult<Outcome> {
+    if cmd.suite.eq_ignore_ascii_case("help") {
+        let out_dir = cmd.out.clone().unwrap_or_else(|| {
+            std::env::current_dir()
+                .unwrap_or_else(|_| PathBuf::from("."))
+                .join("outrein-prove-help")
+        });
+        let report = crate::help::prove_help(state, &cmd.models, &out_dir).await?;
+        return Outcome::plain(json!({
+            "out": out_dir,
+            "report": out_dir.join("report.md"),
+            "evidence": out_dir.join("evidence.json"),
+            "questions": report.questions,
+            "retrievalPassed": report.retrieval_passed,
+            "modelNote": report.model_note,
+        }));
+    }
     let suite = crate::prove::Suite::parse(&cmd.suite).ok_or_else(|| {
-        AppError::Other(format!("unknown suite {:?}; use quick or full", cmd.suite))
+        AppError::Other(format!(
+            "unknown suite {:?}; use quick, full or help",
+            cmd.suite
+        ))
     })?;
     let out_dir = cmd.out.clone().unwrap_or_else(|| {
         std::env::current_dir()

@@ -487,6 +487,7 @@ const AFTER_READING: &[&str] = &[
     "git_diff",
     "git_log",
     "find_tools",
+    "outrein_help",
     "calendar_read",
     "reminders_read",
     "contacts_search",
@@ -811,12 +812,13 @@ pub(crate) fn styled_system_prompt(
     // static per model/mode and cacheable; the map and project instructions are
     // the per-session dynamic tail (Claude Code splits its prompt at a
     // __SYSTEM_PROMPT_DYNAMIC_BOUNDARY__ marker; we keep static text first).
+    let about = crate::guide::ABOUT_ME;
     let mut prompt = if short {
         format!(
             "You are Outrein, an agent running locally on the user's Mac. \
              You can call tools to inspect and change files, run shell commands and fetch web pages. \
              {ws} Edit files with search_replace: old_string must match exactly once. Use write_file only for a new file. \
-             If the user denies a tool call, don't retry it.\n\n{SHORT_NOTE}"
+             If the user denies a tool call, don't retry it.\n\n{about}\n\n{SHORT_NOTE}"
         )
     } else {
         format!(
@@ -825,7 +827,7 @@ pub(crate) fn styled_system_prompt(
              {ws} Prefer search_code when the workspace is indexed, and grep or glob for exact text. Use read_file with offset and limit for long files. \
              Edit existing files with search_replace: old_string must match exactly once. Use write_file only to create a file or replace it entirely. \
              Prefer reading before writing. When a task is done, reply with a short summary of what you did. \
-             The user may deny a tool call; if so, don't retry the same call, explain or ask instead.\n\n{WORK_NOTE}{HYGIENE_NOTE}"
+             The user may deny a tool call; if so, don't retry the same call, explain or ask instead.\n\n{about}\n\n{WORK_NOTE}{HYGIENE_NOTE}"
         )
     };
     if let Some(root) = workspace
@@ -1235,6 +1237,10 @@ async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> 
     let _listed = crate::activity::terminal_turn(state, &conv, &model, &cancel);
     let shell = load_shell_policy(state);
     let mut tool_defs = tools::ollama_tool_defs_for(shell);
+    // The guide is always safe to search, even with no workspace.
+    if use_tools {
+        tool_defs.push(crate::help::tool_def());
+    }
     // Do not offer semantic search when its prerequisites are absent. Lexical
     // tools remain available, and an explicit unavailable call is a failure.
     if crate::index::prepare(
@@ -1415,9 +1421,11 @@ async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> 
     {
         may_narrow = false;
         tool_defs.retain(|d| {
-            d["function"]["name"]
-                .as_str()
-                .is_some_and(|n| allow.iter().any(|a| a == n) || n == skills::LOAD_SKILL_TOOL)
+            d["function"]["name"].as_str().is_some_and(|n| {
+                allow.iter().any(|a| a == n)
+                    || n == skills::LOAD_SKILL_TOOL
+                    || n == crate::help::HELP_TOOL
+            })
         });
         for def in crate::recipes::recipe_tool_defs() {
             let name = def["function"]["name"].as_str().unwrap_or("");
@@ -2909,10 +2917,8 @@ async fn stream_once(
         }
         wire.push(ChatMessage::text("system", sys));
     } else {
-        let notes: Vec<&str> = [env.profile_prompt, spoken_note()]
-            .into_iter()
-            .flatten()
-            .collect();
+        let mut notes: Vec<&str> = vec![crate::guide::ABOUT_ME];
+        notes.extend([env.profile_prompt, spoken_note()].into_iter().flatten());
         if !notes.is_empty() {
             wire.push(ChatMessage::text("system", notes.join("\n\n")));
         }
@@ -4330,6 +4336,7 @@ async fn run_one(
             crate::recipes::allowed_tools(&state.db.lock().unwrap(), &state.data_dir, ctx.conv)
         && !allow.iter().any(|a| a == &call.name)
         && call.name != skills::LOAD_SKILL_TOOL
+        && call.name != crate::help::HELP_TOOL
     {
         return Ok((
             false,
@@ -4353,6 +4360,7 @@ async fn run_one(
     let memory_call = call.name == crate::memory::REMEMBER_TOOL;
     let dream_call = call.name == crate::dreams::DREAM_TOOL;
     let recall_call = call.name == crate::recall::RECALL_TOOL;
+    let help_call = call.name == crate::help::HELP_TOOL;
     let wiki_call = crate::wiki::TOOLS.contains(&call.name.as_str());
     let poetry_call = crate::poetry::TOOLS.contains(&call.name.as_str());
     let recipe_stage_call =
@@ -4376,6 +4384,7 @@ async fn run_one(
         || memory_call
         || dream_call
         || recall_call
+        || help_call
         || wiki_call
         || poetry_call
         || recipe_stage_call
@@ -5011,6 +5020,8 @@ async fn run_one(
                 "Error: looking back at other chats is off here.".into(),
             )
         }
+    } else if help_call {
+        crate::help::run(state, &call.arguments).await
     } else if library_call {
         let conn = state.db.lock().unwrap();
         let own = own_library()?.map(|s| s.texts()).unwrap_or_default();
