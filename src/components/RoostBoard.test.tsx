@@ -434,8 +434,9 @@ describe("Roost's board", () => {
     expect(dialog.getByRole("button", { name: "Start Claude Code" })).toHaveProperty("disabled", true);
     come(ROOST_PLAN);
     await dialog.findByRole("region", { name: "What it is told" });
-    expect(dialog.getByText(/asks you before it runs a command/)).toBeTruthy();
-    expect(dialog.queryByText(/runs commands by itself/)).toBeNull();
+    expect(dialog.getByText(/Claude Code locks those commands in/)).toBeTruthy();
+    expect(dialog.getByText(/asks you before a command goes further/)).toBeTruthy();
+    expect(dialog.queryByText(/Codex locks/)).toBeNull();
     await user.click(dialog.getByRole("button", { name: "Start Claude Code" }));
     expect(calls.roostStart).toHaveBeenLastCalledWith(ROOST_PLAN);
   });

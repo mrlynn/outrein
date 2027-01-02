@@ -72,6 +72,9 @@ struct Message {
     command: Option<String>,
     #[serde(default)]
     reason: String,
+    /// It would run outside Claude Code's sandbox.
+    #[serde(default)]
+    outside: bool,
     /// It was asked before, and the app went away.
     #[serde(default)]
     again: bool,
@@ -87,7 +90,7 @@ pub struct Ask {
     pub folder: String,
     /// What the assistant says it is for.
     pub reason: String,
-    /// It would run outside the copy that its assistant is locked in.
+    /// It would run outside the sandbox that its assistant is locked in.
     pub outside: bool,
 }
 
@@ -128,12 +131,26 @@ fn message(input: &Value) -> Option<Message> {
         return None;
     }
     let what = &input["tool_input"];
-    // Anything else there, such as leaving a sandbox, would go unsaid.
-    let known = what.as_object().is_some_and(|o| {
-        o.keys().all(|k| {
-            ["command", "description", "timeout", "run_in_background"].contains(&k.as_str())
-        })
-    });
+    // Said above the buttons. Anything but a plain yes or no isn't understood.
+    let outside = match &what["dangerouslyDisableSandbox"] {
+        Value::Null => Some(false),
+        Value::Bool(b) => Some(*b),
+        _ => None,
+    };
+    // Anything else there would go unsaid.
+    let known = outside.is_some()
+        && what.as_object().is_some_and(|o| {
+            o.keys().all(|k| {
+                [
+                    "command",
+                    "description",
+                    "timeout",
+                    "run_in_background",
+                    "dangerouslyDisableSandbox",
+                ]
+                .contains(&k.as_str())
+            })
+        });
     let command = what["command"]
         .as_str()
         .filter(|c| input["tool_name"] == "Bash" && known && whole(c));
@@ -142,6 +159,7 @@ fn message(input: &Value) -> Option<Message> {
         folder: input["cwd"].as_str().unwrap_or_default().into(),
         command: command.map(Into::into),
         reason: line(what["description"].as_str().unwrap_or_default(), 200),
+        outside: outside.unwrap_or_default(),
         again: false,
     })
 }
@@ -204,7 +222,7 @@ fn open(m: Message, now: i64) -> Option<(String, oneshot::Receiver<Said>)> {
         command,
         folder: line(&m.folder, 400),
         reason: line(&m.reason, 200),
-        outside: false,
+        outside: m.outside,
     });
     with(|all| {
         all.retain(|_, o| o.session != m.session);
@@ -891,8 +909,13 @@ mod tests {
             None
         );
         assert_eq!(asks("mcp__x__run", json!({ "command": "ls" })), None);
-        let beyond = json!({ "command": "ls", "dangerouslyDisableSandbox": true });
-        assert_eq!(asks("Bash", beyond), None);
+        // More than a command: what isn't known isn't answered here.
+        for more in [
+            json!({ "command": "ls", "dangerouslyDisableSandbox": "yes" }),
+            json!({ "command": "ls", "allowed_domains": ["example.com"] }),
+        ] {
+            assert_eq!(asks("Bash", more), None);
+        }
         // The app looks again, whatever the program said.
         let m = Message {
             session: "odd".into(),
@@ -903,6 +926,23 @@ mod tests {
         open(m, 1).unwrap();
         assert!(of("odd").is_none());
         clear(Tool::Claude);
+    }
+
+    #[tokio::test]
+    async fn a_command_that_leaves_the_sandbox_says_so() {
+        let _turn = TURN.lock().await;
+        let t = short();
+        start(&t.0).unwrap();
+        for (beyond, outside) in [(json!(true), true), (json!(false), false)] {
+            let input = json!({ "command": "git push", "dangerouslyDisableSandbox": beyond });
+            let p = program(&t.0, hook("s", "Bash", input));
+            until(|| of("s").is_some()).await;
+            let ask = of("s").unwrap();
+            assert_eq!((ask.command.as_str(), ask.outside), ("git push", outside));
+            pass(&ask.id, true, &waits("s"), later()).await.unwrap();
+            assert!(p.await.unwrap().contains(r#""behavior":"allow""#));
+        }
+        stop(&t.0);
     }
 
     #[test]

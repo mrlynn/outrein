@@ -84,7 +84,7 @@ export function RoostAskBox({ ask, app, busy, card = false, onAnswer }: { ask: R
       )}
       <Typography sx={NOTE}>In {ask.folder || "a folder it didn't name"}</Typography>
       {ask.reason && <Typography sx={NOTE}>{`${app} says: “${ask.reason}”`}</Typography>}
-      {ask.outside && <Typography sx={{ ...NOTE, color: cssVar.label }}>{`This runs outside the locked copy that ${app} works in. After a No, ${app} stops and waits for you.`}</Typography>}
+      {ask.outside && <Typography sx={{ ...NOTE, color: cssVar.label }}>{app === "Codex" ? "This runs outside the locked copy that Codex works in. After a No, Codex stops and waits for you." : `This runs outside ${app}'s lock, so it can reach the rest of your Mac and the internet.`}</Typography>}
       <Box ref={buttons} sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.5 }}>
         <Button
           size="small"

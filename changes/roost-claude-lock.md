@@ -1,0 +1,1 @@
+- **Claude Code asks you less.** When you start it from a card, its commands now run locked in the card's copy, without internet, and without a question for each. It asks only before a command goes outside, such as to commit, push or install, and you can allow that on the card.

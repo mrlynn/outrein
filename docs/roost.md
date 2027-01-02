@@ -98,8 +98,8 @@ With Claude Code or Codex shown under [Connections](#connections), a card under 
 
 It then works in the background, in a separate copy of the project (a Git worktree) on a branch such as `outrein/roost-7-print-labels`. The copy starts from the newest `main` on GitHub, which Roost fetches first. When that can't be reached in half a minute, it starts from the newest one your Mac knows. Your own folder and your own branches stay as they are.
 
-- **Claude Code edits files in its copy by itself, and asks you before it runs a command, pushes or opens a pull request.** It also makes and moves files there without asking. Commands you already allow in Claude Code's own settings run without a question.
-- **That lasts until you change it in Claude Code.** Its question in Terminal also offers **Yes, and switch to auto mode**. After that it decides by itself which commands to run, and asks you about few or none. The card then says that it no longer asks you. **Allow once** in Roost never changes the mode.
+- **Claude Code edits files and runs commands by itself, locked in its copy.** It asks you before a command goes outside. See [below](#what-claude-code-may-do).
+- **That lasts until you change it in Claude Code.** Its question in Terminal also offers **Yes, and switch to auto mode**. After that it decides by itself which commands run and which leave the lock, and asks you about few or none. The card then says that it no longer asks you. **Allow once** in Roost never changes the mode.
 - **Codex edits files and runs commands by itself, locked in its copy.** See [below](#what-codex-may-do).
 - **Go to it** opens the session in Terminal, where you answer. You can also [answer Claude Code from Roost](#answering-claude-code-from-roost). Roost never answers by itself.
 - **Stop** ends the session. Its files and its conversation stay, and another **Start** goes on in the same copy.
@@ -108,9 +108,25 @@ It then works in the background, in a separate copy of the project (a Git worktr
 - **You can answer the last steps in Roost too.** It is told to ask with the command itself and not in words first, and to put a long description in a file first, in a step of its own, because Roost shows only [commands up to a length](#answering-claude-code-from-roost). You then see the name of that file, and can read it in the copy before you allow the command.
 - When it is done and left a draft, the card goes to **Checking** and waits for you. Roost can't see a draft as done when its copy was removed.
 
+#### What Claude Code may do
+
+Roost starts Claude Code with Claude Code's own [sandbox](https://code.claude.com/docs/en/sandboxing) turned on, for that session only. Nothing is saved in your project or your settings.
+
+- Commands can write only in the copy and in a temporary folder, and have no internet. They can't write to the project's own `.git` folder either.
+- Claude Code asks you before a command runs outside the lock: to install something, commit, push, open a pull request, comment, or use `gh`. With [answering](#answering-claude-code-from-roost) turned on, you can allow it on the card, which says that it leaves the lock.
+- Commands can **read** most other files on your Mac without asking, and what they read goes to Claude's model. Sign-in files for GitHub, npm, Docker, Kubernetes, SSH and the big clouds are hidden.
+- Commands that your Claude Code settings always allow run without asking, also outside the lock. Your own sandbox settings are added to Roost's, so a folder or website you allow there is allowed here.
+- Commands can't open local ports or talk to servers on your Mac, such as Ollama. Tests that need that have to run outside, so Claude Code asks for them.
+- Some commands still ask inside the lock, such as one that sets a variable first.
+- When the lock can't start, Claude Code doesn't either.
+
+The lock stops mistakes well. Anthropic says it isn't a full security boundary, so look at what you start, and at what you allow outside. A command you allow there can run files that Claude Code just wrote.
+
+Sessions you start yourself in Claude Code aren't changed.
+
 #### What Codex may do
 
-Codex has no setting that asks before each command and still lets it edit files. So Roost starts it with Codex's own sandbox:
+Roost starts Codex with Codex's own sandbox:
 
 - Commands can write only in the copy and where temporary files go, and have no internet.
 - Codex asks you before it goes further: to install something, commit, push, comment, or write in another folder. You answer, not another model.
@@ -255,14 +271,14 @@ Sessions that were already open need to be started again before the plugin works
 
 Under **Connections**, **Let me allow or deny Claude Code's commands in Roost** is off until you turn it on. It adds a second small plugin, `outrein-roost-answers`, so start sessions again that were already open.
 
-When Claude Code then asks to run a command, Roost shows all of it, the folder, and what Claude Code says it is for, with **Allow once** and **No**. Claude Code shows its own question too. You can answer in either place, and the first answer counts. After a **No**, Claude Code goes on without that command.
+When Claude Code then asks to run a command, Roost shows all of it, the folder, and what Claude Code says it is for, with **Allow once** and **No**. When the command would run outside Claude Code's sandbox, Roost says so above the buttons. Claude Code shows its own question too. You can answer in either place, and the first answer counts. After a **No**, Claude Code goes on without that command.
 
 On the board, the card itself has all of this, and so has its panel. A long command starts folded on the card. **Show all** unfolds it there, and **Allow once** works only after that.
 
 - **Roost only passes on your click.** It never answers by itself or after some time, and there is no "always allow". The chat, notifications, the menu bar, Quick Ask and the phone app can't answer. A key press can't allow either, so with the keyboard you answer in Claude Code.
 - **Each answer is for one request.** Roost sends a yes or a no, never a command. It first asks Claude Code whether that session still waits for your permission. The buttons start to work a second after the question appears, and rest for a second again when the list around them moves them to another place.
 - **Your rules still win.** What Claude Code's settings forbid stays forbidden after a yes.
-- **Some things you answer in Claude Code:** edits, questions with choices, plans and other tools, a command over 1,500 characters or 30 lines, one with hidden or unusual blank characters, and one that asks to leave Claude Code's sandbox.
+- **Some things you answer in Claude Code:** edits, questions with choices, plans and other tools, a command over 1,500 characters or 30 lines, and one with hidden or unusual blank characters.
 - **When Outrein is closed**, nothing is answered, and Claude Code keeps asking by itself. If Outrein opens again within five minutes, for example after an update, a command that waited comes back to Roost, unless it was answered or something newer was asked. After that, or for a question that was first asked while Outrein was closed, answer in Claude Code.
 
 The command is kept in memory while it waits, and in the [note](#notes-from-other-tools) as before. Answers are never in a file. A program that already runs as you, with access to all your files, could interfere with this, just as it could change Claude Code's own settings.
