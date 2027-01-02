@@ -17,11 +17,16 @@
 //! When the app goes away under a question, for an update or a restart, that
 //! program waits a few minutes for it to come back and asks again. The app
 //! takes it only when it is still what the session waits with.
+//!
+//! "Always allow" is the one exception that does write something down: a
+//! rule in Claude Code's own settings, never Roost's own enforcement.
+//! See docs/roost-always-allow-design.md.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -89,6 +94,38 @@ pub struct Ask {
     pub reason: String,
     /// It would run outside the copy that its assistant is locked in.
     pub outside: bool,
+    /// Whether "Always allow" can be offered for it. Always false for Codex:
+    /// no such rule exists for it yet (docs/roost-always-allow-design.md).
+    pub remember: bool,
+}
+
+/// Commands that chain or substitute, named in
+/// docs/roost-always-allow-design.md#4-what-can-never-be-remembered: a
+/// remembered rule has to match one literal command, never a shell pattern a
+/// different, more dangerous command could also satisfy.
+const CHAINS: [&str; 6] = ["&&", ";", "|", "`", "$(", "\n"];
+
+/// The clearest dangerous starts, named in the same design. Not a claim that
+/// every dangerous command is caught: the person still reads the exact text
+/// every time, same as "Allow once".
+fn never_remembered(command: &str) -> bool {
+    let lower = command.trim_start().to_ascii_lowercase();
+    let starts = |p: &str| {
+        lower.starts_with(p)
+            && lower[p.len()..]
+                .chars()
+                .next()
+                .is_none_or(|c| !c.is_ascii_alphanumeric())
+    };
+    starts("sudo")
+        || starts("rm")
+        || (starts("git push") && (lower.contains("--force") || lower.contains(" -f")))
+        || starts("git reset --hard")
+}
+
+/// Whether "Always allow" can be offered for this command at all.
+pub(super) fn remember_eligible(command: &str) -> bool {
+    whole(command) && !CHAINS.iter().any(|c| command.contains(c)) && !never_remembered(command)
 }
 
 /// Whether everything in it can be seen on the screen.
@@ -199,12 +236,16 @@ fn open(m: Message, now: i64) -> Option<(String, oneshot::Receiver<Said>)> {
     let (to, answer) = oneshot::channel();
     let id = uuid::Uuid::new_v4().to_string();
     // It came over a socket, so it is looked at again.
-    let ask = m.command.filter(|c| whole(c)).map(|command| Ask {
-        id: id.clone(),
-        command,
-        folder: line(&m.folder, 400),
-        reason: line(&m.reason, 200),
-        outside: false,
+    let ask = m.command.filter(|c| whole(c)).map(|command| {
+        let remember = remember_eligible(&command);
+        Ask {
+            id: id.clone(),
+            command,
+            folder: line(&m.folder, 400),
+            reason: line(&m.reason, 200),
+            outside: false,
+            remember,
+        }
     });
     with(|all| {
         all.retain(|_, o| o.session != m.session);
@@ -227,6 +268,15 @@ fn open(m: Message, now: i64) -> Option<(String, oneshot::Receiver<Said>)> {
 /// The command a session asks about, when it can be answered here.
 pub fn of(session: &str) -> Option<Ask> {
     with(|all| all.values().find(|o| o.session == session)?.ask.clone())
+}
+
+/// The command a still-open request of Claude Code's asks about, with its
+/// folder. `None` once it is answered, gone, or was Codex's.
+pub fn open_ask(id: &str) -> Option<Ask> {
+    with(|all| {
+        let o = all.get(id)?;
+        matches!(o.to, Way::Program(_)).then(|| o.ask.clone())?
+    })
 }
 
 /// Lets go of every question of a tool, unanswered.
@@ -259,6 +309,7 @@ pub fn codex_asks(session: &str, pending: Option<server::Pending>, now: i64) {
             folder: line(&c.folder, 400),
             reason: line(&c.reason, 200),
             outside: true,
+            remember: false,
         });
         all.insert(
             id,
@@ -358,6 +409,240 @@ async fn pass(id: &str, yes: bool, list: &[Session], now: i64) -> Result<String,
         Ok(Ok(())) => Ok(taken.session),
         _ => Err("Outrein can't tell whether the answer arrived. Look in Claude Code.".into()),
     }
+}
+
+// ---- Remembering a rule ----
+//
+// docs/roost-always-allow-design.md settles who keeps the rule, what it
+// covers, where it holds, what it never covers, how it is undone and what
+// Roost stores. The short version: the rule's real, enforced copy is an
+// entry Roost adds to Claude Code's own `permissions.allow`, in the main
+// checkout's `.claude/settings.json` or the person's own, never in a git
+// worktree copy a card runs in. Roost's database keeps only a pointer to it,
+// for the Connections list.
+
+/// Where a remembered rule holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    Project,
+    Everywhere,
+}
+
+impl Scope {
+    fn as_str(self) -> &'static str {
+        match self {
+            Scope::Project => "project",
+            Scope::Everywhere => "everywhere",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Self> {
+        match s {
+            "project" => Some(Scope::Project),
+            "everywhere" => Some(Scope::Everywhere),
+            _ => None,
+        }
+    }
+}
+
+/// A rule Roost added to Claude Code's own settings, for the Connections
+/// list. Removing it removes that settings entry too, not just this row.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Remembered {
+    pub id: String,
+    pub command: String,
+    pub scope: Scope,
+    /// The project's folder; empty for `Everywhere`.
+    pub project: String,
+    pub at: i64,
+}
+
+/// The main checkout a folder belongs to: itself, unless it is a git
+/// worktree copy, whose own folder a card's copy is removed along with.
+fn project_root(folder: &str) -> Option<PathBuf> {
+    let info = crate::git::info(Path::new(folder));
+    info.main_root.or(info.root).map(PathBuf::from)
+}
+
+fn settings_path(scope: Scope, folder: &str, home: &Path) -> Result<PathBuf, String> {
+    match scope {
+        Scope::Everywhere => Ok(home.join(".claude").join("settings.json")),
+        Scope::Project => {
+            let root = project_root(folder)
+                .ok_or("This isn't a project Outrein can find on disk.".to_string())?;
+            Ok(root.join(".claude").join("settings.json"))
+        }
+    }
+}
+
+fn write_atomic(path: &Path, json: &Value) -> Result<(), String> {
+    let dir = path.parent().ok_or("that has no folder")?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let name = path
+        .file_name()
+        .ok_or("that has no file")?
+        .to_string_lossy();
+    let tmp = path.with_file_name(format!("{name}.tmp"));
+    let text = serde_json::to_string_pretty(json).map_err(|e| e.to_string())?;
+    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+fn rule_of(command: &str) -> String {
+    format!("Bash({command})")
+}
+
+/// Adds `command` to `path`'s `permissions.allow`, keeping everything else
+/// in the file as it was. The file, and its `.claude` folder, are made when
+/// neither exists yet.
+fn add_rule(path: &Path, command: &str) -> Result<(), String> {
+    let mut json: Value = match std::fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text)
+            .map_err(|e| format!("{} isn't valid JSON: {e}", path.display()))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(e) => return Err(e.to_string()),
+    };
+    let obj = json
+        .as_object_mut()
+        .ok_or_else(|| format!("{} isn't a JSON object", path.display()))?;
+    let perms = obj.entry("permissions").or_insert_with(|| json!({}));
+    let perms = perms
+        .as_object_mut()
+        .ok_or("permissions isn't an object".to_string())?;
+    let allow = perms.entry("allow").or_insert_with(|| json!([]));
+    let allow = allow
+        .as_array_mut()
+        .ok_or("permissions.allow isn't a list".to_string())?;
+    let rule = rule_of(command);
+    if !allow.iter().any(|v| v.as_str() == Some(rule.as_str())) {
+        allow.push(Value::String(rule));
+    }
+    write_atomic(path, &json)
+}
+
+/// Takes `command` out of `path`'s `permissions.allow`. A settings file that
+/// is gone or odd is left alone: there is nothing left to remove from it.
+fn remove_rule(path: &Path, command: &str) {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return;
+    };
+    let Ok(mut json) = serde_json::from_str::<Value>(&text) else {
+        return;
+    };
+    let rule = rule_of(command);
+    if let Some(allow) = json
+        .pointer_mut("/permissions/allow")
+        .and_then(Value::as_array_mut)
+    {
+        allow.retain(|v| v.as_str() != Some(rule.as_str()));
+    } else {
+        return;
+    }
+    let _ = write_atomic(path, &json);
+}
+
+/// Adds a rule for `command` to Claude Code's own settings, and a pointer to
+/// it in Roost's database for the Connections list. Refuses anything
+/// [`remember_eligible`] wouldn't offer, even if asked for directly.
+pub fn remember(
+    conn: &Connection,
+    scope: Scope,
+    folder: &str,
+    command: &str,
+    home: &Path,
+    now: i64,
+) -> Result<Remembered, String> {
+    if !remember_eligible(command) {
+        return Err("That command can't be remembered.".into());
+    }
+    let path = settings_path(scope, folder, home)?;
+    add_rule(&path, command)?;
+    let project = match scope {
+        Scope::Everywhere => String::new(),
+        Scope::Project => path
+            .parent()
+            .and_then(Path::parent)
+            .map(|p| p.display().to_string())
+            .unwrap_or_default(),
+    };
+    // The same rule, clicked again, keeps one pointer, not a second one.
+    use rusqlite::OptionalExtension;
+    let existing: Option<String> = conn
+        .query_row(
+            "SELECT id FROM roost_always_allow WHERE path = ?1 AND command = ?2",
+            params![path.to_string_lossy(), command],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    if let Some(id) = existing {
+        return Ok(Remembered {
+            id,
+            command: command.into(),
+            scope,
+            project,
+            at: now,
+        });
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    conn.execute(
+        "INSERT INTO roost_always_allow (id, command, scope, project, path, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            id,
+            command,
+            scope.as_str(),
+            project,
+            path.to_string_lossy(),
+            now
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(Remembered {
+        id,
+        command: command.into(),
+        scope,
+        project,
+        at: now,
+    })
+}
+
+/// Every rule Roost has added, newest first.
+pub fn remembered(conn: &Connection) -> AppResult<Vec<Remembered>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, command, scope, project, at FROM roost_always_allow ORDER BY at DESC",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        let scope: String = r.get(2)?;
+        Ok(Remembered {
+            id: r.get(0)?,
+            command: r.get(1)?,
+            scope: Scope::parse(&scope).unwrap_or(Scope::Project),
+            project: r.get(3)?,
+            at: r.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Removes a rule: from Claude Code's own settings first, then its pointer.
+/// A rule that another program already removed is still forgotten here.
+pub fn forget(conn: &Connection, id: &str) -> AppResult<()> {
+    use rusqlite::OptionalExtension;
+    let found: Option<(String, String)> = conn
+        .query_row(
+            "SELECT command, path FROM roost_always_allow WHERE id = ?1",
+            params![id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    if let Some((command, path)) = found {
+        remove_rule(Path::new(&path), &command);
+    }
+    conn.execute("DELETE FROM roost_always_allow WHERE id = ?1", params![id])?;
+    Ok(())
 }
 
 // ---- Between the two programs ----
@@ -903,6 +1188,119 @@ mod tests {
         open(m, 1).unwrap();
         assert!(of("odd").is_none());
         clear(Tool::Claude);
+    }
+
+    #[test]
+    fn what_can_never_be_remembered_is_refused() {
+        for safe in ["ls -la", "npm test", "git status"] {
+            assert!(remember_eligible(safe), "{safe:?}");
+        }
+        for never in [
+            "sudo rm -rf /",
+            "rm file.txt",
+            "rm -rf build",
+            "git push --force",
+            "git push origin main -f",
+            "git reset --hard HEAD~1",
+            "ls && rm file.txt",
+            "ls; rm file.txt",
+            "ls | sh",
+            "echo `rm file.txt`",
+            "echo $(rm file.txt)",
+            "echo hi\nrm file.txt",
+            &"x".repeat(MAX_COMMAND + 1),
+        ] {
+            assert!(!remember_eligible(never), "{never:?}");
+        }
+        // A command that isn't shown whole can't be remembered either.
+        assert!(!remember_eligible("ls \u{202e}x"));
+    }
+
+    #[test]
+    fn a_remembered_rule_is_added_then_undone_in_claude_codes_own_settings() {
+        let conn = db::open_in_memory().unwrap();
+        let t = short();
+        let project = t.0.join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&project)
+            .status()
+            .unwrap();
+        let home = t.0.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+
+        let folder = project.display().to_string();
+        let r = remember(&conn, Scope::Project, &folder, "npm test", &home, 1_000).unwrap();
+        assert_eq!(
+            Path::new(&r.project).canonicalize().unwrap(),
+            project.canonicalize().unwrap()
+        );
+        let settings = project.join(".claude").join("settings.json");
+        let json: Value =
+            serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
+        assert_eq!(json["permissions"]["allow"], json!(["Bash(npm test)"]));
+        assert_eq!(remembered(&conn).unwrap(), vec![r.clone()]);
+
+        // Remembering the same command again doesn't write a second rule.
+        remember(&conn, Scope::Project, &folder, "npm test", &home, 2_000).unwrap();
+        let json: Value =
+            serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
+        assert_eq!(json["permissions"]["allow"].as_array().unwrap().len(), 1);
+
+        forget(&conn, &r.id).unwrap();
+        assert!(remembered(&conn).unwrap().is_empty());
+        let json: Value =
+            serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
+        assert_eq!(json["permissions"]["allow"], json!([]));
+    }
+
+    #[test]
+    fn everywhere_writes_to_the_persons_own_settings_not_the_project() {
+        let conn = db::open_in_memory().unwrap();
+        let t = short();
+        let project = t.0.join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let home = t.0.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+
+        let r = remember(
+            &conn,
+            Scope::Everywhere,
+            &project.display().to_string(),
+            "ls -la",
+            &home,
+            1_000,
+        )
+        .unwrap();
+        assert_eq!(r.project, "");
+        assert!(!project.join(".claude").join("settings.json").exists());
+        let json: Value = serde_json::from_str(
+            &std::fs::read_to_string(home.join(".claude").join("settings.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(json["permissions"]["allow"], json!(["Bash(ls -la)"]));
+    }
+
+    #[test]
+    fn remembering_a_command_that_cant_be_remembered_writes_nothing() {
+        let conn = db::open_in_memory().unwrap();
+        let t = short();
+        let home = t.0.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        assert!(
+            remember(
+                &conn,
+                Scope::Everywhere,
+                "/g/garden",
+                "sudo rm -rf /",
+                &home,
+                1_000
+            )
+            .is_err()
+        );
+        assert!(!home.join(".claude").join("settings.json").exists());
+        assert!(remembered(&conn).unwrap().is_empty());
     }
 
     #[test]

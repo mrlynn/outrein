@@ -1,0 +1,1 @@
+- **Always allow a command in Roost.** Next to **Allow once**, Claude Code's simple, single, non-destructive commands can now be remembered for a project or everywhere, by adding them to Claude Code's own settings. Undo it under **Connections**, which lists every rule Roost has added.
