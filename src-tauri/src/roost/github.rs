@@ -65,6 +65,8 @@ pub(super) struct Pull {
     pub authors: Vec<String>,
     /// Its newest commit.
     pub commit: String,
+    /// When that was made.
+    pub pushed: Option<i64>,
     /// What testing and reviewing it showed.
     pub proofs: Vec<Proof>,
     /// What deserves a look before it is merged.
@@ -309,6 +311,7 @@ fn made(n: &Value, stage: Stage, detail: String, since: Option<i64>) -> Option<P
             .filter_map(|a| Some(a["name"].as_str()?.into()))
             .collect(),
         commit: n["headRefOid"].as_str().unwrap_or_default().into(),
+        pushed: time(&n["commits"]["nodes"][0]["commit"]["committedDate"]),
         proofs: proof::proofs(n),
         look: proof::look(n),
         asks: None,
@@ -496,6 +499,7 @@ mod tests {
         let bad = json!({ "headRefOid": "bbbbbbb222", "comments": { "nodes": [{ "body": "<!-- roost:test fail bbbbbbb -->",
             "authorAssociation": "OWNER", "createdAt": "2026-01-01T12:00:00Z", "url": "https://github.com/Me/Garden/pull/1" }] } });
         let p = on("codex/x", bad);
+        assert_eq!(p.pushed, time(&json!("2026-01-01T09:00:00Z")));
         assert!(p.stage == Stage::Waiting && p.detail.starts_with("Testing found"));
     }
 

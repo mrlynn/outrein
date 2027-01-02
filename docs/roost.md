@@ -4,7 +4,7 @@
 
 It shows Outrein's own work, Claude Code's and Codex's sessions and your pull requests on GitHub when you turn them on, and any tool that leaves [notes](#notes-from-other-tools).
 
-Preview: `?preview=1#roost`, `?preview=1#roost-board`, `?preview=1#roost-card`, `?preview=1#roost-others`, `?preview=1#roost-answer`, `?preview=1#roost-connections`, `?preview=1#roost-hand`, `?preview=1#roost-clouds`, `?preview=1#roost-quiet`, `?preview=1#what-needs-me`.
+Preview: `?preview=1#roost`, `?preview=1#roost-board`, `?preview=1#roost-card`, `?preview=1#roost-live`, `?preview=1#roost-live-card`, `?preview=1#roost-others`, `?preview=1#roost-answer`, `?preview=1#roost-connections`, `?preview=1#roost-hand`, `?preview=1#roost-clouds`, `?preview=1#roost-quiet`, `?preview=1#what-needs-me`.
 
 ## Today
 
@@ -64,9 +64,23 @@ Your card is done when its pull request merges and no other one for it is open. 
 - its branch is named after the issue, such as `12-sort-seeds` or `fix/issue-12`
 - its title has the number in it, as `#12`
 
-A branch on GitHub belongs to a card by the same names. That is how you see the work of an assistant in the cloud before it opens a pull request. The card says when the last commit was made, and **Make a pull request** opens GitHub's form, filled in, for you to send. A branch counts when it is in the repository itself, where only people with write access can push, its last commit is from the last 14 days, and it never had a pull request. Roost reads up to 500 branches in each repository. A branch without a card's name isn't shown.
+A branch on GitHub belongs to a card by the same names. That is how you see the work of an assistant in the cloud before it opens a pull request. The card says when the last commit was made, and **Make a pull request** opens GitHub's form, filled in, for you to send. A branch counts when it is in the repository itself, where only people with write access can push, its last commit is from the last 14 days, and it never had a pull request. Roost reads up to 500 branches in each repository. A branch without a card's name is listed under [Latest activity](#what-is-going-on-now).
 
 Everything else would be a guess, so such a session gets a card of its own. When it ends without a pull request, the card goes back to where it was.
+
+### What is going on now
+
+**Live cards.** While a session works, its card has a moving hatched edge and says which job is being done: **Building now**, **Testing now**, **Reviewing now** or **Fixing now**. Under it is the last step, such as "Editing search.rs, 4 s ago". Live cards come right after those that need you. The movement stops when macOS is set to reduce motion, and the words stay.
+
+Roost knows the job only of a session it started. For any other it says **Working now**, and doesn't guess.
+
+**Cards that aren't live** say when the last commit was made and on which branch. A session that stopped telling Roost what it does isn't shown as live: the card says when it was last heard. That is how Codex looks until you trust Outrein's hooks there. Work in the cloud is never shown as live, because Roost sees only its commits and comments. When the board itself can't be read for ten seconds, nothing on it is shown as live.
+
+**Latest activity**, above the columns, lists the cards and branches that changed in the last seven days, newest first, with the time. It also has branches that belong to no card and have no pull request yet, which open on GitHub. The filters of the board count there too.
+
+**On a card's page**, **Builds**, **Tests** and **Reviews** each say how far they are: not started, working, waiting for you, done, or found problems. **Activity** has each session and each branch, with when it was last heard or changed.
+
+### Who works on a card
 
 **Who is on it.** The assistants at work now, and those that the newest commit of the pull request names as an author: Claude, Codex, Cursor, Copilot or Grok.
 
