@@ -105,8 +105,9 @@ pub struct Ask {
 /// Commands that chain or substitute, named in
 /// docs/roost-always-allow-design.md#4-what-can-never-be-remembered: a
 /// remembered rule has to match one literal command, never a shell pattern a
-/// different, more dangerous command could also satisfy.
-const CHAINS: [&str; 6] = ["&&", ";", "|", "`", "$(", "\n"];
+/// different, more dangerous command could also satisfy. Claude Code reads a
+/// `*` in a rule as "anything".
+const CHAINS: [&str; 7] = ["&", ";", "|", "`", "$(", "\n", "*"];
 
 /// The clearest dangerous starts, named in the same design. Not a claim that
 /// every dangerous command is caught: the person still reads the exact text
@@ -255,13 +256,14 @@ fn open(m: Message, now: i64) -> Option<(String, oneshot::Receiver<Said>)> {
     let id = uuid::Uuid::new_v4().to_string();
     // It came over a socket, so it is looked at again.
     let ask = m.command.filter(|c| whole(c)).map(|command| {
-        let remember = remember_eligible(&command);
+        // A rule for a command outside the sandbox would let it leave unasked.
+        let remember = !m.outside && remember_eligible(&command);
         Ask {
             id: id.clone(),
             command,
             folder: line(&m.folder, 400),
             reason: line(&m.reason, 200),
-            outside: false,
+            outside: m.outside,
             remember,
         }
     });
@@ -1224,6 +1226,8 @@ mod tests {
             until(|| of("s").is_some()).await;
             let ask = of("s").unwrap();
             assert_eq!((ask.command.as_str(), ask.outside), ("git push", outside));
+            // Only one that stays inside can be remembered.
+            assert_eq!(ask.remember, !outside);
             pass(&ask.id, true, &waits("s"), later()).await.unwrap();
             assert!(p.await.unwrap().contains(r#""behavior":"allow""#));
         }
@@ -1248,6 +1252,8 @@ mod tests {
             "echo `rm file.txt`",
             "echo $(rm file.txt)",
             "echo hi\nrm file.txt",
+            "npm test & rm file.txt",
+            "npm test *.js",
             &"x".repeat(MAX_COMMAND + 1),
         ] {
             assert!(!remember_eligible(never), "{never:?}");
