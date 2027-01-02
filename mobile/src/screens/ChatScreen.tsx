@@ -104,9 +104,7 @@ export function ChatScreen({ id, onBack, onAsk }: { id: string; onBack: () => vo
         <IconButton onClick={onBack} aria-label="Back"><ArrowBackRounded /></IconButton>
         <div>
           <h1 className="oh-display">{chat.title}</h1>
-          {choices
-            ? <ButtonBase className="who" onClick={() => setChoosing(true)} aria-label={`${name} answers. Change`}><span>{who ? `${name}, ${model}` : model}</span><ExpandMoreRounded aria-hidden /></ButtonBase>
-            : <p>{model}</p>}
+          <ButtonBase className="who" onClick={() => setChoosing(true)} aria-label={`${name} answers. Change`}><span>{who ? `${name}, ${model}` : model}</span><ExpandMoreRounded aria-hidden /></ButtonBase>
         </div>
       </header>
       <div

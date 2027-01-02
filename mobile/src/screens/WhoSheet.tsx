@@ -13,12 +13,23 @@ export function WhoSheet({ open, chat, who, onClose }: { open: boolean; chat?: C
   useEffect(() => {
     if (open) link.look();
   }, [open, link]);
-  if (!choices) return null;
   const pick = (next: Who) => {
     tick();
     link.pick(chat?.id ?? null, next);
   };
   const own = who.assistant?.model;
+  if (!choices)
+    return (
+      <Drawer anchor="bottom" open={open} onClose={onClose} slotProps={{ paper: { className: "ask-sheet", "aria-labelledby": "who-title" } }}>
+        <h2 id="who-title" className="oh-display">Nobody to pick yet</h2>
+        <p className="ask-why">
+          {mac.awake
+            ? `Update Outrein on ${mac.name} to pick an assistant or a model here. Until then, pick them on the Mac.`
+            : `Your assistants and models live on ${mac.name}, and this phone can’t reach it right now. You can pick one here as soon as it answers.`}
+        </p>
+        <Button className="wide" variant="contained" onClick={onClose}>Close</Button>
+      </Drawer>
+    );
   return (
     <Drawer anchor="bottom" open={open} onClose={onClose} slotProps={{ paper: { className: "ask-sheet who-sheet", "aria-labelledby": "who-title" } }}>
       <h2 id="who-title" className="oh-display">Who should answer?</h2>
@@ -40,6 +51,7 @@ export function WhoSheet({ open, chat, who, onClose }: { open: boolean; chat?: C
           <Choice key={m.key} on={who.model?.key === m.key} title={m.name} about={m.on} onPick={() => pick({ ...who, model: m })} />
         ))}
       </div>
+      {!mac.awake && <p className="ask-note">{mac.name} isn’t answering, so this is who it had last. Your pick goes along with your next message.</p>}
       <p className="ask-note">All of these run on {mac.name} or your own network. Cloud models can only be picked on the Mac.</p>
       <Button className="wide" variant="contained" onClick={onClose}>Done</Button>
     </Drawer>

@@ -219,7 +219,7 @@ export interface Snapshot {
   asks: Ask[];
   jobs: Job[];
   chats: Chat[];
-  /** Nothing when the Mac is too old to say. */
+  /** Nothing when the Mac is too old to say, or hasn’t been reached yet. */
   choices: Choices | null;
   /** Who answers in new chats. */
   who: Who;
