@@ -1,0 +1,1 @@
+- **Fix the standalone terminal download being killed at launch on macOS 26.** `outrein-cli-macos-universal.tar.gz` is re-signed as a standalone binary, and the release workflow now runs it before publishing so this can't come back unnoticed.

@@ -223,14 +223,38 @@ jobs:
           fi
 
       - name: Collect assets
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
           out=src-tauri/target/universal-apple-darwin/release
           mkdir -p assets
           cp "$out"/bundle/dmg/*.dmg assets/Outrein.dmg
-          # Take the binary from inside the bundle, which is the signed copy.
+          # Take the binaries from inside the bundle, which are the signed copies.
           bin="$out/bundle/macos/Outrein.app/Contents/MacOS"
           lipo -info "$bin/outrein"
-          tar -C "$bin" -czf assets/outrein-cli-macos-universal.tar.gz outrein llama-server outrein-voices
+
+          # codesign binds the main executable's signature to the app's Info.plist,
+          # since it is the bundle's CFBundleExecutable. Packed as-is, that binding
+          # can't be checked once the binary is outside the bundle, and macOS kills
+          # it at launch (confirmed on macOS 26) rather than run it unchecked.
+          # Re-sign it standalone, with no bundle to bind to, before packing it.
+          cli_dir=$(mktemp -d)
+          cp "$bin/outrein" "$bin/llama-server" "$bin/outrein-voices" "$cli_dir/"
+          codesign --remove-signature "$cli_dir/outrein"
+          if [ "$HAS_SIGNING" = "true" ]; then
+            codesign -s "$APPLE_SIGNING_IDENTITY" --force --options runtime --timestamp \
+              --entitlements src-tauri/Entitlements.plist "$cli_dir/outrein"
+          else
+            codesign -s - --force --options runtime \
+              --entitlements src-tauri/Entitlements.plist "$cli_dir/outrein"
+          fi
+          codesign --verify --strict --verbose=2 "$cli_dir/outrein"
+          # The actual regression check: run it standalone, the way a downloaded
+          # archive is used, and fail the release if macOS kills it at launch.
+          "$cli_dir/outrein" --help >/dev/null
+
+          tar -C "$cli_dir" -czf assets/outrein-cli-macos-universal.tar.gz outrein llama-server outrein-voices
+          rm -rf "$cli_dir"
           if [ "$HAS_UPDATER_KEY" = "true" ]; then
             tar_gz="$out/bundle/macos/Outrein.app.tar.gz"
             sig="$tar_gz.sig"
