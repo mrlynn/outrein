@@ -2,16 +2,16 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoostBoard } from "../api";
-import { ROOST_BOARD_LIVE, ROOST_BOARD_TABLE, ROOST_NOW, ROOST_WORK } from "../ui/roostFixture";
+import { ROOST_ASK_REMEMBER, ROOST_BOARD_LIVE, ROOST_BOARD_TABLE, ROOST_NOW, ROOST_WORK } from "../ui/roostFixture";
 import { NO_FILTERS, filtered } from "../ui/roostBoard";
 import { looseFor } from "../ui/roostLive";
 import { HEADS, rows, sorted } from "../ui/roostTable";
 import { RoostView } from "./RoostView";
 
-const calls = vi.hoisted(() => ({ board: vi.fn(), feed: vi.fn() }));
+const calls = vi.hoisted(() => ({ board: vi.fn(), feed: vi.fn(), remember: vi.fn(async () => {}) }));
 vi.mock("../api", async (original) => {
   const real = await original<typeof import("../api")>();
-  return { ...real, api: { ...real.api, roostBoard: calls.board, roostFeed: calls.feed, activitySeen: async () => {}, roostProjects: async () => [], roostTools: async () => [] } };
+  return { ...real, api: { ...real.api, roostBoard: calls.board, roostFeed: calls.feed, roostRememberAndAnswer: calls.remember, activitySeen: async () => {}, roostProjects: async () => [], roostTools: async () => [] } };
 });
 
 const handlers = () => ({ onOpen: vi.fn(), onOpenProject: vi.fn(), onOpenJob: vi.fn(), onOpenNeed: vi.fn(), onOpenDone: vi.fn() });
@@ -100,6 +100,18 @@ describe("Roost's table", () => {
     const mine = within(row("New database layout"));
     expect(mine.getByLabelText("Command").textContent).toContain("npm run migrate");
     expect(mine.getByRole("button", { name: "Allow once" })).toBeTruthy();
+  });
+
+  it("remembers a command from its row, in the scope that was chosen", async () => {
+    localStorage.setItem("oh.roostView", "table");
+    calls.board.mockResolvedValue({ ...ROOST_BOARD_TABLE, cards: ROOST_BOARD_TABLE.cards.map((c) => (c.id === "you/seeds#31" ? { ...c, work: [ROOST_ASK_REMEMBER] } : c)) });
+    render(<RoostView {...handlers()} />);
+    await screen.findByRole("table", { name: "All work" });
+    const always = within(row("New database layout")).getByRole<HTMLButtonElement>("button", { name: "Always allow…" });
+    await vi.waitFor(() => expect(always.disabled).toBe(false), { timeout: 2000 });
+    await userEvent.click(always);
+    await userEvent.click(within(row("New database layout")).getByRole("button", { name: "This project" }));
+    expect(calls.remember).toHaveBeenCalledWith(ROOST_ASK_REMEMBER.ask!.id, "project");
   });
 
   it("doesn't call a finished card untested when nobody knows", () => {

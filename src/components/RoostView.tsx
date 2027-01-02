@@ -414,7 +414,7 @@ export function RoostView({
   );
   if (view !== "today") {
     return (
-      <RoostBoard fixture={board} openCard={openCard} plan={plan} hand={hand} at={at} active={active} views={views} problem={error ?? miss} note={note} busy={busy} onOpen={open} onAnswer={answer} onRemember={remember} onConnections={() => setConnections(true)}>
+      <RoostBoard table={view === "table"} fixture={board} openCard={openCard} plan={plan} hand={hand} at={at} active={active} views={views} problem={error ?? miss} note={note} busy={busy} onOpen={open} onAnswer={answer} onRemember={remember} onConnections={() => setConnections(true)}>
         {!fixture && <Button onClick={() => setInitiative(true)}>Initiative plan</Button>}
         <RoostToolsAsk {...shows} />
         <RoostToolsLines {...shows} heard={heard} onMore={() => setConnections(true)} />

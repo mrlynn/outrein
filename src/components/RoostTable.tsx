@@ -228,6 +228,7 @@ export function RoostTable({ board, cards, loose, keep, onPage, does }: {
     onPage: (id) => newest.current.onPage(id),
     onOpen: (w) => newest.current.does.onOpen(w),
     onAnswer: (w, yes) => newest.current.does.onAnswer(w, yes),
+    onRemember: (w, scope) => newest.current.does.onRemember?.(w, scope),
     onLink: (url) => newest.current.does.onLink(url),
     onStop: (c) => newest.current.does.onStop(c),
     onFix: (c) => newest.current.does.onFix(c),
@@ -308,7 +309,7 @@ export function RoostTable({ board, cards, loose, keep, onPage, does }: {
           </TableHead>
           <TableBody>
             {list.map((r) => (
-              <RowView key={r.key} row={r} looks={look(r, does)} onPage={toPage} does={{ ...act, now: does.now, busy: does.busy }} />
+              <RowView key={r.key} row={r} looks={look(r, does)} onPage={toPage} does={{ ...act, onRemember: does.onRemember && act.onRemember, now: does.now, busy: does.busy }} />
             ))}
           </TableBody>
         </Table>

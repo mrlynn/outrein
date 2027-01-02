@@ -157,7 +157,9 @@ function Gate({ label, lit }: { label: string; lit: boolean }) {
  * All work on cards, in the stage it has reached. Cards move by themselves,
  * except from Ideas to Ready, which is the person's choice.
  */
-export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, views, problem, note, busy, onOpen, onAnswer, onRemember, onConnections, children }: {
+export function RoostBoard({ table = false, fixture, openCard = null, plan, hand, at, active, views, problem, note, busy, onOpen, onAnswer, onRemember, onConnections, children }: {
+  /** One row for each card, instead of columns. */
+  table?: boolean;
   fixture?: Board;
   /** Starts on the page of this card. For previews. */
   openCard?: string | null;
