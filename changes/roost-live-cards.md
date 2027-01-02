@@ -1,0 +1,2 @@
+- **See what is being worked on right now in Roost.** A card with live work has a moving edge and says which job is being done, such as **Building now** or **Testing now**. Its side panel says how far building, testing and reviewing are. Other cards say when their last commit was made.
+- **Latest activity on the Roost board.** The cards and branches that changed in the last seven days, newest first, including branches that have no card yet.

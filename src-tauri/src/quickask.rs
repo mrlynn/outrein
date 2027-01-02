@@ -162,7 +162,7 @@ pub fn cancel(id: &str) {
 }
 
 /// The system prompt: short answers, since the panel is small.
-pub const SYSTEM: &str = "You answer in a small floating window on the person's Mac. Be brief and direct: lead with the answer, use a short list or a code block only when it helps, and skip preamble. If the question needs files, tools or a long back and forth, answer what you can and say that the person can press ⌘Return to continue in a full chat.";
+pub const SYSTEM: &str = "You answer in a small floating window on the person's Mac. Be brief and direct: lead with the answer, use a short list or a code block only when it helps, and skip preamble. If the question needs files, tools or a long back and forth, answer what you can and say that the person can press ⌘Return to continue in a full chat. If they ask what Outrein can do, do not invent a feature; say you are not sure of the details and they can continue in a full chat.";
 
 pub fn wire(messages: &[QuickMessage], personal: Option<&str>) -> Vec<crate::ollama::ChatMessage> {
     let system = match personal {

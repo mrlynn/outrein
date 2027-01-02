@@ -2,6 +2,7 @@
 import type { RoostBoard, RoostBranch, RoostCard, RoostHand as Hand, RoostJob, RoostStartJob, RoostStarter, RoostProof, RoostPull, RoostWork } from "../api";
 import { duration } from "./activityFeed";
 import { WORDS, birdKey, birdName } from "./roost";
+import { doing, jobOf, live } from "./roostLive";
 
 export type Column = RoostCard["column"];
 
@@ -70,11 +71,11 @@ export function waits(card: RoostCard): { detail: string; since: number | null; 
   return pull ? { detail: pull.detail, since: pull.since, work: null, asks: pull.asks } : null;
 }
 
-/** The cards of one column. Those that need you come first, the longest wait on top. */
+/** The cards of one column. Those that need you come first, the longest wait on top, then those with live work. */
 export function inColumn(cards: RoostCard[], column: Column): RoostCard[] {
   const rank = (c: RoostCard) => {
     const w = waits(c);
-    return w ? (w.since ?? Number.MAX_SAFE_INTEGER - 1) : Number.MAX_SAFE_INTEGER;
+    return w ? (w.since ?? Number.MAX_SAFE_INTEGER - 2) : Number.MAX_SAFE_INTEGER - (live(c).length ? 1 : 0);
   };
   return cards.filter((c) => c.column === column).sort((a, b) => rank(a) - rank(b));
 }
@@ -359,6 +360,9 @@ export function way(board: RoostBoard, card: RoostCard): Step[] {
   const going = [...new Set(card.work.map(birdName))].join(" and ");
   const several = new Set(card.work.map(birdKey)).size > 1;
   const stuck = card.work.some((w) => w.stage === "waiting");
+  const on = live(card);
+  // One that was only heard lately isn't said to be at work.
+  const busy = on.length ? (several ? `${going} are at work` : doing(card, on[0])) : `${going} ${several ? "were" : "was"} heard lately`;
   const will = (job: RoostJob) => both(chosen(board, card.id, job).hands);
   const pull = card.pulls[0];
   const steps: Step[] = [];
@@ -366,13 +370,18 @@ export function way(board: RoostBoard, card: RoostCard): Step[] {
     steps.push({ text: card.kind === "own" ? "You wrote it down" : `Issue ${card.number} is open`, at: reached > 0 ? "done" : "now" });
     steps.push({ text: card.column === "ready" ? "You want it next" : "You say start", at: at(1), gate: true });
   }
-  steps.push({ text: card.column === "working" ? (going ? `${going} ${stuck ? `wait${several ? "" : "s"} for you` : `${several ? "are" : "is"} at work`}` : pushed(card) ? "Its branch is on GitHub, without a pull request yet" : pull?.asks ? pull.detail : "Its pull request is a draft") : reached > 2 ? "The work is done" : will("build") ? `${will("build")} will build it` : "Somebody builds it", at: at(2) });
+  steps.push({ text: card.column === "working" ? (going ? stuck ? `${going} wait${several ? "" : "s"} for you` : busy : pushed(card) ? "Its branch is on GitHub, without a pull request yet" : pull?.asks ? pull.detail : "Its pull request is a draft") : reached > 2 ? "The work is done" : will("build") ? `${will("build")} will build it` : "Somebody builds it", at: at(2) });
   if (reached > 3) steps.push({ text: "Checking is over", at: "done" });
   else {
-    if (card.column === "checking" && pull) steps.push({ text: `Pull request ${pull.number}: ${pull.asks ? pull.detail : pull.detail.replace(/^./, (c) => c.toLowerCase())}`, at: "now" });
+    const checker = card.work.find((w) => w.stage !== "unheard" && ["test", "review"].includes(jobOf(card, w) ?? ""));
+    if (card.column === "checking" && pull) steps.push({ text: `Pull request ${pull.number}: ${pull.asks ? pull.detail : pull.detail.replace(/^./, (c) => c.toLowerCase())}`, at: checker ? "done" : "now" });
     for (const job of ["test", "review"] as const) {
       const p = pull && proof(pull, job);
       const good = !!p && p.current && p.pass;
+      if (checker && jobOf(card, checker) === job) {
+        steps.push({ text: checker.stage === "waiting" ? `${birdName(checker)} waits for you, to go on ${job}ing` : `${doing(card, checker)} it`, at: "now" });
+        continue;
+      }
       steps.push({ text: good ? (job === "test" ? "Testing went well" : "The review went well") : will(job) ? `${will(job)} will ${job} it` : `Somebody ${job}s it`, at: good ? "done" : "next" });
     }
   }

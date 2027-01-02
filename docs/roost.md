@@ -4,7 +4,7 @@
 
 It shows Outrein's own work, Claude Code's and Codex's sessions and your pull requests on GitHub when you turn them on, and any tool that leaves [notes](#notes-from-other-tools).
 
-Preview: `?preview=1#roost`, `?preview=1#roost-board`, `?preview=1#roost-card`, `?preview=1#roost-others`, `?preview=1#roost-answer`, `?preview=1#roost-connections`, `?preview=1#roost-hand`, `?preview=1#roost-clouds`, `?preview=1#roost-quiet`, `?preview=1#what-needs-me`.
+Preview: `?preview=1#roost`, `?preview=1#roost-board`, `?preview=1#roost-card`, `?preview=1#roost-live`, `?preview=1#roost-live-card`, `?preview=1#roost-others`, `?preview=1#roost-answer`, `?preview=1#roost-connections`, `?preview=1#roost-hand`, `?preview=1#roost-clouds`, `?preview=1#roost-quiet`, `?preview=1#what-needs-me`.
 
 ## Today
 
@@ -66,9 +66,23 @@ Your card is done when its pull request merges and no other one for it is open. 
 - its branch is named after the issue, such as `12-sort-seeds` or `fix/issue-12`
 - its title has the number in it, as `#12`
 
-A branch on GitHub belongs to a card by the same names. That is how you see the work of an assistant in the cloud before it opens a pull request. The card says when the last commit was made, and **Make a pull request** opens GitHub's form, filled in, for you to send. A branch counts when it is in the repository itself, where only people with write access can push, its last commit is from the last 14 days, and it never had a pull request. Roost reads up to 500 branches in each repository. A branch without a card's name isn't shown.
+A branch on GitHub belongs to a card by the same names. That is how you see the work of an assistant in the cloud before it opens a pull request. The card says when the last commit was made, and **Make a pull request** opens GitHub's form, filled in, for you to send. A branch counts when it is in the repository itself, where only people with write access can push, its last commit is from the last 14 days, and it never had a pull request. Roost reads up to 500 branches in each repository. A branch without a card's name is listed under [Latest activity](#what-is-going-on-now).
 
 Everything else would be a guess, so such a session gets a card of its own. When it ends without a pull request, the card goes back to where it was.
+
+### What is going on now
+
+**Live cards.** While a session works, its card has a moving hatched edge and says which job is being done: **Building now**, **Testing now**, **Reviewing now** or **Fixing now**. Under it is the last step, such as "Editing search.rs, 4 s ago". Live cards come right after those that need you. The movement stops when macOS is set to reduce motion, and the words stay.
+
+Roost knows the job only of a session it started. For any other it says **Working now**, and doesn't guess.
+
+**Cards that aren't live** say when the last commit was made and on which branch. A session that stopped telling Roost what it does isn't shown as live: the card says when it was last heard. That is how Codex looks until you trust Outrein's hooks there. Work in the cloud is never shown as live, because Roost sees only its commits and comments. When the board itself can't be read for ten seconds, nothing on it is shown as live.
+
+**Latest activity**, above the columns, lists the cards and branches that changed in the last seven days, newest first, with the time. It also has branches that belong to no card and have no pull request yet, which open on GitHub. The filters of the board count there too.
+
+**On a card's page**, **Builds**, **Tests** and **Reviews** each say how far they are: not started, working, waiting for you, done, or found problems. **Activity** has each session and each branch, with when it was last heard or changed.
+
+### Who works on a card
 
 **Who is on it.** The assistants at work now, and those that the newest commit of the pull request names as an author: Claude, Codex, Cursor, Copilot or Grok.
 
@@ -89,7 +103,7 @@ It then works in the background, in a separate copy of the project (a Git worktr
 - **Stop** ends the session. Its files and its conversation stay, and another **Start** goes on in the same copy.
 - It goes on when you quit Outrein, and it uses your Claude or Codex plan.
 - Each assistant has a copy of its own. Codex's branches end in `-codex`.
-- **You can answer the last steps in Roost too.** It is told to ask with the command itself and not in words first, and to put a long description in a file, because Roost shows only [commands up to a length](#answering-claude-code-from-roost). You then see the name of that file, and can read it in the copy before you allow the command.
+- **You can answer the last steps in Roost too.** It is told to ask with the command itself and not in words first, and to put a long description in a file first, in a step of its own, because Roost shows only [commands up to a length](#answering-claude-code-from-roost). You then see the name of that file, and can read it in the copy before you allow the command.
 - When it is done and left a draft, the card goes to **Checking** and waits for you. Roost can't see a draft as done when its copy was removed.
 
 #### What Codex may do
@@ -241,13 +255,13 @@ Under **Connections**, **Let me allow or deny Claude Code's commands in Roost** 
 
 When Claude Code then asks to run a command, Roost shows all of it, the folder, and what Claude Code says it is for, with **Allow once** and **No**. Claude Code shows its own question too. You can answer in either place, and the first answer counts. After a **No**, Claude Code goes on without that command.
 
-On the board, **See the command** on the card opens the same question.
+On the board, the card itself has all of this, and so has its panel. A long command starts folded on the card. **Show all** unfolds it there, and **Allow once** works only after that.
 
 - **Roost only passes on your click.** It never answers by itself or after some time, and there is no "always allow". The chat, notifications, the menu bar, Quick Ask and the phone app can't answer. A key press can't allow either, so with the keyboard you answer in Claude Code.
-- **Each answer is for one request.** Roost sends a yes or a no, never a command. It first asks Claude Code whether that session still waits for your permission. The buttons start to work a second after the question appears.
+- **Each answer is for one request.** Roost sends a yes or a no, never a command. It first asks Claude Code whether that session still waits for your permission. The buttons start to work a second after the question appears, and rest for a second again when the list around them moves them to another place.
 - **Your rules still win.** What Claude Code's settings forbid stays forbidden after a yes.
 - **Some things you answer in Claude Code:** edits, questions with choices, plans and other tools, a command over 1,500 characters or 30 lines, one with hidden or unusual blank characters, and one that asks to leave Claude Code's sandbox.
-- **When Outrein is closed**, nothing is answered, and Claude Code keeps asking by itself.
+- **When Outrein is closed**, nothing is answered, and Claude Code keeps asking by itself. If Outrein opens again within five minutes, for example after an update, a command that waited comes back to Roost, unless it was answered or something newer was asked. After that, or for a question that was first asked while Outrein was closed, answer in Claude Code.
 
 The command is kept in memory while it waits, and in the [note](#notes-from-other-tools) as before. Answers are never in a file. A program that already runs as you, with access to all your files, could interfere with this, just as it could change Claude Code's own settings.
 

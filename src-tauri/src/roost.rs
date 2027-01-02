@@ -104,6 +104,8 @@ pub struct Work {
     /// Where another tool works. The board looks up its branch there.
     #[serde(skip)]
     pub folder: Option<String>,
+    /// That branch. Only on the board.
+    pub branch: Option<String>,
 }
 
 /// Who and which project a chat belongs to.
@@ -211,6 +213,7 @@ fn blank(id: String, kind: String, title: String, stage: Stage) -> Work {
         session: None,
         link: None,
         folder: None,
+        branch: None,
     }
 }
 

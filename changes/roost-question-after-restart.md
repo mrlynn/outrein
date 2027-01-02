@@ -1,0 +1,1 @@
+- **A waiting question survives a restart of Outrein.** When Claude Code asks to run a command and Outrein restarts within five minutes, you can still answer it in Roost.

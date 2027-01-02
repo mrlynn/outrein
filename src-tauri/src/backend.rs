@@ -124,6 +124,14 @@ fn engine_preset() -> BackendConfig {
     }
 }
 
+/// Names of the built-in model-server presets, for the user guide.
+pub fn builtin_labels() -> Vec<String> {
+    defaults(None)
+        .into_iter()
+        .map(|config| config.name)
+        .collect()
+}
+
 fn defaults(ollama_url: Option<String>) -> Vec<BackendConfig> {
     vec![
         engine_preset(),

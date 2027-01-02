@@ -27,6 +27,14 @@ outrein prove --suite full --repeats 3 --out ~/outrein-prove-full
 
 This can take hours per model. It runs the rest of the probes and every visible bench task, plus held-out tasks when `OUTREIN_BENCH_HELD_OUT` is set.
 
+Questions about Outrein itself use a different suite:
+
+```sh
+outrein prove --suite help --out ~/outrein-prove-help
+```
+
+That suite scores whether `outrein_help` returns the right guide sections. It does not compare Baseline and Adaptive. See [Asking Outrein about itself](../help.md).
+
 Name models when you want a specific set:
 
 ```sh

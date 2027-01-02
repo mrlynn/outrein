@@ -832,6 +832,8 @@ export interface RoostWork {
   session: string | null;
   /** Where it is on the web. */
   link: string | null;
+  /** The branch it is on. Only on the board. */
+  branch?: string | null;
 }
 
 /** A piece of work on Roost's board (roost/board.rs). */
@@ -863,6 +865,8 @@ export interface RoostCard {
   repo: string | null;
   /** The assistant in the cloud that got it, while nothing was heard. */
   handed: { to: RoostCloud; at: number } | null;
+  /** When it was finished. */
+  ended?: number | null;
 }
 
 export interface RoostBranch {
@@ -875,6 +879,12 @@ export interface RoostBranch {
   at: number;
 }
 
+/** A branch on GitHub that belongs to no card. */
+export interface RoostLoose extends RoostBranch {
+  by: { source: string; app: string }[];
+  projectName: string | null;
+}
+
 export interface RoostPull {
   number: number;
   /** The person opened it. */
@@ -885,6 +895,9 @@ export interface RoostPull {
   since: number | null;
   /** Its newest commit. Empty when only the issue names it. */
   commit: string;
+  branch: string;
+  /** When that commit was made. */
+  pushed: number | null;
   proofs: RoostProof[];
   /** How many commits failed testing or a review. */
   rounds: number;
@@ -938,6 +951,8 @@ export interface RoostBoard {
   canStart: RoostStarter[];
   /** The assistants in the cloud that can get a card. */
   canHand: RoostCloud[];
+  /** The newest comes first. */
+  branches: RoostLoose[];
 }
 
 /** A copy of a project that a start made, and that is still there. */

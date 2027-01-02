@@ -7,8 +7,10 @@ import { cssVar, layout, radius, typeScale } from "../design/tokens";
 import { duration } from "../ui/activityFeed";
 import { STARTER, starter, canStart, chosen, place, proof, pushed, task, waits, way, type Step } from "../ui/roostBoard";
 import { CLOUD, canHand, free } from "../ui/roostHand";
+import { jobState } from "../ui/roostLive";
 import { RemoveCopy } from "./RoostCopies";
 import { RoostCardDialog, type Draft } from "./RoostCardDialog";
+import { JobMark, RoostActivity } from "./RoostLive";
 import { CardActions, CardLine, CrewPicker, Faces, ProofMark, verdict, type CardDoes } from "./RoostCardParts";
 import { ErrorState, SectionHeader } from "./design";
 
@@ -21,15 +23,20 @@ const JOBS: { job: RoostJob; name: string; who: string }[] = [
   { job: "review", name: "Reviews", who: "Who reviews it" },
 ];
 
-function JobRow({ card, board, job, name, who, onChoose, onCopy, onStart }: { card: RoostCard; board: RoostBoard; job: RoostJob; name: string; who: string; onChoose: (who: string[]) => void; onCopy: (text: string) => void; onStart?: () => void }) {
+function JobRow({ card, board, now, job, name, who, onChoose, onCopy, onStart }: { card: RoostCard; board: RoostBoard; now: number; job: RoostJob; name: string; who: string; onChoose: (who: string[]) => void; onCopy: (text: string) => void; onStart?: () => void }) {
   const { hands, own } = chosen(board, card.id, job);
   const text = task(card, job, hands);
+  const state = jobState(card, job, now);
   return (
     <Box component="li" aria-label={name} sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 14px", py: 1, "& + &": { borderTop: `1px solid ${cssVar.separator}` } }}>
       <Typography sx={{ width: 66, fontSize: typeScale.body, fontWeight: 600 }}>{name}</Typography>
       <Faces hands={hands} label={name} size={30} />
       <Box sx={{ flex: "1 1 180px", minWidth: 0 }}>
-        <Typography sx={{ fontSize: typeScale.body, lineHeight: 1.4 }}>{hands.map((h) => h.name).join(", ") || "Nobody yet"}</Typography>
+        <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 10px" }}>
+          <Typography sx={{ fontSize: typeScale.body, lineHeight: 1.4 }}>{hands.map((h) => h.name).join(", ") || "Nobody yet"}</Typography>
+          <JobMark state={state} />
+        </Box>
+        {state.detail && <Typography sx={{ ...NOTE, color: cssVar.label }}>{state.detail}</Typography>}
         <Typography sx={NOTE}>{own ? "Chosen for this card" : hands.length ? "As for every card" : job !== "build" && !text ? "Once there is a pull request" : "Anyone can take it"}</Typography>
       </Box>
       <Box sx={{ display: "flex", gap: 0.5 }}>
@@ -218,7 +225,7 @@ export function RoostCardPage({ panel = false, card, board, problem, onReady, on
         {(card.work.length > 0 || card.pulls.length > 0 || pushed(card) || card.handed) && (
           <Box component="section" aria-label="Now" sx={{ ...PANEL, display: "flex", flexDirection: "column", gap: 1, ...(wait && { bgcolor: cssVar.lampSoft, boxShadow: `inset 0 0 0 1px ${cssVar.lampMark}` }) }}>
             <CardLine card={card} now={does.now} />
-            <CardActions card={card} {...does} />
+            <CardActions roomy card={card} {...does} />
             {card.handed && onHandBack && (
               <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.5 }}>
                 <Button size="small" onClick={onHandBack} sx={{ ml: -1, px: 1 }}>
@@ -243,7 +250,7 @@ export function RoostCardPage({ panel = false, card, board, problem, onReady, on
             </SectionHeader>
             <Box component="ul" sx={{ ...PANEL, py: 0.5, listStyle: "none", m: 0 }}>
               {JOBS.map((j) => (
-                <JobRow key={j.job} {...j} card={card} board={board} onChoose={(who) => onChoose(j.job, who)} onCopy={copy} onStart={j.job !== "build" && canStart(board, card, j.job) ? () => onStart(j.job) : undefined} />
+                <JobRow key={j.job} {...j} card={card} board={board} now={does.now} onChoose={(who) => onChoose(j.job, who)} onCopy={copy} onStart={j.job !== "build" && canStart(board, card, j.job) ? () => onStart(j.job) : undefined} />
               ))}
             </Box>
             <Typography sx={{ ...NOTE, mt: 1 }}>Choosing somebody starts nothing. Start {board.canStart.map((t) => STARTER[t]).join(" or ") || STARTER["claude-code"]} here, or copy the task and paste it to them.</Typography>
@@ -281,6 +288,7 @@ export function RoostCardPage({ panel = false, card, board, problem, onReady, on
             )}
           </Box>
         )}
+        <RoostActivity card={card} now={does.now} />
         <Box component="section" aria-label="Its way across the board">
           <SectionHeader>Its way across the board</SectionHeader>
           <Way steps={way(board, card)} />

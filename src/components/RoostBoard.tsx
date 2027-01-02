@@ -9,10 +9,9 @@ import { api, type RoostBoard as Board, type RoostCard, type RoostCloud, type Ro
 import { GardenGate } from "../art/GardenGate";
 import { cssVar, layout, radius, typeScale } from "../design/tokens";
 import { canOpen, midnight } from "../ui/roost";
-import {
-  COLUMNS, NO_FILTERS, boardHeadline, boardSummary, canStart, chosen, crew, emptyReason, filtered, hands, hasFilters, inColumn, matching, place, plan, STARTER, starter, waits,
-  type Column, type Filters,
-} from "../ui/roostBoard";
+import { COLUMNS, boardHeadline, boardSummary, canStart, chosen, matching, STARTER, starter, crew, hands, inColumn, place, plan, waits, withHands, type Column } from "../ui/roostBoard";
+import { LiveEdge, Bars, RoostRecent } from "./RoostLive";
+import { livePill, looseFor, recent, trusted } from "../ui/roostLive";
 import { CardActions, CardLine, CardProof, CrewPicker, Faces, type CardDoes } from "./RoostCardParts";
 import { RoostCardDialog, type Draft } from "./RoostCardDialog";
 import { RoostCardPage } from "./RoostCardPage";
@@ -54,6 +53,7 @@ const movable = (c: RoostCard) => (c.kind === "issue" || c.kind === "own") && (c
 function CardView({ card, board, onPage, onReady, onStart, ...does }: CardDoes & { card: RoostCard; board: Board; onPage: () => void; onStart?: () => void; onReady: (ready: boolean) => void }) {
   const wait = waits(card);
   const session = wait?.work ?? card.work[0];
+  const pill = livePill(card);
   const waiting = card.column === "ready";
   const will = (["build", "test", "review"] as const).flatMap((job) => chosen(board, card.id, job).hands);
   const on = waiting ? will.filter((h, i) => will.findIndex((o) => o.key === h.key) === i) : hands(card);
@@ -71,6 +71,8 @@ function CardView({ card, board, onPage, onReady, onStart, ...does }: CardDoes &
         e.dataTransfer.effectAllowed = "move";
       }}
       sx={{
+        position: "relative",
+        overflow: "hidden",
         display: "flex",
         flexDirection: "column",
         gap: 1,
@@ -82,8 +84,15 @@ function CardView({ card, board, onPage, onReady, onStart, ...does }: CardDoes &
         cursor: move ? "grab" : "default",
       }}
     >
-      <Box sx={{ alignSelf: "flex-start" }}>
-        <StatusPill tone={wait ? "lamp" : "quiet"}>{wait ? "Needs you" : COLUMNS.find((c) => c.id === card.column)?.name}</StatusPill>
+      {pill && <LiveEdge />}
+      <Box sx={{ alignSelf: "flex-start", display: "flex", flexWrap: "wrap", gap: 0.5 }}>
+        {(wait || !pill) && <StatusPill tone={wait ? "lamp" : "quiet"}>{wait ? "Needs you" : COLUMNS.find((c) => c.id === card.column)?.name}</StatusPill>}
+        {pill && (
+          <StatusPill tone="lamp">
+            <Bars />
+            {pill}
+          </StatusPill>
+        )}
       </Box>
       <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}>
         <Typography component="h3" sx={{ flex: 1, minWidth: 0, fontSize: typeScale.body, fontWeight: 600, lineHeight: 1.35, overflowWrap: "anywhere" }}>
@@ -169,6 +178,10 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
   const [board, setBoard] = useState<Board | null>(fixture ?? null);
   const [now, setNow] = useState(at ?? Date.now());
   const [filters, setFilters] = useState<Filters>(() => (fixture ? NO_FILTERS : loadFilters()));
+  /** When the board was last answered. */
+  const [seen, setSeen] = useState(now);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [project, setProject] = useState(EVERYTHING);
   const [query, setQuery] = useState("");
   const [long, setLong] = useState<Column[]>([]);
   const [page, setPage] = useState<string | null>(openCard);
@@ -185,8 +198,10 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
     try {
       setBoard(await api.roostBoard(midnight()));
       setNow(Date.now());
+      setSeen(Date.now());
       setError(null);
     } catch (e) {
+      setNow(Date.now());
       setError(plain(e));
     }
   }, [fixture]);
@@ -199,14 +214,13 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
     return () => clearInterval(t);
   }, [fixture, active, look]);
 
-  const all = useMemo(() => board?.cards ?? [], [board]);
-  const hiddenIds = useMemo(() => new Set((board?.projects ?? []).filter((p) => p.hidden).map((p) => p.id)), [board]);
-  // A hidden project leaves the board, but what needs the person there still has to be findable.
-  const visible = useMemo(() => all.filter((c) => !c.projectId || !hiddenIds.has(c.projectId)), [all, hiddenIds]);
-  const hiddenNeeds = useMemo(() => all.filter((c) => c.projectId && hiddenIds.has(c.projectId) && waits(c)).length, [all, hiddenIds]);
+  const all = useMemo(() => trusted(board?.cards ?? [], seen, error ? now : seen), [board, seen, error, now]);
   const everyone = useMemo(() => (board ? crew(board) : []), [board]);
-  const names = useMemo(() => [...new Set(visible.flatMap((c) => c.projectName ?? []))].sort((a, b) => a.localeCompare(b)), [visible]);
-  const cards = board ? matching(filtered(board, visible, filters, now), query) : [];
+  const names = useMemo(() => [...new Set(all.flatMap((c) => c.projectName ?? []))].sort((a, b) => a.localeCompare(b)), [all]);
+  // One picked earlier may have left the board.
+  const on = picked.filter((k) => everyone.some((h) => h.key === k));
+  const inside = names.includes(project) ? project : EVERYTHING;
+  const cards = matching((board ? withHands({ ...board, cards: all }, on) : []).filter((c) => !inside || c.projectName === inside), query);
   const searching = query.trim() !== "";
   const changeFilters = (next: Filters) => {
     setFilters(next);
@@ -452,6 +466,7 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
             {board && !cards.length && (searching || hasFilters(filters)) ? (hasFilters(filters) ? emptyReason(board, filters) : "No card has that title or number.") : note}
           </Typography>
         </Box>
+        {board && <RoostRecent list={recent(cards, looseFor(board, on, inside, query), hands, now)} now={now} onCard={(c) => (c.number !== null ? () => setPage(c.id) : undefined)} onLink={link} />}
         <Box sx={{ overflowX: "auto", mx: -1, px: 1, pb: 1.5 }}>
           <Box sx={{ minWidth: 1000, display: "flex", gap: 1.75, alignItems: "stretch" }}>
             {COLUMNS.map((col) => {
