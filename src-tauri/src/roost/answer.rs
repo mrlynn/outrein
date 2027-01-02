@@ -102,34 +102,99 @@ pub struct Ask {
     pub remember: bool,
 }
 
-/// Commands that chain or substitute, named in
-/// docs/roost-always-allow-design.md#4-what-can-never-be-remembered: a
-/// remembered rule has to match one literal command, never a shell pattern a
-/// different, more dangerous command could also satisfy. Claude Code reads a
-/// `*` in a rule as "anything".
-const CHAINS: [&str; 7] = ["&", ";", "|", "`", "$(", "\n", "*"];
-
-/// The clearest dangerous starts, named in the same design. Not a claim that
-/// every dangerous command is caught: the person still reads the exact text
-/// every time, same as "Allow once".
-fn never_remembered(command: &str) -> bool {
-    let lower = command.trim_start().to_ascii_lowercase();
-    let starts = |p: &str| {
-        lower.starts_with(p)
-            && lower[p.len()..]
-                .chars()
-                .next()
-                .is_none_or(|c| !c.is_ascii_alphanumeric())
-    };
-    starts("sudo")
-        || starts("rm")
-        || (starts("git push") && (lower.contains("--force") || lower.contains(" -f")))
-        || starts("git reset --hard")
+/// A script of the project's own that only checks it: `test`, `lint:fix`.
+fn check_script(name: &str) -> bool {
+    let (base, rest) = name.split_once(':').unwrap_or((name, "run"));
+    [
+        "test",
+        "tests",
+        "lint",
+        "typecheck",
+        "type-check",
+        "check",
+        "format",
+        "fmt",
+        "build",
+    ]
+    .contains(&base)
+        && [
+            "run",
+            "unit",
+            "integration",
+            "e2e",
+            "ci",
+            "all",
+            "check",
+            "types",
+            "lint",
+            "format",
+            "fix",
+        ]
+        .contains(&rest)
 }
 
-/// Whether "Always allow" can be offered for this command at all.
+/// A word after the check itself: a name or path inside the project, or an
+/// option that only narrows or shapes the check. Any other option might run
+/// or write something else.
+fn harmless(word: &str) -> bool {
+    const OPTIONS: [&str; 22] = [
+        "--",
+        "-q",
+        "-v",
+        "--quiet",
+        "--silent",
+        "--verbose",
+        "--lib",
+        "--bins",
+        "--tests",
+        "--doc",
+        "--all",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--release",
+        "--locked",
+        "--offline",
+        "--check",
+        "--run",
+        "--nocapture",
+        "-D",
+        "--no-fail-fast",
+    ];
+    if word.starts_with('-') {
+        return OPTIONS.contains(&word);
+    }
+    word == "./..."
+        || (!word.starts_with('/')
+            && !word.contains("..")
+            && word
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_./:".contains(c)))
+}
+
+/// Whether "Always allow" can be offered for this command at all: only for a
+/// check that is known here, on its own. So nothing that is joined, quoted,
+/// redirected, substituted or has a `*`, which Claude Code would read as
+/// "anything". See docs/roost-always-allow-design.md.
 pub(super) fn remember_eligible(command: &str) -> bool {
-    whole(command) && !CHAINS.iter().any(|c| command.contains(c)) && !never_remembered(command)
+    let words: Vec<&str> = command.split(' ').collect();
+    let rest = match words.as_slice() {
+        ["npm", "test", rest @ ..] => rest,
+        ["npm" | "pnpm" | "yarn" | "bun", "run", script, rest @ ..] if check_script(script) => rest,
+        ["pnpm" | "yarn", script, rest @ ..] if check_script(script) => rest,
+        [
+            "cargo",
+            "test" | "check" | "clippy" | "fmt" | "build",
+            rest @ ..,
+        ] => rest,
+        ["go", "test" | "vet" | "build", rest @ ..] => rest,
+        ["ruff", "check" | "format", rest @ ..] => rest,
+        ["pytest" | "mypy", rest @ ..] => rest,
+        // Every word after it is another thing to make.
+        ["make", target] if check_script(target) => &[],
+        _ => return false,
+    };
+    whole(command) && rest.iter().all(|w| !w.is_empty() && harmless(w))
 }
 
 /// Whether everything in it can be seen on the screen.
@@ -437,26 +502,20 @@ async fn pass(id: &str, yes: bool, list: &[Session], now: i64) -> Result<String,
 // covers, where it holds, what it never covers, how it is undone and what
 // Roost stores. The short version: the rule's real, enforced copy is an
 // entry Roost adds to Claude Code's own `permissions.allow`, in the main
-// checkout's `.claude/settings.json` or the person's own, never in a git
-// worktree copy a card runs in. Roost's database keeps only a pointer to it,
+// checkout's `.claude/settings.local.json`, which Claude Code also reads for
+// every git worktree copy a card runs in. Roost's database keeps only a pointer to it,
 // for the Connections list.
 
 /// Where a remembered rule holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Scope {
     Project,
+    /// Not offered any more, but one made earlier holds until it is removed.
     Everywhere,
 }
 
 impl Scope {
-    fn as_str(self) -> &'static str {
-        match self {
-            Scope::Project => "project",
-            Scope::Everywhere => "everywhere",
-        }
-    }
-
     fn parse(s: &str) -> Option<Self> {
         match s {
             "project" => Some(Scope::Project),
@@ -486,15 +545,11 @@ fn project_root(folder: &str) -> Option<PathBuf> {
     info.main_root.or(info.root).map(PathBuf::from)
 }
 
-fn settings_path(scope: Scope, folder: &str, home: &Path) -> Result<PathBuf, String> {
-    match scope {
-        Scope::Everywhere => Ok(home.join(".claude").join("settings.json")),
-        Scope::Project => {
-            let root = project_root(folder)
-                .ok_or("This isn't a project Outrein can find on disk.".to_string())?;
-            Ok(root.join(".claude").join("settings.json"))
-        }
-    }
+/// Claude Code's settings for the project on this computer. Not
+/// `settings.json`: a card's copy reads only its own one of those.
+fn settings_path(folder: &str) -> Result<PathBuf, String> {
+    let root = project_root(folder).ok_or("This isn't a project Outrein can find on disk.")?;
+    Ok(root.join(".claude").join("settings.local.json"))
 }
 
 fn write_atomic(path: &Path, json: &Value) -> Result<(), String> {
@@ -542,25 +597,65 @@ fn add_rule(path: &Path, command: &str) -> Result<(), String> {
     write_atomic(path, &json)
 }
 
-/// Takes `command` out of `path`'s `permissions.allow`. A settings file that
-/// is gone or odd is left alone: there is nothing left to remove from it.
-fn remove_rule(path: &Path, command: &str) {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return;
+/// Takes `command` out of `path`'s `permissions.allow`. Fails when the rule
+/// may still be there, so that the list keeps showing it.
+fn remove_rule(path: &Path, command: &str) -> Result<(), String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.to_string()),
     };
-    let Ok(mut json) = serde_json::from_str::<Value>(&text) else {
-        return;
-    };
+    let mut json: Value =
+        serde_json::from_str(&text).map_err(|e| format!("it isn't valid JSON: {e}"))?;
     let rule = rule_of(command);
-    if let Some(allow) = json
+    let Some(allow) = json
         .pointer_mut("/permissions/allow")
         .and_then(Value::as_array_mut)
-    {
-        allow.retain(|v| v.as_str() != Some(rule.as_str()));
-    } else {
+    else {
+        return Ok(());
+    };
+    let before = allow.len();
+    allow.retain(|v| v.as_str() != Some(rule.as_str()));
+    if allow.len() == before {
+        return Ok(());
+    }
+    write_atomic(path, &json)
+}
+
+/// Keeps a project's own settings file out of its commits, as Claude Code
+/// does when it makes that file itself.
+fn keep_out_of_git(path: &Path) {
+    let Some(root) = path.parent().and_then(Path::parent) else {
+        return;
+    };
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .output()
+    };
+    const FILE: &str = ".claude/settings.local.json";
+    // 1 means "not ignored"; anything else is ignored already, or an error.
+    if !git(&["check-ignore", "-q", FILE]).is_ok_and(|o| o.status.code() == Some(1)) {
         return;
     }
-    let _ = write_atomic(path, &json);
+    let Ok(out) = git(&["rev-parse", "--git-path", "info/exclude"]) else {
+        return;
+    };
+    let exclude = root.join(String::from_utf8_lossy(&out.stdout).trim());
+    if !out.status.success() {
+        return;
+    }
+    let mut text = std::fs::read_to_string(&exclude).unwrap_or_default();
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(&format!("/{FILE}\n"));
+    if let Some(dir) = exclude.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(&exclude, text);
 }
 
 /// Adds a rule for `command` to Claude Code's own settings, and a pointer to
@@ -568,25 +663,19 @@ fn remove_rule(path: &Path, command: &str) {
 /// [`remember_eligible`] wouldn't offer, even if asked for directly.
 pub fn remember(
     conn: &Connection,
-    scope: Scope,
     folder: &str,
     command: &str,
-    home: &Path,
     now: i64,
 ) -> Result<Remembered, String> {
     if !remember_eligible(command) {
         return Err("That command can't be remembered.".into());
     }
-    let path = settings_path(scope, folder, home)?;
-    add_rule(&path, command)?;
-    let project = match scope {
-        Scope::Everywhere => String::new(),
-        Scope::Project => path
-            .parent()
-            .and_then(Path::parent)
-            .map(|p| p.display().to_string())
-            .unwrap_or_default(),
-    };
+    let path = settings_path(folder)?;
+    let project = path
+        .parent()
+        .and_then(Path::parent)
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
     // The same rule, clicked again, keeps one pointer, not a second one.
     use rusqlite::OptionalExtension;
     let existing: Option<String> = conn
@@ -598,10 +687,11 @@ pub fn remember(
         .optional()
         .map_err(|e| e.to_string())?;
     if let Some(id) = existing {
+        add_rule(&path, command)?;
         return Ok(Remembered {
             id,
             command: command.into(),
-            scope,
+            scope: Scope::Project,
             project,
             at: now,
         });
@@ -609,21 +699,20 @@ pub fn remember(
     let id = uuid::Uuid::new_v4().to_string();
     conn.execute(
         "INSERT INTO roost_always_allow (id, command, scope, project, path, at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![
-            id,
-            command,
-            scope.as_str(),
-            project,
-            path.to_string_lossy(),
-            now
-        ],
+         VALUES (?1, ?2, 'project', ?3, ?4, ?5)",
+        params![id, command, project, path.to_string_lossy(), now],
     )
     .map_err(|e| e.to_string())?;
+    // Listed first, so that a rule in force is never missing from the list.
+    if let Err(e) = add_rule(&path, command) {
+        let _ = conn.execute("DELETE FROM roost_always_allow WHERE id = ?1", params![id]);
+        return Err(e);
+    }
+    keep_out_of_git(&path);
     Ok(Remembered {
         id,
         command: command.into(),
-        scope,
+        scope: Scope::Project,
         project,
         at: now,
     })
@@ -648,7 +737,8 @@ pub fn remembered(conn: &Connection) -> AppResult<Vec<Remembered>> {
 }
 
 /// Removes a rule: from Claude Code's own settings first, then its pointer.
-/// A rule that another program already removed is still forgotten here.
+/// A rule that another program already removed is still forgotten here. One
+/// that can't be taken out stays on the list, because it is still in force.
 pub fn forget(conn: &Connection, id: &str) -> AppResult<()> {
     use rusqlite::OptionalExtension;
     let found: Option<(String, String)> = conn
@@ -659,7 +749,11 @@ pub fn forget(conn: &Connection, id: &str) -> AppResult<()> {
         )
         .optional()?;
     if let Some((command, path)) = found {
-        remove_rule(Path::new(&path), &command);
+        remove_rule(Path::new(&path), &command).map_err(|e| {
+            crate::error::AppError::Other(format!(
+                "Not removed, so Claude Code may still run this without asking. Outrein couldn't change {path}: {e}"
+            ))
+        })?;
     }
     conn.execute("DELETE FROM roost_always_allow WHERE id = ?1", params![id])?;
     Ok(())
@@ -1221,11 +1315,11 @@ mod tests {
         let t = short();
         start(&t.0).unwrap();
         for (beyond, outside) in [(json!(true), true), (json!(false), false)] {
-            let input = json!({ "command": "git push", "dangerouslyDisableSandbox": beyond });
+            let input = json!({ "command": "npm test", "dangerouslyDisableSandbox": beyond });
             let p = program(&t.0, hook("s", "Bash", input));
             until(|| of("s").is_some()).await;
             let ask = of("s").unwrap();
-            assert_eq!((ask.command.as_str(), ask.outside), ("git push", outside));
+            assert_eq!((ask.command.as_str(), ask.outside), ("npm test", outside));
             // Only one that stays inside can be remembered.
             assert_eq!(ask.remember, !outside);
             pass(&ask.id, true, &waits("s"), later()).await.unwrap();
@@ -1235,31 +1329,62 @@ mod tests {
     }
 
     #[test]
-    fn what_can_never_be_remembered_is_refused() {
-        for safe in ["ls -la", "npm test", "git status"] {
-            assert!(remember_eligible(safe), "{safe:?}");
+    fn only_a_known_check_can_be_remembered() {
+        for check in [
+            "npm test",
+            "npm run test",
+            "npm run lint:fix",
+            "npm run test -- src/garden.test.ts",
+            "pnpm typecheck",
+            "cargo test --lib roost::answer",
+            "cargo clippy --all-targets -- -D warnings",
+            "cargo fmt -- --check",
+            "go test ./...",
+            "make build",
+        ] {
+            assert!(remember_eligible(check), "{check:?}");
         }
         for never in [
-            "sudo rm -rf /",
-            "rm file.txt",
+            "ls -la",
+            "git push",
+            "git commit -m x",
+            "gh pr create",
+            "npm install",
+            "npm run deploy",
+            "npm run build:deploy",
+            "npm publish",
+            "npx vitest",
+            "bash -c ls",
+            "python -c x",
+            "curl example.com",
+            "sudo npm test",
             "rm -rf build",
-            "git push --force",
-            "git push origin main -f",
-            "git reset --hard HEAD~1",
-            "ls && rm file.txt",
-            "ls; rm file.txt",
-            "ls | sh",
-            "echo `rm file.txt`",
-            "echo $(rm file.txt)",
-            "echo hi\nrm file.txt",
-            "npm test & rm file.txt",
+            "CI=1 npm test",
+            "cd site && npm test",
+            "npm test; ls",
+            "npm test & ls",
+            "npm test | sh",
+            "npm test > out.txt",
+            "npm test\nls",
+            "npm test $(ls)",
+            "npm test `ls`",
+            "npm test $HOME",
             "npm test *.js",
-            &"x".repeat(MAX_COMMAND + 1),
+            "npm test 'a b'",
+            "npm test /etc",
+            "npm test ../other",
+            "npm test --prefix other",
+            "cargo test --config x",
+            "cargo run",
+            "go test -exec sh",
+            "make test deploy",
+            " npm test",
+            "npm  test",
+            "npm test \u{202e}x",
+            &format!("npm test {}", "x".repeat(MAX_COMMAND)),
         ] {
             assert!(!remember_eligible(never), "{never:?}");
         }
-        // A command that isn't shown whole can't be remembered either.
-        assert!(!remember_eligible("ls \u{202e}x"));
     }
 
     #[test]
@@ -1277,19 +1402,19 @@ mod tests {
         std::fs::create_dir_all(&home).unwrap();
 
         let folder = project.display().to_string();
-        let r = remember(&conn, Scope::Project, &folder, "npm test", &home, 1_000).unwrap();
+        let r = remember(&conn, &folder, "npm test", 1_000).unwrap();
         assert_eq!(
             Path::new(&r.project).canonicalize().unwrap(),
             project.canonicalize().unwrap()
         );
-        let settings = project.join(".claude").join("settings.json");
+        let settings = project.join(".claude").join("settings.local.json");
         let json: Value =
             serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
         assert_eq!(json["permissions"]["allow"], json!(["Bash(npm test)"]));
         assert_eq!(remembered(&conn).unwrap(), vec![r.clone()]);
 
         // Remembering the same command again doesn't write a second rule.
-        remember(&conn, Scope::Project, &folder, "npm test", &home, 2_000).unwrap();
+        remember(&conn, &folder, "npm test", 2_000).unwrap();
         let json: Value =
             serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
         assert_eq!(json["permissions"]["allow"].as_array().unwrap().len(), 1);
@@ -1302,50 +1427,106 @@ mod tests {
     }
 
     #[test]
-    fn everywhere_writes_to_the_persons_own_settings_not_the_project() {
+    fn a_rule_from_a_copy_is_kept_in_the_main_checkout_and_out_of_git() {
         let conn = db::open_in_memory().unwrap();
         let t = short();
         let project = t.0.join("project");
         std::fs::create_dir_all(&project).unwrap();
-        let home = t.0.join("home");
-        std::fs::create_dir_all(&home).unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+                .args(args)
+                .current_dir(&project)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        git(&["init", "-q"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "one"]);
+        let copy = t.0.join("copy");
+        let copy = copy.to_str().unwrap();
+        git(&["worktree", "add", "-q", copy]);
 
-        let r = remember(
-            &conn,
-            Scope::Everywhere,
-            &project.display().to_string(),
-            "ls -la",
-            &home,
-            1_000,
+        remember(&conn, copy, "npm test", 1_000).unwrap();
+        let claude = project.join(".claude");
+        assert!(claude.join("settings.local.json").exists());
+        assert!(!claude.join("settings.json").exists());
+        assert!(!Path::new(copy).join(".claude").exists());
+        assert_eq!(git(&["status", "--porcelain"]), "");
+    }
+
+    fn git_init(dir: &Path) {
+        let init = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(dir)
+            .status();
+        assert!(init.unwrap().success());
+    }
+
+    #[test]
+    fn a_rule_that_cant_be_taken_out_stays_listed() {
+        let conn = db::open_in_memory().unwrap();
+        let t = short();
+        std::fs::create_dir_all(&t.0).unwrap();
+        git_init(&t.0);
+        let folder = t.0.to_str().unwrap();
+        let settings = t.0.join(".claude").join("settings.local.json");
+        let r = remember(&conn, folder, "npm test", 1_000).unwrap();
+        let good = std::fs::read_to_string(&settings).unwrap();
+
+        std::fs::write(&settings, format!("// mine\n{good}")).unwrap();
+        let said = forget(&conn, &r.id).unwrap_err().to_string();
+        assert!(said.starts_with("Not removed"), "{said}");
+        assert_eq!(remembered(&conn).unwrap(), vec![r.clone()]);
+
+        std::fs::write(&settings, good).unwrap();
+        forget(&conn, &r.id).unwrap();
+        assert!(remembered(&conn).unwrap().is_empty());
+
+        // A rule that couldn't be added isn't listed.
+        std::fs::write(&settings, "{").unwrap();
+        assert!(remember(&conn, folder, "npm test", 1_000).is_err());
+        assert!(remembered(&conn).unwrap().is_empty());
+
+        // One whose file is gone has nothing left in force.
+        std::fs::remove_file(&settings).unwrap();
+        let r = remember(&conn, folder, "npm test", 1_000).unwrap();
+        std::fs::remove_file(&settings).unwrap();
+        forget(&conn, &r.id).unwrap();
+        assert!(remembered(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_rule_for_everywhere_made_earlier_is_listed_and_can_be_removed() {
+        let conn = db::open_in_memory().unwrap();
+        let t = short();
+        std::fs::create_dir_all(&t.0).unwrap();
+        let settings = t.0.join("settings.json");
+        let rules = r#"{"permissions":{"allow":["Bash(git push)","Bash(ls)"]}}"#;
+        std::fs::write(&settings, rules).unwrap();
+        conn.execute(
+            "INSERT INTO roost_always_allow (id, command, scope, project, path, at)
+             VALUES ('r', 'git push', 'everywhere', '', ?1, 1)",
+            [settings.to_str().unwrap()],
         )
         .unwrap();
-        assert_eq!(r.project, "");
-        assert!(!project.join(".claude").join("settings.json").exists());
-        let json: Value = serde_json::from_str(
-            &std::fs::read_to_string(home.join(".claude").join("settings.json")).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(json["permissions"]["allow"], json!(["Bash(ls -la)"]));
+        assert_eq!(remembered(&conn).unwrap()[0].scope, Scope::Everywhere);
+        forget(&conn, "r").unwrap();
+        assert!(remembered(&conn).unwrap().is_empty());
+        let json: Value =
+            serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
+        assert_eq!(json["permissions"]["allow"], json!(["Bash(ls)"]));
     }
 
     #[test]
     fn remembering_a_command_that_cant_be_remembered_writes_nothing() {
         let conn = db::open_in_memory().unwrap();
         let t = short();
-        let home = t.0.join("home");
-        std::fs::create_dir_all(&home).unwrap();
-        assert!(
-            remember(
-                &conn,
-                Scope::Everywhere,
-                "/g/garden",
-                "sudo rm -rf /",
-                &home,
-                1_000
-            )
-            .is_err()
-        );
-        assert!(!home.join(".claude").join("settings.json").exists());
+        std::fs::create_dir_all(&t.0).unwrap();
+        git_init(&t.0);
+        assert!(remember(&conn, t.0.to_str().unwrap(), "git push", 1_000).is_err());
+        assert!(!t.0.join(".claude").exists());
         assert!(remembered(&conn).unwrap().is_empty());
     }
 

@@ -228,7 +228,7 @@ export function RoostTable({ board, cards, loose, keep, onPage, does }: {
     onPage: (id) => newest.current.onPage(id),
     onOpen: (w) => newest.current.does.onOpen(w),
     onAnswer: (w, yes) => newest.current.does.onAnswer(w, yes),
-    onRemember: (w, scope) => newest.current.does.onRemember?.(w, scope),
+    onRemember: (w) => newest.current.does.onRemember?.(w),
     onLink: (url) => newest.current.does.onLink(url),
     onStop: (c) => newest.current.does.onStop(c),
     onFix: (c) => newest.current.does.onFix(c),

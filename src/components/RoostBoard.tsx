@@ -5,7 +5,7 @@ import ArrowBack from "@mui/icons-material/ArrowBackRounded";
 import ArrowForward from "@mui/icons-material/ArrowForwardRounded";
 import SearchIcon from "@mui/icons-material/SearchRounded";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, type RoostBoard as Board, type RoostCard, type RoostCloud, type RoostJob, type RoostStartJob, type RoostPlan, type RoostRememberScope, type RoostWork } from "../api";
+import { api, type RoostBoard as Board, type RoostCard, type RoostCloud, type RoostJob, type RoostStartJob, type RoostPlan, type RoostWork } from "../api";
 import { GardenGate } from "../art/GardenGate";
 import { cssVar, layout, radius, typeScale } from "../design/tokens";
 import { canOpen, midnight } from "../ui/roost";
@@ -176,7 +176,7 @@ export function RoostBoard({ table = false, fixture, openCard = null, plan, hand
   busy: string | null;
   onOpen: (w: RoostWork) => void;
   onAnswer: (w: RoostWork, yes: boolean) => Promise<void>;
-  onRemember?: (w: RoostWork, scope: RoostRememberScope) => Promise<void>;
+  onRemember?: (w: RoostWork) => Promise<void>;
   onConnections: () => void;
   children?: ReactNode;
 }) {
@@ -315,8 +315,8 @@ export function RoostBoard({ table = false, fixture, openCard = null, plan, hand
     await look();
   };
 
-  const remember = async (w: RoostWork, scope: RoostRememberScope) => {
-    await onRemember?.(w, scope);
+  const remember = async (w: RoostWork) => {
+    await onRemember?.(w);
     await look();
   };
 
@@ -342,7 +342,7 @@ export function RoostBoard({ table = false, fixture, openCard = null, plan, hand
 
   if (!board && !error) return <LoadingState label="Looking at what is going on…" />;
   const trouble = error ? `Couldn't see what is going on: ${error}` : (miss ?? problem);
-  const does: CardDoes = { now, busy: stopping ?? busy, onStop: (c) => void stop(c), onFix: (c) => setStarting({ card: c.id, job: "fix" }), canFix: (c) => !!board && canStart(board, c, "fix"), onOpen, onAnswer: (w, yes) => void answer(w, yes), onRemember: onRemember && ((w, scope) => void remember(w, scope)), onLink: link };
+  const does: CardDoes = { now, busy: stopping ?? busy, onStop: (c) => void stop(c), onFix: (c) => setStarting({ card: c.id, job: "fix" }), canFix: (c) => !!board && canStart(board, c, "fix"), onOpen, onAnswer: (w, yes) => void answer(w, yes), onRemember: onRemember && ((w) => void remember(w)), onLink: link };
   const begun = starting === null ? undefined : all.find((c) => c.id === starting.card);
   const start = begun && (
     <RoostStart

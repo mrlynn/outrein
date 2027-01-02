@@ -9,7 +9,7 @@ for that exists too and is approved the same way.
 ## 1. Who keeps the rule
 
 Claude Code's own settings, not a second permission system in Roost. A rule is
-an entry in `permissions.allow` of a `.claude/settings.json` file — the exact
+an entry in `permissions.allow` of one of its settings files — the exact
 place a person's own "always allow" in Claude Code would write to. Roost adds
 to that file directly; it does not invent its own enforcement path, and it
 never touches `permissions.deny`.
@@ -32,38 +32,31 @@ approved design if anyone wants it later.
 
 ## 3. Where it holds
 
-Two choices, shown to the person at the moment they click **Always allow**,
-never picked for them:
+One project, the one the command was asked in. The rule is written to the main
+checkout's `.claude/settings.local.json`, which Claude Code also reads for the
+git worktree copies cards run in, and which Roost keeps out of git. A copy does
+not read the main checkout's `.claude/settings.json`. Roost resolves the main
+checkout from the copy's `git rev-parse --git-common-dir`, the same way
+`git::info()` already does for `GitInfo::main_root`.
 
-- **This project** (default) — written to the main checkout's
-  `.claude/settings.json`, not the git worktree copy a card runs in. Each
-  card's copy is deleted once the work is done (`docs/roost.md#starting-claude-code-or-codex`),
-  so a rule kept there would quietly vanish with it. Roost resolves the main
-  checkout from the copy's `git rev-parse --git-common-dir`, the same way
-  `git::info()` already does for `GitInfo::main_root`.
-- **Everywhere** — written to the person's own `~/.claude/settings.json`.
+There is no "Everywhere". The first version had it; the maintainer chose one
+project on 2027-01-02. A rule made with it holds until it is removed under
+Connections. There is no session-only scope either: that would just be "Allow
+once" with extra steps.
 
-There is no session-only scope: that would just be "Allow once" with extra
-steps.
+## 4. What can be remembered
 
-## 4. What can never be remembered
+Only a check that Roost knows, on its own, never a list of bad commands to
+refuse: test, lint, type check, format and build commands of npm, pnpm, yarn,
+bun, cargo, go, ruff, pytest, mypy and make (`answer.rs::remember_eligible`).
+After it may come names and paths inside the project, and a few options that
+only narrow the check. Everything else has no **Always allow**, including
+a command that asks to leave Claude Code's sandbox, pushes, commits, installs, downloads, scripts run through another program, and
+anything joined, redirected, quoted or with a `*`, which Claude Code would read
+as "anything".
 
-Always allow is offered only for a command that:
-
-- already qualifies for today's single-click "Allow once" — so never an
-  edit, an MCP tool call, a plan, a sandbox-escape request, an oversized
-  command, or one with odd whitespace (the existing `whole()` / `message()`
-  filters in `answer.rs`);
-- contains no shell chaining, substitution or wildcard: `&`, `;`, `|`, `` ` ``,
-  `$(`, `*` (Claude Code reads it as "anything"), or a newline followed by another command. A remembered rule has to
-  match one literal command exactly; a rule that could also be satisfied by
-  a different, more dangerous command defeats the point of showing the exact
-  text;
-- does not start with (after trimming leading whitespace) `sudo`, `rm`,
-  `git push`, `git reset --hard`, or contain `--force`/`-f` immediately after
-  a `git push`. This is a denylist of the clearest cases named in the issue,
-  not a claim that every dangerous command is caught — the person still reads
-  the exact text before agreeing, every time.
+A known check still runs the project's own files, and Claude Code may have just
+changed those. That is the risk that remains.
 
 Claude Code's own `permissions.deny` rules are never touched, so whatever the
 person has already forbidden there keeps winning, exactly as "Allow once"
@@ -72,17 +65,18 @@ already promises it will.
 ## 5. How it is undone
 
 **Connections** gets a new list, "Always-allowed commands": one row per rule,
-with the exact command, the project (or "Everywhere"), and when it was added,
+with the exact command, the project (or "Everywhere", for an earlier rule), and when it was added,
 and a **Remove** button. Remove deletes the entry from the settings file
 itself — not just a flag on Roost's side — so removing it in Roost actually
-revokes it from Claude Code's point of view too.
+revokes it from Claude Code's point of view too. When the file can't be
+changed, Roost says so and keeps the rule on the list.
 
 ## 6. What is stored
 
 The rule's real, enforced copy lives in Claude Code's own settings file,
 which is outside Roost's database and was already readable by anyone with
 access to the project. Roost's own database keeps a second, display-only
-record of each rule it added — project path or "everywhere", the command
+record of each rule it added — project path, the command
 text, and when — so the Connections list can be shown without re-reading and
 re-parsing every settings file on every visit. That record is a pointer to
 what Claude Code already enforces, not a second grant: removing the settings

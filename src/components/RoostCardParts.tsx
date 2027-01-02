@@ -3,7 +3,7 @@ import { Box, Button, Checkbox, Menu, MenuItem } from "@mui/material";
 import Check from "@mui/icons-material/CheckRounded";
 import Close from "@mui/icons-material/CloseRounded";
 import Remove from "@mui/icons-material/RemoveRounded";
-import type { RoostCard, RoostHand, RoostProof, RoostPull, RoostRememberScope, RoostWork } from "../api";
+import type { RoostCard, RoostHand, RoostProof, RoostPull, RoostWork } from "../api";
 import { cssVar, typeScale } from "../design/tokens";
 import { duration } from "../ui/activityFeed";
 import { birdName, canOpen, yesWord } from "../ui/roost";
@@ -21,7 +21,7 @@ export interface CardDoes {
   onOpen: (w: RoostWork) => void;
   onAnswer: (w: RoostWork, yes: boolean) => void;
   /** Only where a command can also be remembered, such as the board. */
-  onRemember?: (w: RoostWork, scope: RoostRememberScope) => void;
+  onRemember?: (w: RoostWork) => void;
   onLink: (url: string) => void;
   /** Ends the session that Roost started. */
   onStop: (card: RoostCard) => void;
@@ -168,7 +168,7 @@ export function CardActions({ card, roomy = false, busy, onOpen, onAnswer, onRem
           app={wait!.work!.app!}
           busy={busy === wait!.work!.id}
           onAnswer={(y) => onAnswer(wait!.work!, y)}
-          onRemember={onRemember && ((scope) => onRemember(wait!.work!, scope))}
+          onRemember={onRemember && (() => onRemember(wait!.work!))}
         />
       )}
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, ml: yes ? 0 : -1, "& button": { minWidth: 0, px: 1, whiteSpace: "nowrap" } }}>
