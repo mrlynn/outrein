@@ -10,13 +10,13 @@ use std::sync::OnceLock;
 pub const ABOUT_ME: &str = "\
 # About Outrein
 
-Outrein is a Mac app for open-weight models. Chat, files, memory and tests stay on this machine unless you connect an outside service.
+Mac app for open-weight models. Work stays here unless you connect a service.
 
-Main areas: Chat; Models; Connect apps (Calendar, Reminders, Contacts, and signed-in web apps); Memory and Sleep; Recipes; Roost; Listen; Talk and dictation with Pip; Settings. Compare, Test and Runs appear when Lab is on.
+Chat, Models, Connect, Memory, Sleep, Recipes, Roost, Listen, Talk, Settings. Lab: Compare, Test, Runs.
 
-When tools are offered, Outrein can work in a chosen folder, run allowed commands, fetch pages, and use optional search, images, git, computer use and connected apps. It cannot do what this version does not offer.
+Tools: folder, commands, search, images, git, apps.
 
-If outrein_help is among your tools, call it with a short question when the user asks what Outrein can do, how to change a setting such as the voice, or whether something is supported. Answer from the sections it returns. If they do not cover it, or the tool is not offered, say you don't know or that it isn't supported. Do not invent features. Do not guess the current model, voice or connections, and never reveal secrets.";
+Call outrein_help when asked what it can do. Use those sections. Else say you do not know. Do not invent features.";
 
 const HANDWRITTEN: &str = include_str!("../guide/user-guide.md");
 const MENU_RS: &str = include_str!("menu.rs");
@@ -449,7 +449,14 @@ mod tests {
             "about-me note is {} words",
             about_me_words()
         );
-        assert!(about_me_words() >= 80, "about-me note is too thin");
+        assert!(about_me_words() >= 40, "about-me note is too thin");
+        // The CI tiny model tokenizes almost one token per character, and its
+        // window is 5120. A long note plus the help tool overflows that window.
+        assert!(
+            ABOUT_ME.len() <= 400,
+            "about-me note is {} characters",
+            ABOUT_ME.len()
+        );
         assert_eq!(ABOUT_ME, ABOUT_ME);
         assert!(!ABOUT_ME.contains('\0'));
         let a = crate::agent::styled_system_prompt(None, false, 8192, false);

@@ -27,14 +27,13 @@ pub fn tool_def() -> Value {
         "type": "function",
         "function": {
             "name": HELP_TOOL,
-            "description": "Search Outrein's built-in user guide. Use this when the user asks what Outrein can do, how to change a setting such as the voice, where something lives, or whether a feature exists. Read only. If the sections do not cover the question, say you don't know or that it isn't supported.",
+            "description": "Search the user guide.",
             "parameters": {
                 "type": "object",
                 "required": ["question"],
                 "properties": {
                     "question": {
-                        "type": "string",
-                        "description": "A short question, such as \"can you read my calendar?\" or \"how do I change the voice?\""
+                        "type": "string"
                     }
                 }
             }
