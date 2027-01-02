@@ -1,41 +1,95 @@
-import { useEffect, useState } from "react";
-import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
-import type { RoostAsk, RoostWork } from "../api";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Box, Button, Typography } from "@mui/material";
+import type { RoostAsk } from "../api";
 import { cssVar, radius, typeScale } from "../design/tokens";
 
 const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2, overflowWrap: "anywhere" } as const;
 /** A question can't be answered by a click that was meant for something else. */
 const READ_MS = 1000;
+/** On a narrow card, more lines than this wait behind "Show all". */
+const CARD_LINES = 16;
+const CARD_LETTERS = 28;
+const FOLDED_LINES = 10;
+
+/** Whether a command would push everything else off a card. */
+const tall = (command: string) => command.split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / CARD_LETTERS)), 0) > CARD_LINES;
+
+/** Where it is in the window, without animations such as a panel that slides in. */
+function spot(el: HTMLElement): string {
+  let [x, y] = [0, 0];
+  for (let at: HTMLElement | null = el; at; at = at.offsetParent as HTMLElement | null) {
+    x += at.offsetLeft;
+    y += at.offsetTop;
+  }
+  for (let at = el.parentElement; at; at = at.parentElement) {
+    x -= at.scrollLeft;
+    y -= at.scrollTop;
+  }
+  return `${x},${y}`;
+}
 
 /**
  * A command that another assistant asks about: all of it, and a yes or a no to
  * this one request. Give it the question's id as its key, so that a new
- * question starts anew.
+ * question starts anew. On a `card`, a long command starts folded, and can be
+ * allowed only once all of it is shown.
  */
-export function RoostAskBox({ ask, app, busy, onAnswer }: { ask: RoostAsk; app: string; busy: boolean; onAnswer: (yes: boolean) => void }) {
+export function RoostAskBox({ ask, app, busy, card = false, onAnswer }: { ask: RoostAsk; app: string; busy: boolean; card?: boolean; onAnswer: (yes: boolean) => void }) {
   const [ready, setReady] = useState(false);
   const [hint, setHint] = useState(false);
+  const [folded, setFolded] = useState(card && tall(ask.command));
+  // Counts up whenever the buttons may have come to lie under a still pointer, or more is to be read.
+  const [moves, setMoves] = useState(0);
+  const rest = () => {
+    setReady(false);
+    setMoves((n) => n + 1);
+  };
+  const unfold = () => {
+    setFolded(false);
+    rest();
+  };
+  const buttons = useRef<HTMLDivElement>(null);
+  const last = useRef<string | null>(null);
   useEffect(() => {
     const t = setTimeout(() => setReady(true), READ_MS);
     return () => clearTimeout(t);
+  }, [moves]);
+  // The list around it changes by itself: a card above goes, and this one moves up.
+  useLayoutEffect(() => {
+    const at = spot(buttons.current!);
+    if (last.current !== null && last.current !== at) rest();
+    last.current = at;
+  });
+  // Scrolling is the person's own doing.
+  useEffect(() => {
+    const scrolled = () => {
+      last.current = spot(buttons.current!);
+    };
+    document.addEventListener("scroll", scrolled, { capture: true, passive: true });
+    return () => document.removeEventListener("scroll", scrolled, { capture: true });
   }, []);
   return (
     <Box role="group" aria-label={`What ${app} asks`} sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 0.75 }}>
       <Box
         component="pre"
         aria-label="Command"
-        sx={{ m: 0, p: 1.25, borderRadius: `${radius.sm}px`, bgcolor: cssVar.fill2, color: cssVar.label, fontFamily: "var(--oh-mono, ui-monospace, monospace)", fontSize: typeScale.small, lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere", userSelect: "text" }}
+        sx={{ ...(folded && { maxHeight: `calc(${FOLDED_LINES * 1.5}em + 10px)`, overflow: "hidden" }), m: 0, p: 1.25, borderRadius: `${radius.sm}px`, bgcolor: cssVar.fill2, color: cssVar.label, fontFamily: "var(--oh-mono, ui-monospace, monospace)", fontSize: typeScale.small, lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere", userSelect: "text" }}
       >
         {ask.command}
       </Box>
+      {folded && (
+        <Button size="small" onClick={unfold} sx={{ alignSelf: "flex-start", ml: -1, px: 1 }}>
+          Show all
+        </Button>
+      )}
       <Typography sx={NOTE}>In {ask.folder || "a folder it didn't name"}</Typography>
       {ask.reason && <Typography sx={NOTE}>{`${app} says: “${ask.reason}”`}</Typography>}
       {ask.outside && <Typography sx={{ ...NOTE, color: cssVar.label }}>{`This runs outside the locked copy that ${app} works in. After a No, ${app} stops and waits for you.`}</Typography>}
-      <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.5 }}>
+      <Box ref={buttons} sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.5 }}>
         <Button
           size="small"
           variant="contained"
-          disabled={!ready || busy}
+          disabled={!ready || busy || folded}
           onClick={(e) => {
             // A key says yes too easily, when it was pressed for something else.
             if (e.detail === 0) setHint(true);
@@ -48,32 +102,9 @@ export function RoostAskBox({ ask, app, busy, onAnswer }: { ask: RoostAsk; app: 
           No
         </Button>
         <Typography role="status" sx={{ ...NOTE, ml: 0.5 }}>
-          {hint ? `Click Allow once to allow it. With the keyboard, answer in ${app} instead.` : ""}
+          {folded ? "Show all of it to allow it." : hint ? `Click Allow once to allow it. With the keyboard, answer in ${app} instead.` : ""}
         </Typography>
       </Box>
     </Box>
-  );
-}
-
-/** The same question on a card, which has no room for a whole command. */
-export function RoostAskButton({ work, busy, onAnswer }: { work: RoostWork; busy: boolean; onAnswer: (yes: boolean) => void }) {
-  const [open, setOpen] = useState(false);
-  const ask = work.ask;
-  if (!ask) return null;
-  return (
-    <>
-      <Button size="small" variant="contained" aria-label={`See the command: ${work.title}`} onClick={() => setOpen(true)}>
-        See the command
-      </Button>
-      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>{work.app} wants to run this command</DialogTitle>
-        <DialogContent>
-          <RoostAskBox key={ask.id} ask={ask} app={work.app!} busy={busy} onAnswer={onAnswer} />
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setOpen(false)}>Close</Button>
-        </DialogActions>
-      </Dialog>
-    </>
   );
 }

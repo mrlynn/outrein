@@ -206,6 +206,28 @@ export const ROOST_BOARD_ASKS: RoostBoard = {
   ],
 };
 
+/** Too long for a card, so it starts folded there. */
+export const ROOST_ASK_LONG: RoostWork = {
+  ...ROOST_ASK, id: "c8", title: "Seed list opens slowly", since: at(14, 12),
+  ask: {
+    id: "q8",
+    command: 'cd /Users/you/code/seed-catalog && npm run build\necho "--- size before ---"\nls -la dist/assets\necho "--- slow queries ---"\nsqlite3 dev.db "explain query plan select * from seeds where name like \'%bean%\'"\necho "--- index ---"\nsqlite3 dev.db "create index if not exists seeds_name on seeds (name)"\nnpm run bench -- --only seed-list\necho "--- clean up ---"\nnpm run clean -- --keep-latest 3\nrm -rf dist/old',
+    folder: "/Users/you/code/seed-catalog",
+    reason: "Measure the seed list with an index",
+    outside: false,
+  },
+};
+
+/** Commands that wait for a yes or a no, on their cards. */
+export const ROOST_BOARD_ANSWER: RoostBoard = {
+  ...ROOST_BOARD,
+  cards: [
+    ...ROOST_BOARD.cards.map((c) => (c.id === "you/seeds#31" ? { ...c, work: [ROOST_ASK] } : c)),
+    card({ id: "you/seeds#38", column: "working", title: "Seed list opens slowly", ...GARDEN, work: [ROOST_ASK_LONG], started: null }),
+    card({ id: "you/seeds#39", column: "checking", title: "Sort by sowing date", ...GARDEN, work: [ROOST_ASK_CODEX], by: [CODEX] }),
+  ],
+};
+
 /** Cards can go to the cloud, and one went. */
 export const ROOST_BOARD_HANDED: RoostBoard = {
   ...ROOST_BOARD,

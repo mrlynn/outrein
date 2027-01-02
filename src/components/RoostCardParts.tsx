@@ -9,7 +9,7 @@ import { duration } from "../ui/activityFeed";
 import { ago, birdName, canOpen, yesWord } from "../ui/roost";
 import { newPull, proof, pushed, waits } from "../ui/roostBoard";
 import { handedLine } from "../ui/roostHand";
-import { RoostAskButton } from "./RoostAsk";
+import { RoostAskBox } from "./RoostAsk";
 import { Step } from "./RoostNeeds";
 import { RoostToken } from "./RoostToken";
 
@@ -50,8 +50,9 @@ export function CardLine({ card, now }: { card: RoostCard; now: number }) {
   const steps = working.filter((w) => w.step);
   const quiet = card.work.find((w) => w.stage === "unheard");
   const going = working.find((w) => !w.step);
+  // The command itself is below, as it would run.
   const line =
-    wait?.detail ??
+    (wait?.work?.ask ? `${wait.work.app} wants to run this command` : wait?.detail) ??
     (going ? going.detail || "Working on it" : steps.length ? null : quiet?.endedAt ? `${quiet.app ?? "It"} was heard ${ago(quiet.endedAt, now)}` : card.pulls[0]?.detail);
   const since = wait ? wait.since : (going?.startedAt ?? null);
   const branch = pushed(card);
@@ -133,18 +134,23 @@ export function CardProof({ pull }: { pull: RoostPull }) {
   );
 }
 
-/** Answer it, go to the session, open the pull request, or make one. */
-export function CardActions({ card, busy, onOpen, onAnswer, onLink, onStop, onFix, canFix }: { card: RoostCard } & Omit<CardDoes, "now">) {
+/**
+ * Answer it, go to the session, open the pull request, or make one. With `roomy`,
+ * a long command is shown whole at once.
+ */
+export function CardActions({ card, roomy = false, busy, onOpen, onAnswer, onLink, onStop, onFix, canFix }: { card: RoostCard; roomy?: boolean } & Omit<CardDoes, "now">) {
   const wait = waits(card);
   const session = wait?.work ?? card.work.find((w) => w.stage === "working");
   const asks = wait?.asks;
   const pull = card.pulls.find((p) => p.asks && p.asks === asks) ?? card.pulls.find((p) => p.waiting) ?? card.pulls[0];
   const yes = wait?.work ? yesWord(wait.work) : null;
-  const ask = wait?.work?.ask ?? null;
+  const ask = wait?.work?.ask;
   const branch = pushed(card);
   if (!yes && !branch && !(session && canOpen(session)) && !(pull && card.column !== "done")) return null;
   return (
-      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, ml: yes || ask ? 0 : -1, "& button": { minWidth: 0, px: 1, whiteSpace: "nowrap" } }}>
+    <>
+      {ask && <RoostAskBox key={ask.id} card={!roomy} ask={ask} app={wait!.work!.app!} busy={busy === wait!.work!.id} onAnswer={(y) => onAnswer(wait!.work!, y)} />}
+      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, ml: yes ? 0 : -1, "& button": { minWidth: 0, px: 1, whiteSpace: "nowrap" } }}>
         {yes && (
           <Button size="small" variant="contained" disabled={busy === wait!.work!.id} onClick={() => onAnswer(wait!.work!, true)}>
             {yes}
@@ -155,7 +161,6 @@ export function CardActions({ card, busy, onOpen, onAnswer, onLink, onStop, onFi
             Deny
           </Button>
         )}
-        {ask && <RoostAskButton work={wait!.work!} busy={busy === wait!.work!.id} onAnswer={(y) => onAnswer(wait!.work!, y)} />}
         {session && canOpen(session) && (
           <Button size="small" onClick={() => onOpen(session)}>
             {session.action === "goTo" ? "Go to it" : "Open"}
@@ -182,6 +187,7 @@ export function CardActions({ card, busy, onOpen, onAnswer, onLink, onStop, onFi
           </Button>
         )}
       </Box>
+    </>
   );
 }
 
