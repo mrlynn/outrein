@@ -393,3 +393,5 @@ Other tools' part is in `outside_work` (migration 61), one row for each stretch 
 ## Initiative planning
 
 From the Board, open **Initiative plan** to import a GitHub parent and its packages, inspect accepted-revision dependency readiness, and preview local planning changes. [Usage, limits and package handoffs](roost-initiatives.md). Planning starts no work; initiative-aware launch enforcement follows in WP03.
+
+The Roost initiative that is building this feature is itself tracked this way, under [#289](https://github.com/mrlynn/outrein/issues/289). See [its work packages and milestones](roost-initiative.md) for the static structure; the parent issue stays the live source for status and dependencies.
