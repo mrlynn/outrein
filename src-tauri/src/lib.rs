@@ -4235,14 +4235,11 @@ async fn roost_remember_and_answer(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
     id: String,
-    scope: roost::answer::Scope,
 ) -> AppResult<()> {
     if window.label() != "main" {
         return Err(AppError::Other("Answer it in Roost.".into()));
     }
     let state = app.state::<AppState>();
-    let home =
-        dirs::home_dir().ok_or_else(|| AppError::Other("could not find the home folder".into()))?;
     let ask = roost::answer::open_ask(&id)
         .filter(|a| a.remember)
         .ok_or_else(|| {
@@ -4251,8 +4248,7 @@ async fn roost_remember_and_answer(
     {
         let now = chrono::Utc::now().timestamp_millis();
         let conn = state.db.lock().unwrap();
-        roost::answer::remember(&conn, scope, &ask.folder, &ask.command, &home, now)
-            .map_err(AppError::Other)?;
+        roost::answer::remember(&conn, &ask.folder, &ask.command, now).map_err(AppError::Other)?;
     }
     let (tool, session) = roost::answer::answer(&id, true)
         .await

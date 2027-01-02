@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Box, Button, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
-import { api, type ActivityNeed, type ActivityRecord, type Job, type RoostBoard as Board, type RoostCloud, type RoostCopy, type RoostPlan, type RoostRememberScope, type RoostTool, type RoostWork } from "../api";
+import { api, type ActivityNeed, type ActivityRecord, type Job, type RoostBoard as Board, type RoostCloud, type RoostCopy, type RoostPlan, type RoostTool, type RoostWork } from "../api";
 import { PipScene } from "../art/PipScene";
 import { RoostBranch } from "../art/RoostBranch";
 import { cssVar, layout, radius, typeScale } from "../design/tokens";
@@ -374,7 +374,7 @@ export function RoostView({
     }
   };
 
-  const remember = async (w: RoostWork, scope: RoostRememberScope) => {
+  const remember = async (w: RoostWork) => {
     setBusy(w.id);
     try {
       setMiss(null);
@@ -384,7 +384,7 @@ export function RoostView({
         setWork((cur) => (cur ?? []).map((x) => (x.id === w.id ? { ...x, ask: null, stage: "working", since: null } : x)));
         return;
       }
-      const missed = await api.roostRememberAndAnswer(w.ask!.id, scope).then(() => null, plain);
+      const missed = await api.roostRememberAndAnswer(w.ask!.id).then(() => null, plain);
       if (missed) setMiss(missed);
       else setNote(`Always allowed: ${w.title}`);
       if (view === "today") await look();
@@ -473,7 +473,7 @@ export function RoostView({
             </SectionHeader>
             <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0.75, borderRadius: `${radius.lg}px`, bgcolor: cssVar.elevated, boxShadow: cssVar.shadowCard }}>
               {shown.map((w) => (
-                <NeedRow key={w.id} work={w} now={now} busy={busy === w.id} onOpen={canOpen(w) ? () => open(w) : undefined} onAnswer={(yes) => void answer(w, yes)} onAsk={(yes) => void answer(w, yes)} onRemember={(scope) => void remember(w, scope)} />
+                <NeedRow key={w.id} work={w} now={now} busy={busy === w.id} onOpen={canOpen(w) ? () => open(w) : undefined} onAnswer={(yes) => void answer(w, yes)} onAsk={(yes) => void answer(w, yes)} onRemember={() => void remember(w)} />
               ))}
               {!shown.length && (
                 <Typography component="li" sx={{ ...NOTE, px: 1.5, py: 1.5 }}>

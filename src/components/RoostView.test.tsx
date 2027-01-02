@@ -14,7 +14,7 @@ const calls = {
   roostSetAlerts: vi.fn((_id: string, _on: boolean) => Promise.resolve()),
   roostSetAnswers: vi.fn((_id: string, _on: boolean) => Promise.resolve()),
   roostAnswer: vi.fn((_id: string, _yes: boolean) => Promise.resolve()),
-  roostRememberAndAnswer: vi.fn((_id: string, _scope: string) => Promise.resolve()),
+  roostRememberAndAnswer: vi.fn((_id: string) => Promise.resolve()),
   roostNotesFolder: vi.fn(() => Promise.resolve("/data/roost/notes")),
   roostProjects: vi.fn(() => Promise.resolve([] as Board["projects"])),
   roostHideProject: vi.fn((_id: string, _hidden: boolean) => Promise.resolve()),
@@ -319,11 +319,11 @@ describe("Roost", () => {
       expect(said.compareDocumentPosition(allow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
-    it("offers Always allow only for a command that can be remembered, and asks where", async () => {
+    it("offers Always allow only for a command that can be remembered, and asks once more", async () => {
       calls.roostFeed.mockResolvedValue([ROOST_ASK]);
       const { unmount } = render(<RoostView {...handlers()} />);
       await screen.findByRole("button", { name: "Allow once" });
-      // ROOST_ASK's command chains two commands with &&, so it can't be remembered.
+      // ROOST_ASK's command isn't a known check, so it can't be remembered.
       expect(screen.queryByRole("button", { name: "Always allow…" })).toBeNull();
       unmount();
 
@@ -333,8 +333,8 @@ describe("Roost", () => {
       await waitFor(() => expect(remember.disabled).toBe(false), { timeout: 2000 });
       await userEvent.click(remember);
       expect(screen.queryByRole("button", { name: "Always allow…" })).toBeNull();
-      await userEvent.click(screen.getByRole("button", { name: "This project" }));
-      expect(calls.roostRememberAndAnswer).toHaveBeenCalledWith(ROOST_ASK_REMEMBER.ask!.id, "project");
+      await userEvent.click(screen.getByRole("button", { name: "Always allow here" }));
+      expect(calls.roostRememberAndAnswer).toHaveBeenCalledWith(ROOST_ASK_REMEMBER.ask!.id);
       expect(await screen.findByText(`Always allowed: ${ROOST_ASK_REMEMBER.title}`)).toBeTruthy();
     });
   });

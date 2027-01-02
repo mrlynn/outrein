@@ -1,0 +1,1 @@
+- **Always allow in Roost is for known checks in one project.** It is offered only for test, lint, type check, format and build commands, and no longer for everywhere. It now also works in the copies cards work in. If a rule can't be removed, Roost says so and keeps it on the list. Rules made earlier hold until you remove them under **Connections**.

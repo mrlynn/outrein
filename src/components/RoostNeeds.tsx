@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, type RoostRememberScope, type RoostWork } from "../api";
+import { api, type RoostWork } from "../api";
 import { cssVar, radius, space, typeScale } from "../design/tokens";
 import { duration } from "../ui/activityFeed";
 import { ago, birdName, canOpen, midnight, needs, waited, yesWord } from "../ui/roost";
@@ -27,7 +27,7 @@ export const answered = (w: RoostWork, yes: boolean) =>
 /** Another tool's work is answered over there. */
 export const goToNeed = (w: RoostWork): Promise<void> => (w.link ? openUrl(w.link) : api.roostGoTo(w.source, w.session!));
 
-export function NeedRow({ work, now, busy, onOpen, onAnswer, onAsk, onRemember }: { work: RoostWork; now: number; busy: boolean; onOpen?: () => void; onAnswer: (yes: boolean) => void; /** Only in Roost itself. Without it, a command is answered over there. */ onAsk?: (yes: boolean) => void; onRemember?: (scope: RoostRememberScope) => void }) {
+export function NeedRow({ work, now, busy, onOpen, onAnswer, onAsk, onRemember }: { work: RoostWork; now: number; busy: boolean; onOpen?: () => void; onAnswer: (yes: boolean) => void; /** Only in Roost itself. Without it, a command is answered over there. */ onAsk?: (yes: boolean) => void; onRemember?: () => void }) {
   const time = waited(work, now);
   const yes = yesWord(work);
   const ask = onAsk ? work.ask : null;

@@ -803,13 +803,13 @@ export interface RoostAsk {
 }
 
 /** Where a remembered "Always allow" rule holds (roost/answer.rs). */
-export type RoostRememberScope = "project" | "everywhere";
 
 /** A rule Roost added to Claude Code's own settings, shown under Connections. */
 export interface RoostRemembered {
   id: string;
   command: string;
-  scope: RoostRememberScope;
+  /** "everywhere" isn't offered any more, but one made earlier still holds. */
+  scope: "project" | "everywhere";
   /** The project's folder; empty for "everywhere". */
   project: string;
   at: number;
@@ -4540,7 +4540,7 @@ export const api = {
   /** A yes or a no to the one request that `id` names. */
   roostAnswer: (id: string, yes: boolean) => invoke<void>("roost_answer", { id, yes }),
   /** Adds a rule for the command that `id` asks about, then answers yes. */
-  roostRememberAndAnswer: (id: string, scope: RoostRememberScope) => invoke<void>("roost_remember_and_answer", { id, scope }),
+  roostRememberAndAnswer: (id: string) => invoke<void>("roost_remember_and_answer", { id }),
   /** Every "Always allow" rule Roost has added. */
   roostRemembered: () => invoke<RoostRemembered[]>("roost_remembered"),
   /** Removes a rule, from Claude Code's own settings and from this list. */

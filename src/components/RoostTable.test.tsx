@@ -102,7 +102,7 @@ describe("Roost's table", () => {
     expect(mine.getByRole("button", { name: "Allow once" })).toBeTruthy();
   });
 
-  it("remembers a command from its row, in the scope that was chosen", async () => {
+  it("remembers a command from its row, after a second click", async () => {
     localStorage.setItem("oh.roostView", "table");
     calls.board.mockResolvedValue({ ...ROOST_BOARD_TABLE, cards: ROOST_BOARD_TABLE.cards.map((c) => (c.id === "you/seeds#31" ? { ...c, work: [ROOST_ASK_REMEMBER] } : c)) });
     render(<RoostView {...handlers()} />);
@@ -110,8 +110,8 @@ describe("Roost's table", () => {
     const always = within(row("New database layout")).getByRole<HTMLButtonElement>("button", { name: "Always allow…" });
     await vi.waitFor(() => expect(always.disabled).toBe(false), { timeout: 2000 });
     await userEvent.click(always);
-    await userEvent.click(within(row("New database layout")).getByRole("button", { name: "This project" }));
-    expect(calls.remember).toHaveBeenCalledWith(ROOST_ASK_REMEMBER.ask!.id, "project");
+    await userEvent.click(within(row("New database layout")).getByRole("button", { name: "Always allow here" }));
+    expect(calls.remember).toHaveBeenCalledWith(ROOST_ASK_REMEMBER.ask!.id);
   });
 
   it("doesn't call a finished card untested when nobody knows", () => {
