@@ -4,7 +4,7 @@ Outrein can answer questions about its own features, such as "Can you read my ca
 
 ## What the model sees
 
-Every chat gets a short **About Outrein** note. It stays the same from turn to turn, so the prompt cache can keep it. The note tells the model the main areas of the app, and to look details up rather than invent them.
+Every chat gets a short **About Outrein** note. It stays the same from turn to turn, so the prompt cache can keep it. The note tells the model to look details up with `outrein_help` rather than invent them.
 
 When tools are on, the model also gets **`outrein_help`**. That tool searches the bundled guide and returns the best two or three sections, with their titles. It is read-only and starts at Allow.
 

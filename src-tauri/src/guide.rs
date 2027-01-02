@@ -12,11 +12,7 @@ pub const ABOUT_ME: &str = "\
 
 Mac app for open-weight models. Work stays here unless you connect a service.
 
-Chat, Models, Connect, Memory, Sleep, Recipes, Roost, Listen, Talk, Settings. Lab: Compare, Test, Runs.
-
-Tools: folder, commands, search, images, git, apps.
-
-Call outrein_help when asked what it can do. Use those sections. Else say you do not know. Do not invent features.";
+Call outrein_help when asked what it can do. Use those sections. Else say you do not know. Do not invent features. Ask the guide for details.";
 
 const HANDWRITTEN: &str = include_str!("../guide/user-guide.md");
 const MENU_RS: &str = include_str!("menu.rs");
@@ -451,9 +447,9 @@ mod tests {
         );
         assert!(about_me_words() >= 40, "about-me note is too thin");
         // The CI tiny model tokenizes almost one token per character, and its
-        // window is 5120. A long note plus the help tool overflows that window.
+        // window is 5120. A long note overflows that window on the recovery turn.
         assert!(
-            ABOUT_ME.len() <= 400,
+            ABOUT_ME.len() <= 240,
             "about-me note is {} characters",
             ABOUT_ME.len()
         );
