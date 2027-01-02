@@ -330,10 +330,17 @@ async fn answer_with_model(
     for q in &suite.questions {
         let hits = search_text(&q.question);
         let guide = format_hits(&q.question, &hits);
+        let live = if q.kind == "status" {
+            let conn = state.db.lock().unwrap();
+            format!("\n\n{}", crate::status::report(&conn, &state.mcp, model))
+        } else {
+            String::new()
+        };
         let prompt = format!(
-            "{}\n\n{}\n\nQuestion: {}\nAnswer in one or two sentences. If the guide does not support the feature, say it is not supported or that you don't know.",
+            "{}\n\n{}{}\n\nQuestion: {}\nAnswer in one or two sentences. If the guide does not support the feature, say it is not supported or that you don't know.",
             crate::guide::ABOUT_ME,
             guide,
+            live,
             q.question
         );
         let reply = complete_once(state, model, &prompt).await?;

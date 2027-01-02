@@ -12,7 +12,7 @@ pub const ABOUT_ME: &str = "\
 
 Mac app for open-weight models. Work stays here unless you connect a service.
 
-Call outrein_help when asked what it can do. Use those sections. Else say you do not know. Do not invent features. Ask the guide for details.";
+Call outrein_help for features. Call outrein_status for the live model, memory, apps and voice. Else say you do not know. Do not invent them.";
 
 const HANDWRITTEN: &str = include_str!("../guide/user-guide.md");
 const MENU_RS: &str = include_str!("menu.rs");
@@ -190,6 +190,10 @@ fn generated_tools() -> Section {
             crate::help::HELP_TOOL,
             "Search this guide for how Outrein works. Read only.",
         ),
+        (
+            crate::status::STATUS_TOOL,
+            "Read the model, memory, connections and voice in use. Read only.",
+        ),
     ];
     for (name, description) in extras {
         body.push_str(&format!("- `{name}`: {description}\n"));
@@ -299,6 +303,7 @@ pub fn user_visible_tools() -> Vec<String> {
             crate::memory::REMEMBER_TOOL,
             crate::imageops::TRANSFORM_TOOL,
             crate::help::HELP_TOOL,
+            crate::status::STATUS_TOOL,
         ]
         .into_iter()
         .map(str::to_string),
@@ -462,6 +467,8 @@ mod tests {
         let short = crate::agent::styled_system_prompt(Some("/tmp/ws"), false, 4096, true);
         assert!(short.contains(ABOUT_ME));
         assert!(!ABOUT_ME.to_lowercase().contains("docs/plan-"));
+        assert!(ABOUT_ME.contains("outrein_help"));
+        assert!(ABOUT_ME.contains("outrein_status"));
     }
 
     #[test]
@@ -473,6 +480,7 @@ mod tests {
             "talk",
             "not-supported",
             "help",
+            "status",
             "generated-tools",
             "generated-settings",
             "generated-shortcuts",

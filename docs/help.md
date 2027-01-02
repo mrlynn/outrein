@@ -8,6 +8,8 @@ Every chat gets a short **About Outrein** note. It stays the same from turn to t
 
 When tools are on, the model also gets **`outrein_help`**. That tool searches the bundled guide and returns the best two or three sections, with their titles. It is read-only and starts at Allow.
 
+The model also gets **`outrein_status`**. That tool answers what model the chat is on, whether memory is on, what is connected, and which Talk model is in use. It reads the current settings and reports names, on or off, and counts. It is read-only and starts at Allow.
+
 If the guide does not cover the question, the model is told to say it does not know, or that the feature is not supported.
 
 ## The guide
@@ -20,7 +22,7 @@ The internal `docs/` plans and evidence files are not given to the model.
 
 ## Live state
 
-This version's guide describes what Outrein can do. It does not report the model, voice or connections in use right now. Those answers belong to a later live-state tool.
+The guide describes what Outrein can do. `outrein_status` reports what is on right now: the chat model, memory, connections, model servers, web search, and the Talk model. It never includes keys, tokens, addresses, file contents, memory text, or personal notes. The read-aloud voice is chosen in Settings and is not stored with the chat, so the tool does not name that voice.
 
 ## Prove
 
@@ -28,8 +30,8 @@ This version's guide describes what Outrein can do. It does not report the model
 outrein prove --suite help --out ~/outrein-prove-help
 ```
 
-This scores whether `outrein_help` returns the right sections for about 30 questions, including a few about features that do not exist. Pass `--models` when a local model is available, to also score the model's answers.
+This scores whether `outrein_help` returns the right sections for about 30 questions, including a few about features that do not exist and a few that ask for live state. Those live-state questions should land on the status section, which tells the model to call `outrein_status`. Pass `--models` when a local model is available, to also score the model's answers.
 
 ## Privacy
 
-The guide and the help search stay on this Mac. The tool does not read your chats or files.
+The guide, the help search and the status report stay on this Mac. They do not read your chats or files. The status report does not include secrets or personal notes.
