@@ -60,13 +60,19 @@ const pull = (w: Parameters<typeof work>[0]) =>
 /** A command of Claude Code's that can be answered in Roost. */
 export const ROOST_ASK: RoostWork = claude({
   id: "c1", title: "Session in seed-catalog", detail: "Run npm run migrate -- --dry-run", stage: "waiting", ...GARDEN, startedAt: at(12, 40), since: at(14, 2), action: "goTo",
-  ask: { id: "q1", command: "npm run migrate -- --dry-run &&\n  git diff --stat", folder: "/Users/you/code/seed-catalog", reason: "Check what the migration would change", outside: false },
+  ask: { id: "q1", command: "npm run migrate -- --dry-run &&\n  git diff --stat", folder: "/Users/you/code/seed-catalog", reason: "Check what the migration would change", outside: false, remember: false },
+});
+
+/** One whose exact command can also be remembered as "Always allow". */
+export const ROOST_ASK_REMEMBER: RoostWork = claude({
+  id: "c2", title: "Session in seed-catalog", detail: "Run npm test", stage: "waiting", ...GARDEN, startedAt: at(12, 40), since: at(14, 2), action: "goTo",
+  ask: { id: "q2", command: "npm test", folder: "/Users/you/code/seed-catalog", reason: "Check the change", outside: false, remember: true },
 });
 
 /** One of Codex's, in work that was started from a card. */
 export const ROOST_ASK_CODEX: RoostWork = {
   ...ROOST_ASK, id: "x9", source: "codex", app: "Codex", title: "Faster search", detail: "Run git push", since: at(14, 5),
-  ask: { id: "q9", command: "/bin/zsh -lc 'git push -u origin roost/faster-search'", folder: "/Users/you/code/seed-catalog-copies/faster-search", reason: "May I push the branch?", outside: true },
+  ask: { id: "q9", command: "/bin/zsh -lc 'git push -u origin roost/faster-search'", folder: "/Users/you/code/seed-catalog-copies/faster-search", reason: "May I push the branch?", outside: true, remember: false },
 };
 
 /** The same day with Claude Code, Codex and GitHub shown. */
@@ -216,6 +222,7 @@ export const ROOST_ASK_LONG: RoostWork = {
     folder: "/Users/you/code/seed-catalog",
     reason: "Measure the seed list with an index",
     outside: false,
+    remember: false,
   },
 };
 

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoostBoard as Board, RoostTool } from "../api";
 import { EMPTY_FEED } from "../ui/activityFeed";
-import { ROOST_ASK, ROOST_ASK_CODEX, ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS_ANSWERS, ROOST_TOOLS_MIXED, ROOST_TOOLS_NEW, ROOST_WORK } from "../ui/roostFixture";
+import { ROOST_ASK, ROOST_ASK_CODEX, ROOST_ASK_REMEMBER, ROOST_NOW, ROOST_OUTSIDE, ROOST_TOOLS_ANSWERS, ROOST_TOOLS_MIXED, ROOST_TOOLS_NEW, ROOST_WORK } from "../ui/roostFixture";
 
 const calls = {
   roostFeed: vi.fn(),
@@ -14,6 +14,7 @@ const calls = {
   roostSetAlerts: vi.fn((_id: string, _on: boolean) => Promise.resolve()),
   roostSetAnswers: vi.fn((_id: string, _on: boolean) => Promise.resolve()),
   roostAnswer: vi.fn((_id: string, _yes: boolean) => Promise.resolve()),
+  roostRememberAndAnswer: vi.fn((_id: string, _scope: string) => Promise.resolve()),
   roostNotesFolder: vi.fn(() => Promise.resolve("/data/roost/notes")),
   roostProjects: vi.fn(() => Promise.resolve([] as Board["projects"])),
   roostHideProject: vi.fn((_id: string, _hidden: boolean) => Promise.resolve()),
@@ -311,6 +312,25 @@ describe("Roost", () => {
       const said = await screen.findByText(/outside the locked copy that Codex works in/);
       const allow = screen.getByRole("button", { name: "Allow once" });
       expect(said.compareDocumentPosition(allow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it("offers Always allow only for a command that can be remembered, and asks where", async () => {
+      calls.roostFeed.mockResolvedValue([ROOST_ASK]);
+      const { unmount } = render(<RoostView {...handlers()} />);
+      await screen.findByRole("button", { name: "Allow once" });
+      // ROOST_ASK's command chains two commands with &&, so it can't be remembered.
+      expect(screen.queryByRole("button", { name: "Always allow…" })).toBeNull();
+      unmount();
+
+      calls.roostFeed.mockResolvedValue([ROOST_ASK_REMEMBER]);
+      render(<RoostView {...handlers()} />);
+      const remember = await screen.findByRole<HTMLButtonElement>("button", { name: "Always allow…" });
+      await waitFor(() => expect(remember.disabled).toBe(false), { timeout: 2000 });
+      await userEvent.click(remember);
+      expect(screen.queryByRole("button", { name: "Always allow…" })).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "This project" }));
+      expect(calls.roostRememberAndAnswer).toHaveBeenCalledWith(ROOST_ASK_REMEMBER.ask!.id, "project");
+      expect(await screen.findByText(`Always allowed: ${ROOST_ASK_REMEMBER.title}`)).toBeTruthy();
     });
   });
 });

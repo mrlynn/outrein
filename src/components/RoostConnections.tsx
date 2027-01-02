@@ -5,6 +5,7 @@ import { cssVar, radius, typeScale } from "../design/tokens";
 import { notifyEnabled } from "../notify";
 import { NOTE_EXAMPLE, noteInstructions } from "../ui/roostNotes";
 import { ErrorState, SectionHeader } from "./design";
+import { RoostAlwaysAllow } from "./RoostAlwaysAllow";
 import { RoostClouds } from "./RoostHand";
 import { RoostCopies } from "./RoostCopies";
 import { Page } from "./learn";
@@ -206,6 +207,7 @@ export function RoostConnections({ tools, busy, error, choose, tell, answers, he
         )}
         <RoostClouds fixture={clouds} github={tools.some((t) => t.id === "github" && t.choice === "on")} />
         <Projects fixture={projects} />
+        <RoostAlwaysAllow />
         <RoostCopies fixture={copies} />
         <Box component="section" aria-label="Add another tool">
           <SectionHeader>Add another tool</SectionHeader>
