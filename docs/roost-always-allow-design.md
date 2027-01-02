@@ -54,8 +54,8 @@ Always allow is offered only for a command that:
   edit, an MCP tool call, a plan, a sandbox-escape request, an oversized
   command, or one with odd whitespace (the existing `whole()` / `message()`
   filters in `answer.rs`);
-- contains no shell chaining or substitution: `&&`, `;`, `|`, `` ` ``,
-  `$(`, or a newline followed by another command. A remembered rule has to
+- contains no shell chaining, substitution or wildcard: `&`, `;`, `|`, `` ` ``,
+  `$(`, `*` (Claude Code reads it as "anything"), or a newline followed by another command. A remembered rule has to
   match one literal command exactly; a rule that could also be satisfied by
   a different, more dangerous command defeats the point of showing the exact
   text;

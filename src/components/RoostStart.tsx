@@ -7,6 +7,7 @@ import { ErrorState } from "./design";
 
 const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2 } as const;
 const FOR = { build: "", test: " to test it", review: " to review it", fix: " to fix it" } as const;
+const FURTHER = { build: "open a pull request", fix: "push to the pull request", test: "comment on the pull request", review: "comment on the pull request" } as const;
 const plain = (e: unknown) => String(e).replace(/^Error: /, "");
 
 /** What each may do by itself. These are the person's decisions (roost/start.rs). */
@@ -17,7 +18,7 @@ function Limits({ tool, job }: { tool: RoostStarter; job: RoostStartJob }) {
       <>
         <li>It changes files and runs commands by itself. Codex locks those commands in: they can write only in the copy and where temporary files go, and have no internet.</li>
         <li>
-          It asks you before it goes further, such as to install something{makes ? ", commit" : ""} or {{ build: "open a pull request", fix: "push to the pull request", test: "comment on the pull request", review: "comment on the pull request" }[job]}.
+          It asks you before it goes further, such as to install something{makes ? ", commit" : ""} or {FURTHER[job]}.
           {!makes && " The comment comes from your GitHub account."}
         </li>
         <li>It can read your other files too. Commands and connected tools you always allow in Codex run without asking, also outside the copy.</li>
@@ -26,12 +27,12 @@ function Limits({ tool, job }: { tool: RoostStarter; job: RoostStartJob }) {
   }
   return (
     <>
-      {makes ? (
-        <li>It changes files there by itself, and asks you before it runs a command, {job === "fix" ? "pushes to the pull request or comments there" : "pushes or opens a pull request"}.</li>
-      ) : (
-        <li>It can write files there by itself, and asks you before it runs a command or comments on the pull request. The comment comes from your GitHub account.</li>
-      )}
-      <li>Commands you already allow in Claude Code, and simple ones that make or move files there, run without asking.</li>
+      <li>It changes files and runs commands by itself. Claude Code locks those commands in: they can write only in the copy and a temporary folder, and have no internet.</li>
+      <li>
+        It asks you before a command goes further, such as to install something{makes ? ", commit" : ""} or {FURTHER[job]}.
+        {!makes && " The comment comes from your GitHub account."}
+      </li>
+      <li>It can read most of your other files too. Commands you always allow in Claude Code run without asking, also outside the copy.</li>
     </>
   );
 }

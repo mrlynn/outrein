@@ -207,17 +207,21 @@ fn result_of(out: &std::process::Output, args: &[&str]) -> Result<String, String
     }
 }
 
+/// The `.git` folder that a repository shares with all its copies.
+pub fn shared_dir(dir: &Path) -> Result<String, String> {
+    git(
+        dir,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )
+}
+
 pub fn info(dir: &Path) -> GitInfo {
     let Ok(root) = git(dir, &["rev-parse", "--show-toplevel"]) else {
         return GitInfo::default();
     };
     let branch = git(dir, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok();
     let git_dir = git(dir, &["rev-parse", "--path-format=absolute", "--git-dir"]).ok();
-    let common = git(
-        dir,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    )
-    .ok();
+    let common = shared_dir(dir).ok();
     let is_worktree = matches!((&git_dir, &common), (Some(a), Some(b)) if a != b);
     let main_root = if is_worktree {
         common

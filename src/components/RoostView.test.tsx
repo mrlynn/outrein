@@ -305,8 +305,13 @@ describe("Roost", () => {
       calls.roostFeed.mockResolvedValue([ROOST_ASK]);
       const { unmount } = render(<RoostView {...handlers()} />);
       await screen.findByRole("button", { name: "Allow once" });
-      expect(screen.queryByText(/outside the locked copy/)).toBeNull();
+      expect(screen.queryByText(/runs outside/)).toBeNull();
       unmount();
+      calls.roostFeed.mockResolvedValue([{ ...ROOST_ASK, ask: { ...ROOST_ASK.ask!, outside: true } }]);
+      const claude = render(<RoostView {...handlers()} />);
+      await screen.findByText(/runs outside Claude Code's lock/);
+      expect(screen.queryByText(/stops and waits/)).toBeNull();
+      claude.unmount();
       calls.roostFeed.mockResolvedValue([ROOST_ASK_CODEX]);
       render(<RoostView {...handlers()} />);
       const said = await screen.findByText(/outside the locked copy that Codex works in/);
