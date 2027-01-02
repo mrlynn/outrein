@@ -260,3 +260,21 @@ export const ROOST_BOARD_LIVE: RoostBoard = {
     }),
   ],
 };
+
+/** The same work, with a command that can be answered in its row. */
+export const ROOST_BOARD_TABLE: RoostBoard = {
+  ...ROOST_BOARD_LIVE,
+  cards: ROOST_BOARD_LIVE.cards.map((c) => (c.id === "you/seeds#31" ? { ...c, work: [{ ...ROOST_ASK, branch: "31-new-database-layout" }] } : c)),
+};
+
+/** Several hundred cards. */
+export const ROOST_BOARD_MANY: RoostBoard = {
+  ...ROOST_BOARD_TABLE,
+  cards: [
+    ...ROOST_BOARD_TABLE.cards,
+    ...Array.from({ length: 400 }, (_, i) => {
+      const from = ROOST_BOARD_TABLE.cards.filter((c) => c.number !== null && !c.work.length)[i % 8];
+      return { ...from, id: `you/seeds#${500 + i}`, number: 500 + i, title: `${from.title}, part ${i + 1}` };
+    }),
+  ],
+};

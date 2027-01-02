@@ -224,7 +224,11 @@ function Today({ work, now, picked, onOpen, onOpenProject }: { work: RoostWork[]
 const NO_TOOLS: RoostTool[] = [];
 
 const VIEW_KEY = "oh.roostView";
-type View = "today" | "board";
+type View = "today" | "board" | "table";
+const savedView = (): View => {
+  const saved = localStorage.getItem(VIEW_KEY);
+  return saved === "board" || saved === "table" ? saved : "today";
+};
 
 function ViewSwitch({ value, onChange }: { value: View; onChange: (view: View) => void }) {
   return (
@@ -238,6 +242,7 @@ function ViewSwitch({ value, onChange }: { value: View; onChange: (view: View) =
     >
       <ToggleButton value="today">Today</ToggleButton>
       <ToggleButton value="board">Board</ToggleButton>
+      <ToggleButton value="table">Table</ToggleButton>
     </ToggleButtonGroup>
   );
 }
@@ -255,6 +260,7 @@ export function RoostView({
   active = true,
   openConnections = false,
   board,
+  table = false,
   openCard,
   plan,
   hand,
@@ -274,6 +280,8 @@ export function RoostView({
   openConnections?: boolean;
   /** Starts on the board, with these cards. For previews. */
   board?: Board;
+  /** Shows those cards as a table. */
+  table?: boolean;
   openCard?: string;
   /** Opens the board with this Start screen. For previews. */
   plan?: RoostPlan;
@@ -293,7 +301,7 @@ export function RoostView({
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [picked, setPicked] = useState<string | null>(null);
   const [all, setAll] = useState(false);
-  const [view, setView] = useState<View>(() => (board || (!fixture && localStorage.getItem(VIEW_KEY) === "board") ? "board" : "today"));
+  const [view, setView] = useState<View>(() => (board ? (table ? "table" : "board") : fixture ? "today" : savedView()));
   const [initiative, setInitiative] = useState(false);
   const [connections, setConnections] = useState(openConnections);
   const [error, setError] = useState<string | null>(null);
@@ -317,7 +325,7 @@ export function RoostView({
   }, [fixture]);
 
   useEffect(() => {
-    if (fixture || !active || all || view === "board") return;
+    if (fixture || !active || all || view !== "today") return;
     void look();
     void api.activitySeen().catch(() => {});
     const t = setInterval(() => void look(), 1500);
@@ -383,9 +391,9 @@ export function RoostView({
       }}
     />
   );
-  if (view === "board") {
+  if (view !== "today") {
     return (
-      <RoostBoard fixture={board} openCard={openCard} plan={plan} hand={hand} at={at} active={active} views={views} problem={error ?? miss} note={note} busy={busy} onOpen={open} onAnswer={answer} onConnections={() => setConnections(true)}>
+      <RoostBoard table={view === "table"} fixture={board} openCard={openCard} plan={plan} hand={hand} at={at} active={active} views={views} problem={error ?? miss} note={note} busy={busy} onOpen={open} onAnswer={answer} onConnections={() => setConnections(true)}>
         {!fixture && <Button onClick={() => setInitiative(true)}>Initiative plan</Button>}
         <RoostToolsAsk {...shows} />
         <RoostToolsLines {...shows} heard={heard} onMore={() => setConnections(true)} />

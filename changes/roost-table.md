@@ -1,0 +1,1 @@
+- **Roost as a table.** **Table**, beside **Today** and **Board**, lists every card in a row of its own, with its stage, what goes on now, its last activity, who builds, tests and reviews it, its pull request and its branch. Branches without a card are there too. Click a column's name to sort by it. Filters, search and the side panel are the same as on the board.
