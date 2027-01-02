@@ -40,6 +40,7 @@ enum Look {
     Them,
     /// It has no passcode, so nobody was asked. The feather and the phone's
     /// own key still stand.
+    #[cfg_attr(desktop, allow(dead_code))]
     NoPasscode,
     NotThem,
 }
