@@ -175,7 +175,9 @@ export interface Card {
   needs: {
     text: string;
     since: number | null;
-    command: { text: string; folder: string; reason: string; outside: boolean } | null;
+    command: Command | null;
+    /** What this phone just answered, until the Mac shows what came of it. */
+    answered?: "yes" | "no";
     /** The chat to answer it in, when it is Outrein's own. */
     chat: string | null;
     link: string | null;
@@ -183,6 +185,16 @@ export interface Card {
   doing: { text: string; step: string; at: number | null }[];
   pulls: { number: number; link: string; text: string; test: Proof | null; review: Proof | null }[];
   last: { text: string; at: number } | null;
+}
+
+/** What Claude Code or Codex wants to run. All of it. */
+export interface Command {
+  text: string;
+  folder: string;
+  reason: string;
+  outside: boolean;
+  /** The question to answer. Nothing when this phone may not. */
+  ask?: string | null;
 }
 
 /** `old` is about an older commit. */
@@ -246,6 +258,8 @@ export interface Link {
   stop(chatId: string): void;
   /** Whether Roost is on screen. Only then the Mac sends it. */
   watch(on: boolean): void;
+  /** Yes, this once, or no, to the command with this `ask`. Call `confirm` before a yes. */
+  command(ask: string, yes: boolean): void;
   /** Moves a card of Roost to Ready, or back to Ideas. It starts nothing. */
   ready(cardId: string, ready: boolean): void;
   /** The person has seen the trouble. */

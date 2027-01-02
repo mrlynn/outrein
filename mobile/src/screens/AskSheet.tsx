@@ -43,7 +43,7 @@ export function AskSheet({ ask, onClose, onAnswered }: { ask: Ask | null; onClos
   );
 }
 
-const featherWidth = () => Math.min(330, window.innerWidth - 56);
+export const featherWidth = () => Math.min(330, window.innerWidth - 56);
 
 /** Files Pip wants to write. The feather waits until each one has been opened. */
 function Edits({ ask, files, confirm, onYes }: { ask: Ask; files: FileChange[]; confirm: () => Promise<boolean>; onYes: (picked?: string[]) => void }) {

@@ -913,6 +913,7 @@ pub fn sensible(what: &Request) -> bool {
         Request::Sound {
             id: sound, text, ..
         } => id(sound) && !text.trim().is_empty() && text.chars().count() <= BREATH,
+        Request::Command { id: ask, .. } => id(ask),
         Request::Ready { card, .. } => id(card),
         Request::Ping | Request::Choices | Request::Roost { .. } => true,
     }

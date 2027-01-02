@@ -68,7 +68,7 @@ OUTREIN_PHONE_LINK=/tmp/phone-link.txt cargo test --manifest-path src-tauri/Carg
 
 Set `OUTREIN_PHONE_VOICE` to a folder with a copy of `voice` from Outrein’s data folder to hear the natural voice.
 
-What a phone can ask for is all in `phone-link/src/proto.rs`. A phone can pick who answers in a chat, but never a cloud model. There is no message for "always allow", a setting or a folder, so a changed app can't ask for one either. Nor is there one to answer Claude Code or Codex, or to start them: Roost on the phone shows what they ask, and the Mac answers.
+What a phone can ask for is all in `phone-link/src/proto.rs`. A phone can pick who answers in a chat, but never a cloud model. There is no message for "always allow", a setting or a folder, so a changed app can't ask for one either. Nor is there one to start Claude Code or Codex. It can say yes once or no to a command they ask about, by the id of that one question, which the Mac sends only while the person lets phones answer (`src-tauri/src/phone/roost.rs`).
 
 ## Dictate, and listen
 

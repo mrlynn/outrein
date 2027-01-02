@@ -1,0 +1,1 @@
+- **Answer Claude Code and Codex from your phone.** See the whole command, hold the feather to allow it once, or say no. It is off until you turn it on in Roost, under **Connections**, which also lists what your phones answered.

@@ -16,20 +16,54 @@ use tauri::{Emitter, Manager, State};
 
 /// When the person last showed the phone it was them. Good for one yes.
 #[derive(Default)]
-struct Shown(Mutex<Option<Instant>>);
+struct Shown(Mutex<Option<(Instant, Look)>>);
 
 /// Long enough for the feather to lift after Face ID.
 const SHOWN_FOR: Duration = Duration::from_secs(30);
 
 impl Shown {
-    fn set(&self) {
-        *self.0.lock().unwrap() = Some(Instant::now());
+    fn set(&self, look: Look) {
+        *self.0.lock().unwrap() = Some((Instant::now(), look));
     }
 
-    fn take(&self) -> bool {
-        let at = self.0.lock().unwrap().take();
-        at.is_some_and(|at| at.elapsed() < SHOWN_FOR)
+    /// Whether the last look lets this through. It is used up either way.
+    fn take(&self, what: &Request) -> bool {
+        let last = self.0.lock().unwrap().take();
+        let last = last.filter(|(at, _)| at.elapsed() < SHOWN_FOR);
+        last.is_some_and(|(_, look)| look.allows(what))
     }
+}
+
+/// What the phone said about who holds it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Look {
+    Them,
+    /// It has no passcode, so nobody was asked. The feather and the phone's
+    /// own key still stand.
+    NoPasscode,
+    NotThem,
+}
+
+impl Look {
+    /// A command of Claude Code's or Codex's may reach further than Pip's, so
+    /// a phone that anyone can open doesn't allow one (docs/roost.md).
+    fn allows(self, what: &Request) -> bool {
+        match self {
+            Self::Them => true,
+            Self::NoPasscode => !matches!(what, Request::Command { .. }),
+            Self::NotThem => false,
+        }
+    }
+}
+
+/// Whether a request needs a look at the person first.
+fn is_yes(what: &Request) -> bool {
+    matches!(
+        what,
+        Request::Answer { yes: true, .. }
+            | Request::Apply { .. }
+            | Request::Command { yes: true, .. }
+    )
 }
 
 type Link<'a> = State<'a, Arc<Keeper>>;
@@ -159,14 +193,12 @@ async fn shared_drop(id: String) -> Result<(), String> {
 async fn link_person(app: tauri::AppHandle, shown: State<'_, Shown>) -> Result<bool, String> {
     let them = tauri::async_runtime::spawn_blocking(move || is_them(&app));
     let them = them.await.map_err(|e| e.to_string())?;
-    if them {
-        shown.set();
-    }
-    Ok(them)
+    shown.set(them);
+    Ok(them != Look::NotThem)
 }
 
 #[cfg(mobile)]
-fn is_them(app: &tauri::AppHandle) -> bool {
+fn is_them(app: &tauri::AppHandle) -> Look {
     use tauri::plugin::mobile::PluginInvokeError::InvokeRejected;
     use tauri_plugin_biometric::{AuthOptions, BiometricExt, Error};
 
@@ -179,27 +211,29 @@ fn is_them(app: &tauri::AppHandle) -> bool {
         .biometric()
         .authenticate("Allow this on your Mac".into(), options)
     {
-        Ok(()) => true,
-        // A phone without a passcode has nothing to ask for. The feather and
-        // the phone's own key still stand.
-        Err(Error::PluginInvoke(InvokeRejected(e))) => e.code.as_deref() == Some("passcodeNotSet"),
-        Err(_) => false,
+        Ok(()) => Look::Them,
+        Err(Error::PluginInvoke(InvokeRejected(e)))
+            if e.code.as_deref() == Some("passcodeNotSet") =>
+        {
+            Look::NoPasscode
+        }
+        Err(_) => Look::NotThem,
     }
 }
 
 #[cfg(not(mobile))]
-fn is_them(_: &tauri::AppHandle) -> bool {
-    true
+fn is_them(_: &tauri::AppHandle) -> Look {
+    Look::Them
 }
 
 #[tauri::command]
 async fn link_please(link: Link<'_>, shown: State<'_, Shown>, what: Request) -> Result<(), String> {
-    let yes = matches!(
-        what,
-        Request::Answer { yes: true, .. } | Request::Apply { .. }
-    );
-    if yes && !shown.take() {
-        return Err("Hold the feather again, so Pip knows it is you.".into());
+    if is_yes(&what) && !shown.take(&what) {
+        return Err(match &what {
+            Request::Command { .. } => "That needs Face ID, a fingerprint or a passcode on this phone. Set one up, then hold the feather again.",
+            _ => "Hold the feather again, so Pip knows it is you.",
+        }
+        .into());
     }
     link.please(what).await
 }
@@ -256,14 +290,43 @@ pub fn run() {
 mod tests {
     use super::*;
 
+    fn yes() -> Request {
+        Request::Answer {
+            id: "a".into(),
+            yes: true,
+        }
+    }
+
+    fn command(yes: bool) -> Request {
+        Request::Command {
+            id: "a".into(),
+            yes,
+        }
+    }
+
     #[test]
     fn one_look_is_good_for_one_yes() {
         let shown = Shown::default();
-        assert!(!shown.take());
-        shown.set();
-        assert!(shown.take());
-        assert!(!shown.take());
-        *shown.0.lock().unwrap() = Instant::now().checked_sub(SHOWN_FOR);
-        assert!(!shown.take());
+        assert!(!shown.take(&yes()));
+        shown.set(Look::Them);
+        assert!(shown.take(&yes()));
+        assert!(!shown.take(&yes()));
+        shown.set(Look::NotThem);
+        assert!(!shown.take(&yes()));
+        let long_ago = Instant::now().checked_sub(SHOWN_FOR).unwrap();
+        *shown.0.lock().unwrap() = Some((long_ago, Look::Them));
+        assert!(!shown.take(&yes()));
+    }
+
+    #[test]
+    fn a_phone_without_a_passcode_cannot_allow_a_command() {
+        let shown = Shown::default();
+        shown.set(Look::NoPasscode);
+        assert!(shown.take(&yes()));
+        shown.set(Look::NoPasscode);
+        assert!(!shown.take(&command(true)));
+        shown.set(Look::Them);
+        assert!(shown.take(&command(true)));
+        assert!(is_yes(&command(true)) && !is_yes(&command(false)));
     }
 }

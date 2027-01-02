@@ -5,10 +5,12 @@ use std::sync::Arc;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
+use super::hub;
+use super::roost::{self, Answers};
 use super::serve::{self, AnyHost, Host, Status};
 use super::tailscale::{self, Tailscale};
 use crate::AppState;
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 
 struct App(AppHandle);
 
@@ -66,6 +68,28 @@ pub async fn phone_awake(app: AppHandle, on: bool) -> AppResult<Status> {
     let host = host(app);
     serve::stay_awake(&host, on)?;
     serve::status(&host).await
+}
+
+/// Whether phones may answer Claude Code and Codex, and what they answered.
+#[tauri::command]
+pub async fn phone_answers(app: AppHandle) -> AppResult<Answers> {
+    roost::answers(host(app).state())
+}
+
+/// Lets phones answer them, which only a click in Roost can.
+#[tauri::command]
+pub async fn phone_let_answer(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    on: bool,
+) -> AppResult<Answers> {
+    if window.label() != "main" {
+        return Err(AppError::Other("Change it in Roost.".into()));
+    }
+    let host = host(app);
+    roost::let_answer(host.state(), on)?;
+    hub::changed();
+    roost::answers(host.state())
 }
 
 #[tauri::command]

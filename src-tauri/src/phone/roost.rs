@@ -1,8 +1,10 @@
-//! Roost on a phone: the board to look at, and one thing to change on it.
+//! Roost on a phone: the board to look at, cards to line up, and the commands
+//! that Claude Code and Codex ask about to answer.
 //!
-//! What another assistant asks is shown here and answered on the Mac only
-//! (docs/roost.md), and nothing here can start one. Moving a card between
-//! Ideas and Ready starts nothing either.
+//! A phone answers only while the person lets it, with a switch of its own on
+//! the Mac (docs/roost.md). It says yes or no to one question that it was
+//! shown, and the answer then goes the same way as a click in Roost. Nothing
+//! here can start an assistant.
 
 use std::cmp::Reverse;
 
@@ -11,10 +13,14 @@ use outrein_phone_link::{
 };
 
 use super::view::folder;
+use serde::{Deserialize, Serialize};
+
+use super::{hub, serve};
 use crate::AppState;
+use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::roost::board::{self, Board, By, Card, CardPull, Column};
-use crate::roost::{self as mac, Work, github};
+use crate::roost::{self as mac, Work, answer, github};
 
 /// A longer note is read on the Mac.
 const NOTE: usize = 2_000;
@@ -62,10 +68,120 @@ fn is_in(project: &Option<String>, hidden: &[String]) -> bool {
 pub fn board(state: &AppState) -> AppResult<Roost> {
     mac::tools::watched();
     board::watched();
-    Ok(shown(&crate::board_now(state, midnight())?))
+    let may = answers(state)?.on;
+    Ok(shown(&crate::board_now(state, midnight())?, may))
 }
 
-/// Moves a card between Ideas and Ready, which is all a phone may change.
+// ---- Answering ----
+
+const SETTING: &str = "roost_phone_answers";
+/// Answers that the Mac lists.
+const LISTED: usize = 20;
+
+/// Whether phones may answer Claude Code and Codex, and what they answered.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Answers {
+    pub on: bool,
+    /// The newest first.
+    pub said: Vec<Said>,
+}
+
+/// One answer. What was asked isn't kept.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Said {
+    /// Unix milliseconds.
+    pub at: i64,
+    pub phone: String,
+    /// The assistant and the title of its card or session.
+    pub who: String,
+    pub title: String,
+    pub yes: bool,
+    /// False when the Mac can't tell whether the answer arrived.
+    pub arrived: bool,
+}
+
+pub fn answers(state: &AppState) -> AppResult<Answers> {
+    let saved = db::get_setting(&state.db.lock().unwrap(), SETTING)?;
+    Ok(saved
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default())
+}
+
+fn change(state: &AppState, f: impl FnOnce(&mut Answers)) -> AppResult<()> {
+    let conn = state.db.lock().unwrap();
+    let mut all: Answers = db::get_setting(&conn, SETTING)?
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    f(&mut all);
+    let text = serde_json::to_string(&all).map_err(|e| AppError::Other(e.to_string()))?;
+    db::set_setting(&conn, SETTING, &text)
+}
+
+/// Lets phones answer, or stops that.
+pub fn let_answer(state: &AppState, on: bool) -> AppResult<()> {
+    change(state, |a| a.on = on)
+}
+
+/// Who asks question `id`, and on which card, if a phone is shown it.
+fn asker(b: &Board, id: &str) -> Option<(String, String)> {
+    let hidden = hidden(b);
+    let cards = b.cards.iter().filter(|c| !is_in(&c.project_id, &hidden));
+    let mut all = cards.flat_map(|c| c.work.iter().map(move |w| (c, w)));
+    let (c, w) = all.find(|(_, w)| w.ask.as_ref().is_some_and(|a| a.id == id))?;
+    Some((name(w), c.title.clone()))
+}
+
+/// Passes on the yes or no of the phone with this key, to the one question
+/// that `id` names.
+pub async fn answer(
+    host: &serve::AnyHost,
+    key: &str,
+    phone: &str,
+    id: String,
+    yes: bool,
+) -> Result<(), String> {
+    let asked = id.clone();
+    let asks = serve::on_host(host, move |h| {
+        let board = crate::board_now(h.state(), midnight())?;
+        AppResult::Ok(asker(&board, &asked))
+    });
+    let asks = asks.await.ok_or("Something went wrong.")?;
+    let asks = asks.map_err(|e| e.to_string())?;
+    // Looked at last, so that turning it off or removing the phone counts.
+    let state = host.state();
+    if !answers(state).map_err(|e| e.to_string())?.on || !serve::knows(state, key) {
+        return Err("Your Mac doesn’t let this phone answer that. You can turn it on there, in Roost under Connections.".into());
+    }
+    let (who, title) = asks.ok_or(answer::GONE)?;
+    let passed = crate::pass_answer(state, &id, yes).await;
+    if !matches!(&passed, Err(e) if e == answer::GONE || e == answer::JUST_CAME) {
+        let said = Said {
+            at: chrono::Utc::now().timestamp_millis(),
+            phone: phone.into(),
+            who,
+            title,
+            yes,
+            arrived: passed.is_ok(),
+        };
+        let kept = change(state, |a| {
+            a.said.insert(0, said);
+            a.said.truncate(LISTED);
+        });
+        if let Err(e) = kept {
+            eprintln!("phones: an answer isn't listed: {e}");
+        }
+    }
+    let tool = passed?;
+    let host = host.clone();
+    tokio::spawn(async move {
+        crate::look_after_answer(host.state(), tool).await;
+        hub::changed();
+    });
+    Ok(())
+}
+
+/// Moves a card between Ideas and Ready.
 pub fn ready(state: &AppState, card: &str, ready: bool) -> AppResult<()> {
     let now = crate::board_now(state, midnight())?;
     if !now.cards.iter().any(|c| c.id == card && movable(c)) {
@@ -90,17 +206,18 @@ fn stage(c: Column) -> Stage {
     }
 }
 
-fn shown(b: &Board) -> Roost {
-    let hidden: Vec<String> = b
-        .projects
-        .iter()
-        .filter(|p| p.hidden)
-        .map(|p| p.id.clone())
-        .collect();
+fn hidden(b: &Board) -> Vec<String> {
+    let hidden = b.projects.iter().filter(|p| p.hidden);
+    hidden.map(|p| p.id.clone()).collect()
+}
+
+/// `may` says whether phones may answer.
+fn shown(b: &Board, may: bool) -> Roost {
+    let hidden = hidden(b);
     let (away, mut cards): (Vec<_>, Vec<_>) = b
         .cards
         .iter()
-        .map(|c| (is_in(&c.project_id, &hidden), card(c)))
+        .map(|c| (is_in(&c.project_id, &hidden), card(c, may)))
         .partition(|(hidden, _)| *hidden);
     // The longest wait first, then what goes on. The rest stays as it came.
     cards.sort_by_key(|(_, c)| match &c.needs {
@@ -127,7 +244,7 @@ fn shown(b: &Board) -> Roost {
     }
 }
 
-fn card(c: &Card) -> outrein_phone_link::Card {
+fn card(c: &Card, may: bool) -> outrein_phone_link::Card {
     let mut note: String = c.note.chars().take(NOTE).collect();
     if note.len() < c.note.len() {
         note.push('…');
@@ -148,7 +265,7 @@ fn card(c: &Card) -> outrein_phone_link::Card {
         link: c.link.clone(),
         movable: movable(c),
         who: who(c),
-        needs: needs(c),
+        needs: needs(c, may),
         doing: doing(c),
         pulls: c.pulls.iter().map(pull).collect(),
         last: last(c),
@@ -184,13 +301,14 @@ fn who(c: &Card) -> Vec<Bird> {
 }
 
 /// A session that waits comes before a pull request that does.
-fn needs(c: &Card) -> Option<Needs> {
+fn needs(c: &Card, may: bool) -> Option<Needs> {
     if let Some(w) = c.work.iter().find(|w| w.stage == mac::Stage::Waiting) {
         let command = w.ask.as_ref().map(|a| Command {
             text: a.command.clone(),
             folder: folder(&a.folder),
             reason: a.reason.clone(),
             outside: a.outside,
+            ask: may.then(|| a.id.clone()),
         });
         return Some(Needs {
             text: match &command {
@@ -287,7 +405,6 @@ fn last(c: &Card) -> Option<Last> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::roost::answer;
     use crate::roost::board::Place;
 
     fn work(app: Option<&str>, stage: mac::Stage) -> Work {
@@ -357,7 +474,7 @@ mod tests {
     }
 
     #[test]
-    fn a_wait_comes_first_with_all_of_its_command_and_no_way_to_answer() {
+    fn a_wait_comes_first_with_all_of_its_command() {
         let busy = work(Some("Codex"), mac::Stage::Working);
         let b = board_of(
             vec![
@@ -367,7 +484,7 @@ mod tests {
             ],
             false,
         );
-        let r = shown(&b);
+        let r = shown(&b, false);
         let ids: Vec<&str> = r.cards.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids, ["c", "b", "a"]);
         assert_eq!((r.counts.working, r.counts.ideas, r.hidden), (2, 1, 0));
@@ -376,8 +493,13 @@ mod tests {
         let command = needs.command.unwrap();
         assert_eq!(command.text, "npm test\nnpm run build");
         assert!(command.outside);
-        // A phone that isn't ours doesn't even learn which question it is.
+        // Only a phone that may answer learns which question it is.
         assert!(!serde_json::to_string(&r).unwrap().contains("secret-id"));
+        let may = shown(&b, true).cards[0].needs.clone().unwrap();
+        assert_eq!(may.command.unwrap().ask.unwrap(), "secret-id");
+        let who = ("Claude Code".into(), "Card c".into());
+        assert_eq!(asker(&b, "secret-id"), Some(who));
+        assert_eq!(asker(&b, "another"), None);
         assert_eq!(r.cards[0].who.len(), 1);
         assert_eq!(r.cards[0].place, "Garden · Issue 12");
         assert_eq!(r.cards[1].doing[0].text, "Codex is at work");
@@ -386,16 +508,18 @@ mod tests {
 
     #[test]
     fn a_hidden_project_is_only_counted_and_a_long_stage_is_cut() {
-        let r = shown(&board_of(
+        let away = board_of(
             vec![
                 card_of("a", Column::Ideas, vec![]),
                 card_of("c", Column::Working, vec![waits()]),
             ],
             true,
-        ));
+        );
+        assert_eq!(asker(&away, "secret-id"), None);
+        let r = shown(&away, true);
         assert_eq!((r.cards.len(), r.hidden, r.counts.ideas), (0, 1, 0));
         let many = (0..CARDS + 5).map(|i| card_of(&i.to_string(), Column::Ideas, vec![]));
-        let r = shown(&board_of(many.collect(), false));
+        let r = shown(&board_of(many.collect(), false), true);
         assert_eq!((r.cards.len(), r.counts.ideas), (CARDS, CARDS + 5));
     }
 

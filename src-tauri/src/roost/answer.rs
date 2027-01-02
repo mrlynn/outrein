@@ -9,8 +9,9 @@
 //! what is asked and waits. Claude Code shows its own question all the while,
 //! and takes whichever answer comes first.
 //!
-//! An answer exists only in memory, on its way from a click in the main window
-//! to the one program that asked. It is never read from a file, and what is
+//! An answer exists only in memory, on its way from a click in the main window,
+//! or from a phone the person lets answer (phone/roost.rs), to the one program
+//! that asked. It is never read from a file, and what is
 //! asked is never written to one here. When the app is closed, the switch is
 //! off or anything is odd, nothing is answered.
 //!
@@ -434,8 +435,9 @@ pub(super) fn settle(list: &[Session], asked: i64) {
     });
 }
 
-const GONE: &str = "That was already answered, or isn't asked any more.";
-const JUST_CAME: &str = "That question only just came. Read it, then answer.";
+/// What [`answer`] says when nothing was passed on.
+pub const GONE: &str = "That was already answered, or isn't asked any more.";
+pub const JUST_CAME: &str = "That question only just came. Read it, then answer.";
 
 /// Passes one answer to the question `id`, if it is still asked. The tool and
 /// the session it was for come back.
@@ -939,15 +941,31 @@ pub fn stop(_: &std::path::Path) {
 #[cfg(not(unix))]
 pub fn wait(_: &std::path::Path, _: impl std::io::Read, _: impl std::io::Write) {}
 
+/// Asks like a session of Claude Code's that waits, and hears the answer.
+#[cfg(test)]
+pub fn pretend(session: &str, command: &str) -> tokio::task::JoinHandle<Option<bool>> {
+    let message = Message {
+        session: session.into(),
+        command: Some(command.into()),
+        ..Message::default()
+    };
+    let (_, answer) = open(message, chrono::Utc::now().timestamp_millis() - TOO_SOON).unwrap();
+    tokio::spawn(async move {
+        let (yes, arrived) = answer.await.ok()?;
+        let _ = arrived.send(());
+        Some(yes)
+    })
+}
+
 #[cfg(all(test, unix))]
-mod tests {
+pub(crate) mod tests {
     use std::path::Path;
 
     use super::super::notes::tests::Temp;
     use super::*;
 
     /// What is open is shared, so these take turns.
-    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    pub(crate) static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     /// A Mac's own folder for such files is too deep for a socket.
     fn short() -> Temp {

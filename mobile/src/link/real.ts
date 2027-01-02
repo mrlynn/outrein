@@ -133,6 +133,8 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
   let watching = false;
   /** Cards this phone has moved, until the Mac shows them there. */
   const moved = new Map<string, "ideas" | "ready">();
+  /** Commands this phone has answered, until the Mac stops asking. */
+  const passed = new Map<string, "yes" | "no">();
   const shelf = new Shelf((text) => core.call("shelf_write", { text }));
   let { who, choices } = savedWho();
   /** Picked for a chat, and not said to the Mac yet. */
@@ -194,7 +196,7 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
       asks: here ? asks.filter((a) => !answered.has(a.id)) : [],
       jobs: here ? jobs : [],
       glance: here ? glance : null,
-      roost: here && roost ? withMoves(roost) : null,
+      roost: here && roost ? withAnswers(withMoves(roost)) : null,
       chats: [...fresh.map((id) => chat(id)), ...lines.map((l) => chat(l.id, l))],
     };
     heard.forEach((f) => f());
@@ -211,6 +213,14 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
       return { ...c, stage: to };
     });
     return { ...r, counts, cards };
+  }
+
+  function withAnswers(r: Roost): Roost {
+    if (!passed.size) return r;
+    return { ...r, cards: r.cards.map((c) => {
+      const answered = passed.get(c.needs?.command?.ask ?? "");
+      return c.needs && answered ? { ...c, needs: { ...c.needs, answered } } : c;
+    }) };
   }
 
   const watch = () => {
@@ -358,6 +368,7 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
       level = n.level ?? 0;
       roost = null;
       moved.clear();
+      passed.clear();
       if (here) {
         answered.clear();
         full.clear();
@@ -557,6 +568,16 @@ export async function realLink({ onTour, core = tauri }: { onTour: () => void; c
       if (!on) roost = null;
       draw();
       watch();
+    },
+    command(ask, yes) {
+      passed.set(ask, yes ? "yes" : "no");
+      draw();
+      please({ ask: "command", id: ask, yes }).catch((e) => {
+        passed.delete(ask);
+        // It isn't sent again by itself. The Mac shows whether it still asks.
+        trouble = String(e) === AWAY ? "The link to your Mac broke, so it may not have heard that. Look again when it’s back." : String(e);
+        draw();
+      });
     },
     ready(cardId, ready) {
       moved.set(cardId, ready ? "ready" : "ideas");

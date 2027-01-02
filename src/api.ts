@@ -1440,6 +1440,13 @@ export interface PhoneStatus {
   reachable: boolean;
 }
 
+/** Whether phones may answer Claude Code and Codex, and the newest answers first. */
+export interface PhoneAnswers {
+  on: boolean;
+  /** `arrived` is false when the Mac can't tell. */
+  said: { at: number; phone: string; who: string; title: string; yes: boolean; arrived: boolean }[];
+}
+
 /** Whether Tailscale is on this Mac, and whether a phone is signed in to the same account. */
 export interface Tailscale {
   mac: "absent" | "off" | "on";
@@ -4953,6 +4960,8 @@ export const api = {
   phoneConfirm: (yes: boolean) => invoke<PhoneStatus>("phone_confirm", { yes }),
   phoneAway: (on: boolean, relay: string) => invoke<PhoneStatus>("phone_away", { on, relay }),
   phoneAwake: (on: boolean) => invoke<PhoneStatus>("phone_awake", { on }),
+  phoneAnswers: () => invoke<PhoneAnswers>("phone_answers"),
+  phoneLetAnswer: (on: boolean) => invoke<PhoneAnswers>("phone_let_answer", { on }),
   phoneTailscale: () => invoke<Tailscale>("phone_tailscale"),
   /** Brings Tailscale's window to the front. False when it has none. */
   phoneTailscaleShow: () => invoke<boolean>("phone_tailscale_show"),
