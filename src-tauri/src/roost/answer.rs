@@ -791,6 +791,18 @@ mod wire {
         data_dir.join("roost").join("ask").join("s")
     }
 
+    /// Whether another Outrein listens here. One that just ended may still seem
+    /// to for a few milliseconds: a program that was being started right then
+    /// holds a copy of its socket. So one look isn't enough.
+    fn taken(at: &Path) -> bool {
+        (0..10).all(|n| {
+            if n > 0 {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            std::os::unix::net::UnixStream::connect(at).is_ok()
+        })
+    }
+
     pub fn start(data_dir: &Path) -> std::io::Result<()> {
         let mut listens = LISTENS.lock().unwrap();
         if listens.as_ref().is_some_and(|l| !l.is_finished()) {
@@ -800,7 +812,7 @@ mod wire {
         let dir = at.parent().expect("has a folder");
         std::fs::create_dir_all(dir)?;
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-        if std::os::unix::net::UnixStream::connect(&at).is_ok() {
+        if taken(&at) {
             return Err(std::io::Error::other("another Outrein is open"));
         }
         let _ = std::fs::remove_file(&at);
@@ -1263,6 +1275,26 @@ pub(crate) mod tests {
         assert_eq!(of("s").unwrap().id, id);
         stop(&t.0);
         assert_eq!(new.await.unwrap(), "");
+    }
+
+    #[tokio::test]
+    async fn only_an_app_that_stays_keeps_another_from_listening() {
+        let _turn = TURN.lock().await;
+        let t = short();
+        let at = t.0.join("roost/ask/s");
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        let app = std::os::unix::net::UnixListener::bind(&at).unwrap();
+        assert!(start(&t.0).is_err());
+        // A copy of its socket outlives it for a moment.
+        let copy = app.try_clone().unwrap();
+        drop(app);
+        let gone = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            drop(copy);
+        });
+        start(&t.0).unwrap();
+        gone.join().unwrap();
+        stop(&t.0);
     }
 
     #[tokio::test]

@@ -1,0 +1,1 @@
+- Turning on answers from Roost no longer fails now and then with "another Outrein is open" when none is.
