@@ -131,8 +131,10 @@ function Way({ steps }: { steps: Step[] }) {
 }
 
 /** One card: what it waits for, who works on it, and its way across the board. */
-export function RoostCardPage({ panel = false, card, board, problem, onReady, onChoose, own, onStart, onHand, onHandBack, onSession, onGone, onBack, ...does }: CardDoes & {
+export function RoostCardPage({ panel = false, from = "board", card, board, problem, onReady, onChoose, own, onStart, onHand, onHandBack, onSession, onGone, onBack, ...does }: CardDoes & {
   panel?: boolean;
+  /** What is behind the panel. */
+  from?: "board" | "table";
   card: RoostCard;
   board: RoostBoard;
   problem: string | null;
@@ -164,7 +166,7 @@ export function RoostCardPage({ panel = false, card, board, problem, onReady, on
       <Box sx={{ maxWidth: layout.settings, mx: "auto", px: { xs: 3, sm: panel ? 3 : 5 }, pt: 3, pb: 8, display: "flex", flexDirection: "column", gap: 3.5 }}>
         <Box component="header">
           <Button size="small" startIcon={<ArrowBack />} onClick={onBack} sx={{ ml: -1, mb: 1.5 }}>
-            Back to the board
+            Back to the {from}
           </Button>
           <Typography component="h1" sx={{ fontSize: typeScale.title1, fontWeight: 600, lineHeight: 1.2, overflowWrap: "anywhere" }}>
             {card.title}

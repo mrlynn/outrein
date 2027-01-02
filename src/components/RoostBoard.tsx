@@ -21,6 +21,7 @@ import { RoostCardPage } from "./RoostCardPage";
 import { RoostFilterButton, RoostFilterChips } from "./RoostFilterPanel";
 import { RoostHand } from "./RoostHand";
 import { RoostStart } from "./RoostStart";
+import { RoostTable } from "./RoostTable";
 import { ErrorState, LoadingState, StatusPill } from "./design";
 
 const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2 } as const;
@@ -156,7 +157,9 @@ function Gate({ label, lit }: { label: string; lit: boolean }) {
  * All work on cards, in the stage it has reached. Cards move by themselves,
  * except from Ideas to Ready, which is the person's choice.
  */
-export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, views, problem, note, busy, onOpen, onAnswer, onRemember, onConnections, children }: {
+export function RoostBoard({ table = false, fixture, openCard = null, plan, hand, at, active, views, problem, note, busy, onOpen, onAnswer, onRemember, onConnections, children }: {
+  /** One row for each card, instead of columns. */
+  table?: boolean;
   fixture?: Board;
   /** Starts on the page of this card. For previews. */
   openCard?: string | null;
@@ -165,7 +168,7 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
   hand?: { card: string; to: RoostCloud };
   at?: number;
   active: boolean;
-  /** The switch between Today and Board. */
+  /** The switch between Today, Board and Table. */
   views: ReactNode;
   problem: string | null;
   /** What was answered last. */
@@ -224,6 +227,7 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
   const everyone = useMemo(() => (board ? crew(board) : []), [board]);
   const names = useMemo(() => [...new Set(visible.flatMap((c) => c.projectName ?? []))].sort((a, b) => a.localeCompare(b)), [visible]);
   const cards = board ? matching(filtered(board, visible, filters, now), query) : [];
+  const loose = board ? looseFor(board, filters, query, now) : [];
   const searching = query.trim() !== "";
   const changeFilters = (next: Filters) => {
     setFilters(next);
@@ -379,6 +383,7 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
       <RoostCardPage
         key={opened.id}
         panel
+        from={table ? "table" : "board"}
         card={opened}
         board={board}
         problem={trouble}
@@ -420,7 +425,8 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
           onClose={() => setWriting(false)}
         />
       )}
-      <Box sx={{ maxWidth: 1560, mx: "auto", px: { xs: 3, sm: 4 }, pt: 4.5, pb: 6, display: "flex", flexDirection: "column", gap: 2.5 }}>
+      {/* The table scrolls by itself, so that its head stays in sight. */}
+      <Box sx={{ maxWidth: table ? "none" : 1560, mx: "auto", px: { xs: 3, sm: 4 }, pt: 4.5, pb: table ? 3 : 6, display: "flex", flexDirection: "column", gap: table ? 2 : 2.5, ...(table && { height: "100%", boxSizing: "border-box" }) }}>
         <Box component="header" sx={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: "12px 24px" }}>
           <Box sx={{ flex: "1 1 420px", display: "flex", flexDirection: "column", gap: 1 }}>
             <Typography component="h1" tabIndex={-1} sx={{ fontSize: typeScale.large, fontWeight: 600, letterSpacing: "-0.022em", lineHeight: 1.1 }}>
@@ -469,13 +475,19 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
               sx={{ flex: 1, fontSize: typeScale.small }}
             />
           </Box>
+          {board && table && (
+            <Button size="small" startIcon={<Add />} onClick={() => setWriting(true)}>
+              New card
+            </Button>
+          )}
           {board && <RoostFilterChips board={board} value={filters} onChange={changeFilters} count={cards.length} />}
           <Typography role="status" sx={{ ...NOTE, flex: 1 }}>
             {board && !cards.length && (searching || hasFilters(filters)) ? (hasFilters(filters) ? emptyReason(board, filters) : "No card has that title or number.") : note}
           </Typography>
         </Box>
-        {board && <RoostRecent list={recent(cards, looseFor(board, filters, query, now), hands, now)} now={now} onCard={(c) => (c.number !== null ? () => setPage(c.id) : undefined)} onLink={link} />}
-        <Box sx={{ overflowX: "auto", mx: -1, px: 1, pb: 1.5 }}>
+        {board && table && <RoostTable board={board} cards={cards} loose={loose} keep={!fixture} onPage={setPage} does={does} />}
+        {board && !table && <RoostRecent list={recent(cards, loose, hands, now)} now={now} onCard={(c) => (c.number !== null ? () => setPage(c.id) : undefined)} onLink={link} />}
+        {!table && <Box sx={{ overflowX: "auto", mx: -1, px: 1, pb: 1.5 }}>
           <Box sx={{ minWidth: 1000, display: "flex", gap: 1.75, alignItems: "stretch" }}>
             {COLUMNS.map((col) => {
               const mine = inColumn(cards, col.id);
@@ -538,7 +550,7 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
               );
             })}
           </Box>
-        </Box>
+        </Box>}
       </Box>
     </Box>
   );

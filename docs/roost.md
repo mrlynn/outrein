@@ -6,7 +6,7 @@ It shows Outrein's own work, Claude Code's and Codex's sessions and your pull re
 
 Each assistant has a round token. Outrein's own work keeps its bird. Grok Bot shows its official mark, unaltered, in black on a light window and white on a dark one. Claude Code, Codex, Cursor, Copilot and any other tool keep two letters, because those owners' brand rules do not clearly allow the logo here, or the permitted file would not stay readable at that size. The assistant's name stays beside the token, or in the name of the button. The files ship with the app. The logos belong to their owners and do not mean they endorse Outrein. See [third-party logos](third-party-logos.md).
 
-Preview: `?preview=1#roost`, `?preview=1#roost-board`, `?preview=1#roost-card`, `?preview=1#roost-live`, `?preview=1#roost-live-card`, `?preview=1#roost-others`, `?preview=1#roost-answer`, `?preview=1#roost-connections`, `?preview=1#roost-hand`, `?preview=1#roost-clouds`, `?preview=1#roost-quiet`, `?preview=1#what-needs-me`.
+Preview: `?preview=1#roost`, `?preview=1#roost-board`, `?preview=1#roost-table`, `?preview=1#roost-table-many`, `?preview=1#roost-card`, `?preview=1#roost-live`, `?preview=1#roost-live-card`, `?preview=1#roost-others`, `?preview=1#roost-answer`, `?preview=1#roost-connections`, `?preview=1#roost-hand`, `?preview=1#roost-clouds`, `?preview=1#roost-quiet`, `?preview=1#what-needs-me`.
 
 ## Today
 
@@ -15,7 +15,7 @@ Preview: `?preview=1#roost`, `?preview=1#roost-board`, `?preview=1#roost-card`, 
 - **Needs you.** The longest wait is on top. Pull requests come after everything else, because no assistant stands still for them. **Allow** and **Deny** are there when the question can be answered in place. A recipe offers **Approve** or **Resume**. **Open** goes to the chat or page. A few things have no start time, such as the Dream Journal, and sit last.
 - **Projects today.** A lane for each assistant in each project, from the first work today until now. Green is finished, amber is working, and the striped part is time spent waiting for you. Failed and stopped work have marks of their own. Click a stretch to open it. Another tool's work goes to the project whose folder or repository it is in. If there is none, it goes under its own folder's name. The rest is under **Other work**. Dashed work hasn't been heard from: the tool stopped answering, so Roost doesn't claim to know how it ended.
 - **All activity** opens the full list, with search, **Stop**, **Retry** and older days. See [Activity](activity.md).
-- **Today** and **Board** switch between this page and the [board](#board). Roost opens on the one you used last.
+- **Today**, **Board** and **Table** switch between this page, the [board](#board) and the same cards [as a table](#table). Roost opens on the one you used last.
 - **Connections** says where all of it comes from. See [below](#connections).
 
 Clearing finished work under All activity takes it off Roost too.
@@ -71,6 +71,18 @@ Your card is done when its pull request merges and no other one for it is open. 
 A branch on GitHub belongs to a card by the same names. That is how you see the work of an assistant in the cloud before it opens a pull request. The card says when the last commit was made, and **Make a pull request** opens GitHub's form, filled in, for you to send. A branch counts when it is in the repository itself, where only people with write access can push, its last commit is from the last 14 days, and it never had a pull request. Roost reads up to 500 branches in each repository. A branch without a card's name is listed under [Latest activity](#what-is-going-on-now).
 
 Everything else would be a guess, so such a session gets a card of its own. When it ends without a pull request, the card goes back to where it was.
+
+### Table
+
+**Table** shows the cards of the board as rows, for when you want to scan, compare or sort many at once. It uses the same cards, stages, filters and search, and changes as often as the board does. Each row has the card's stage, what goes on now, its last activity, project and kind, who builds, tests and reviews it and how far they are, its pull request and its branch.
+
+- **Order.** What needs you is on top, the longest wait first, then live work, then the latest activity. Click a column's name to sort by it, and again to turn it around. **Needs you first** goes back. Roost remembers the order.
+- **What isn't known** says so, such as **None seen** or **Not known**, and stays at the end whichever way you sort.
+- **Faded assistants** were chosen for a job and haven't begun it.
+- **Branches without a card** are rows too, when their last commit is from the last 14 days. They have no stage, so a filter on stage, job, kind or state leaves them out. Click one to open it on GitHub. They take the place of **Latest activity**, which the table doesn't have.
+- **To act**, click a title for the same panel as on the board. What needs you can be answered in its row.
+- When something changes, the rows you are looking at stay where they are. At the top of the table, what is new comes in above them.
+- On a narrow window the table scrolls sideways.
 
 ### What is going on now
 
