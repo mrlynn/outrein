@@ -1,6 +1,7 @@
 /** What is going on now on Roost's board, for which job, and what happened lately. */
 import type { RoostBoard, RoostBranch, RoostCard, RoostHand, RoostJob, RoostLoose, RoostPull, RoostStartJob, RoostWork } from "../api";
 import { ago, birdName } from "./roost";
+import { recencyOf, type Filters } from "./roostBoard";
 import { CLOUD } from "./roostHand";
 
 const DAY = 24 * 3_600_000;
@@ -165,10 +166,17 @@ export function recent(cards: RoostCard[], branches: RoostLoose[], hands: (c: Ro
   return all.filter((r) => now - r.latest.at < RECENT).sort((a, b) => (rank(a) === rank(b) ? 0 : rank(b) - rank(a)));
 }
 
-/** The branches without a card that the board's filters let through. */
-export function looseFor(board: RoostBoard, picked: string[], project: string, query: string): RoostLoose[] {
+/** The branches without a card that the board's filters let through. Such a branch has no stage, job, kind or state, so a filter on one of those leaves it out. */
+export function looseFor(board: RoostBoard, f: Filters, query: string, now: number): RoostLoose[] {
+  if (f.stages.length || f.jobs.length || f.kinds.length || f.states.length) return [];
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const hidden = board.projects.filter((p) => p.hidden).map((p) => p.name);
   return (board.branches ?? []).filter(
-    (b) => (!picked.length || b.by.some((x) => picked.includes(x.source))) && (!project || b.projectName === project) && words.every((w) => b.name.toLowerCase().includes(w)),
+    (b) =>
+      (b.projectName === null || !hidden.includes(b.projectName)) &&
+      (!f.projects.length || (b.projectName !== null && f.projects.includes(b.projectName))) &&
+      (!f.hands.length || b.by.some((x) => f.hands.includes(x.source))) &&
+      (!f.recency.length || f.recency.includes(recencyOf(b.at, now))) &&
+      words.every((w) => b.name.toLowerCase().includes(w)),
   );
 }

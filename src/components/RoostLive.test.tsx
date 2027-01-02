@@ -52,6 +52,17 @@ it("lists recent cards and branches in one place, and opens them", async () => {
   expect(screen.getByRole("dialog", { name: "Task details" })).toBeTruthy();
 });
 
+it("narrows the latest activity with the board's filters, and keeps the live marks", async () => {
+  render(<RoostView fixture={ROOST_WORK} board={ROOST_BOARD_LIVE} at={ROOST_NOW} {...handlers()} />);
+  await userEvent.click(screen.getByRole("button", { name: /^Filter/ }));
+  await userEvent.click(screen.getByRole("checkbox", { name: "Active now" }));
+  await userEvent.keyboard("{Escape}");
+  const list = within(screen.getByRole("region", { name: "Latest activity" }));
+  expect(list.getAllByRole("listitem").map((i) => /Search by sowing month|Bigger photos/.test(i.textContent ?? ""))).toEqual([true, true]);
+  expect(!!edge("Search by sowing month")).toBe(true);
+  expect(screen.queryByRole("listitem", { name: "New database layout" })).toBeNull();
+});
+
 it("stops showing work as live when the board isn't answered any more", async () => {
   vi.useFakeTimers({ now: ROOST_NOW });
   localStorage.setItem("oh.roostView", "board");

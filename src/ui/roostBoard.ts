@@ -98,9 +98,10 @@ export function cardState(card: RoostCard): CardState {
 export function lastActivity(card: RoostCard): number | null {
   const times = [
     ...card.work.flatMap((w) => [w.startedAt, w.since, w.endedAt]),
-    ...card.pulls.flatMap((p) => [p.since, ...p.proofs.map((pr) => pr.at)]),
+    ...card.pulls.flatMap((p) => [p.since, p.pushed, ...p.proofs.map((pr) => pr.at)]),
     ...card.branches.map((b) => b.at),
     card.handed?.at ?? null,
+    card.ended,
   ].filter((t): t is number => t !== null && t !== undefined);
   return times.length ? Math.max(...times) : null;
 }
@@ -109,10 +110,14 @@ export type Recency = "today" | "week" | "older";
 
 export const RECENCY_LABEL: Record<Recency, string> = { today: "Today", week: "This week", older: "Older" };
 
-/** When a card last changed, against today and the last seven days. */
+/** When a card last changed, against today and the last seven days. Work going on right now is today's. */
 export function recency(card: RoostCard, now: number): Recency | null {
+  if (card.work.some((w) => w.stage === "working")) return "today";
   const at = lastActivity(card);
-  if (at === null) return null;
+  return at === null ? null : recencyOf(at, now);
+}
+
+export function recencyOf(at: number, now: number): Recency {
   const start = new Date(now);
   start.setHours(0, 0, 0, 0);
   if (at >= start.getTime()) return "today";

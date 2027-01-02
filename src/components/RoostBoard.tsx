@@ -9,7 +9,10 @@ import { api, type RoostBoard as Board, type RoostCard, type RoostCloud, type Ro
 import { GardenGate } from "../art/GardenGate";
 import { cssVar, layout, radius, typeScale } from "../design/tokens";
 import { canOpen, midnight } from "../ui/roost";
-import { COLUMNS, boardHeadline, boardSummary, canStart, chosen, matching, STARTER, starter, crew, hands, inColumn, place, plan, waits, withHands, type Column } from "../ui/roostBoard";
+import {
+  COLUMNS, NO_FILTERS, boardHeadline, boardSummary, canStart, chosen, crew, emptyReason, filtered, hands, hasFilters, inColumn, matching, place, plan, STARTER, starter, waits,
+  type Column, type Filters,
+} from "../ui/roostBoard";
 import { LiveEdge, Bars, RoostRecent } from "./RoostLive";
 import { livePill, looseFor, recent, trusted } from "../ui/roostLive";
 import { CardActions, CardLine, CardProof, CrewPicker, Faces, type CardDoes } from "./RoostCardParts";
@@ -180,8 +183,6 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
   const [filters, setFilters] = useState<Filters>(() => (fixture ? NO_FILTERS : loadFilters()));
   /** When the board was last answered. */
   const [seen, setSeen] = useState(now);
-  const [picked, setPicked] = useState<string[]>([]);
-  const [project, setProject] = useState(EVERYTHING);
   const [query, setQuery] = useState("");
   const [long, setLong] = useState<Column[]>([]);
   const [page, setPage] = useState<string | null>(openCard);
@@ -215,12 +216,13 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
   }, [fixture, active, look]);
 
   const all = useMemo(() => trusted(board?.cards ?? [], seen, error ? now : seen), [board, seen, error, now]);
+  const hiddenIds = useMemo(() => new Set((board?.projects ?? []).filter((p) => p.hidden).map((p) => p.id)), [board]);
+  // A hidden project leaves the board, but what needs the person there still has to be findable.
+  const visible = useMemo(() => all.filter((c) => !c.projectId || !hiddenIds.has(c.projectId)), [all, hiddenIds]);
+  const hiddenNeeds = useMemo(() => all.filter((c) => c.projectId && hiddenIds.has(c.projectId) && waits(c)).length, [all, hiddenIds]);
   const everyone = useMemo(() => (board ? crew(board) : []), [board]);
-  const names = useMemo(() => [...new Set(all.flatMap((c) => c.projectName ?? []))].sort((a, b) => a.localeCompare(b)), [all]);
-  // One picked earlier may have left the board.
-  const on = picked.filter((k) => everyone.some((h) => h.key === k));
-  const inside = names.includes(project) ? project : EVERYTHING;
-  const cards = matching((board ? withHands({ ...board, cards: all }, on) : []).filter((c) => !inside || c.projectName === inside), query);
+  const names = useMemo(() => [...new Set(visible.flatMap((c) => c.projectName ?? []))].sort((a, b) => a.localeCompare(b)), [visible]);
+  const cards = board ? matching(filtered(board, visible, filters, now), query) : [];
   const searching = query.trim() !== "";
   const changeFilters = (next: Filters) => {
     setFilters(next);
@@ -466,7 +468,7 @@ export function RoostBoard({ fixture, openCard = null, plan, hand, at, active, v
             {board && !cards.length && (searching || hasFilters(filters)) ? (hasFilters(filters) ? emptyReason(board, filters) : "No card has that title or number.") : note}
           </Typography>
         </Box>
-        {board && <RoostRecent list={recent(cards, looseFor(board, on, inside, query), hands, now)} now={now} onCard={(c) => (c.number !== null ? () => setPage(c.id) : undefined)} onLink={link} />}
+        {board && <RoostRecent list={recent(cards, looseFor(board, filters, query, now), hands, now)} now={now} onCard={(c) => (c.number !== null ? () => setPage(c.id) : undefined)} onLink={link} />}
         <Box sx={{ overflowX: "auto", mx: -1, px: 1, pb: 1.5 }}>
           <Box sx={{ minWidth: 1000, display: "flex", gap: 1.75, alignItems: "stretch" }}>
             {COLUMNS.map((col) => {
