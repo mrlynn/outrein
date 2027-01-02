@@ -87,7 +87,7 @@ It then works in the background, in a separate copy of the project (a Git worktr
 - **Stop** ends the session. Its files and its conversation stay, and another **Start** goes on in the same copy.
 - It goes on when you quit Outrein, and it uses your Claude or Codex plan.
 - Each assistant has a copy of its own. Codex's branches end in `-codex`.
-- **You can answer the last steps in Roost too.** It is told to ask with the command itself and not in words first, and to put a long description in a file, because Roost shows only [commands up to a length](#answering-claude-code-from-roost). You then see the name of that file, and can read it in the copy before you allow the command.
+- **You can answer the last steps in Roost too.** It is told to ask with the command itself and not in words first, and to put a long description in a file first, in a step of its own, because Roost shows only [commands up to a length](#answering-claude-code-from-roost). You then see the name of that file, and can read it in the copy before you allow the command.
 - When it is done and left a draft, the card goes to **Checking** and waits for you. Roost can't see a draft as done when its copy was removed.
 
 #### What Codex may do
