@@ -243,7 +243,7 @@ On the board, the card itself has all of this, and so has its panel. A long comm
 - **Each answer is for one request.** Roost sends a yes or a no, never a command. It first asks Claude Code whether that session still waits for your permission. The buttons start to work a second after the question appears, and rest for a second again when the list around them moves them to another place.
 - **Your rules still win.** What Claude Code's settings forbid stays forbidden after a yes.
 - **Some things you answer in Claude Code:** edits, questions with choices, plans and other tools, a command over 1,500 characters or 30 lines, one with hidden or unusual blank characters, and one that asks to leave Claude Code's sandbox.
-- **When Outrein is closed**, nothing is answered, and Claude Code keeps asking by itself.
+- **When Outrein is closed**, nothing is answered, and Claude Code keeps asking by itself. If Outrein opens again within five minutes, for example after an update, a command that waited comes back to Roost, unless it was answered or something newer was asked. After that, or for a question that was first asked while Outrein was closed, answer in Claude Code.
 
 The command is kept in memory while it waits, and in the [note](#notes-from-other-tools) as before. Answers are never in a file. A program that already runs as you, with access to all your files, could interfere with this, just as it could change Claude Code's own settings.
 
