@@ -169,7 +169,8 @@ impl Keeper {
     pub async fn run(self: Arc<Self>) {
         let mut turn = self.turn.subscribe();
         let mut wait = Duration::ZERO;
-        let _ = turn.changed().await;
+        // `begin` may have come before this did.
+        let _ = turn.wait_for(|n| *n > 0).await;
         loop {
             turn.mark_unchanged();
             let invite = self.invited.lock().unwrap().clone();
@@ -444,6 +445,27 @@ mod tests {
         // Nothing runs meanwhile, as when the phone puts the app to sleep.
         std::thread::sleep(ms(500));
         assert!(tokio::time::timeout(ms(100), slept).await.is_ok());
+    }
+
+    /// The page may be there before the keeper is.
+    #[tokio::test]
+    async fn it_calls_when_the_page_was_first() {
+        let (keeper, heard, dir) = phone();
+        keeper.begin();
+        // At an address with nobody there. What counts is that it tries.
+        let id = SecretKey::generate().public();
+        keep::set_mac(
+            &dir,
+            Some(&Mac {
+                id: id.to_string(),
+                name: "Studio".into(),
+                at: Vec::new(),
+                relays: Vec::new(),
+            }),
+        )
+        .unwrap();
+        until(&heard, |n| matches!(n, News::Here { here: false, .. })).await;
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]
