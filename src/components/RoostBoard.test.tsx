@@ -1,8 +1,8 @@
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { RoostCard } from "../api";
-import { ROOST_ASK, ROOST_BOARD, ROOST_BOARD_BOTH, ROOST_BOARD_PUSHED, ROOST_BOARD_ASKS, ROOST_PLAN_CODEX, ROOST_COPIES, ROOST_PLAN, ROOST_NOW, ROOST_WORK } from "../ui/roostFixture";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RoostAsk, RoostCard } from "../api";
+import { ROOST_ASK, ROOST_ASK_LONG, ROOST_BOARD, ROOST_BOARD_BOTH, ROOST_BOARD_PUSHED, ROOST_BOARD_ASKS, ROOST_PLAN_CODEX, ROOST_COPIES, ROOST_PLAN, ROOST_NOW, ROOST_WORK } from "../ui/roostFixture";
 import { canStart, newPull } from "../ui/roostBoard";
 
 const calls = {
@@ -127,19 +127,113 @@ describe("Roost's board", () => {
     expect(calls.roostCardReady).toHaveBeenCalledTimes(2);
   });
 
-  it("shows a whole command before it can be answered", async () => {
-    localStorage.setItem("oh.roostView", "board");
-    const cards = ROOST_BOARD.cards.map((c) => ({ ...c, work: c.work.map((w) => (w.id === "c1" ? { ...w, ask: ROOST_ASK.ask } : w)) }));
-    calls.roostBoard.mockResolvedValue({ ...ROOST_BOARD, cards });
-    render(<RoostView {...handlers()} />);
-    const card = within(await screen.findByRole("listitem", { name: "New database layout" }));
-    expect(card.queryByRole("button", { name: "Allow once" })).toBeNull();
-    await userEvent.click(card.getByRole("button", { name: /^See the command/ }));
-    expect(screen.getByLabelText("Command").textContent).toBe(ROOST_ASK.ask!.command);
-    const allow = screen.getByRole<HTMLButtonElement>("button", { name: "Allow once" });
-    await waitFor(() => expect(allow.disabled).toBe(false), { timeout: 2000 });
-    await userEvent.click(allow);
-    expect(calls.roostAnswer).toHaveBeenCalledWith("q1", true);
+  describe("answering a command on its card", () => {
+    const LONG = ROOST_ASK_LONG.ask!.command;
+    const asks = (ask: RoostAsk | undefined) => ({ ...ROOST_BOARD, cards: ROOST_BOARD.cards.map((c) => ({ ...c, work: c.work.map((w) => (w.id === "c1" ? { ...w, ask } : w)) })) });
+    const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const card = () => within(screen.getByRole("listitem", { name: "New database layout" }));
+    const allow = () => card().getByRole<HTMLButtonElement>("button", { name: "Allow once" });
+    const open = async (ask: RoostAsk) => {
+      localStorage.setItem("oh.roostView", "board");
+      calls.roostBoard.mockResolvedValue(asks(ask));
+      render(<RoostView {...handlers()} />);
+      await wait(10);
+    };
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    });
+
+    it("shows it as it would run, and takes only a click, a second after it came", async () => {
+      await open(ROOST_ASK.ask!);
+      expect(card().getByLabelText("Command").textContent).toBe(ROOST_ASK.ask!.command);
+      expect(card().getByText("In /Users/you/code/seed-catalog")).toBeTruthy();
+      expect(card().getByText(/^Claude Code says: “Check what/)).toBeTruthy();
+      expect(card().queryByText(/^Run npm/)).toBeNull();
+      expect(card().queryByRole("button", { name: "Show all" })).toBeNull();
+      expect(card().getByRole("button", { name: "Go to it" })).toBeTruthy();
+      expect(allow().disabled).toBe(true);
+      await wait(1100);
+      fireEvent.click(allow(), { detail: 0 });
+      expect(calls.roostAnswer).not.toHaveBeenCalled();
+      // Another question takes its place: the buttons rest again.
+      calls.roostBoard.mockResolvedValue(asks({ ...ROOST_ASK.ask!, id: "q2", command: "git push" }));
+      await wait(950);
+      expect(card().getByLabelText("Command").textContent).toBe("git push");
+      expect(allow().disabled).toBe(true);
+      await wait(1000);
+      fireEvent.click(allow(), { detail: 1 });
+      await wait(10);
+      expect(calls.roostAnswer.mock.calls).toEqual([["q2", true]]);
+    });
+
+    it("refuses with No", async () => {
+      await open(ROOST_ASK.ask!);
+      await wait(1100);
+      fireEvent.click(card().getByRole("button", { name: "No" }), { detail: 1 });
+      await wait(10);
+      expect(calls.roostAnswer.mock.calls).toEqual([["q1", false]]);
+    });
+
+    it("can't allow a long command before all of it is shown", async () => {
+      await open({ ...ROOST_ASK.ask!, command: LONG });
+      await wait(1100);
+      expect(allow().disabled).toBe(true);
+      expect(card().getByText("Show all of it to allow it.")).toBeTruthy();
+      fireEvent.click(card().getByRole("button", { name: "Show all" }), { detail: 1 });
+      expect(card().queryByRole("button", { name: "Show all" })).toBeNull();
+      // Just unfolded, so the rest of it hasn't been read yet.
+      expect(allow().disabled).toBe(true);
+      await wait(1100);
+      fireEvent.click(allow(), { detail: 1 });
+      await wait(10);
+      expect(calls.roostAnswer.mock.calls).toEqual([["q1", true]]);
+    });
+
+    it("rests its buttons when the board moves them, but not when the person scrolls", async () => {
+      let top = 400;
+      let scroll = 0;
+      vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(() => top);
+      vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(() => scroll);
+      await open(ROOST_ASK.ask!);
+      await wait(1100);
+      expect(allow().disabled).toBe(false);
+      scroll = 120;
+      fireEvent.scroll(document);
+      await wait(1000);
+      expect(allow().disabled).toBe(false);
+      // The card above was answered, and this one took its place.
+      top = 90;
+      await wait(2000);
+      expect(allow().disabled).toBe(true);
+      await wait(1000);
+      expect(allow().disabled).toBe(false);
+    });
+
+    it("shows a long command whole in the side panel, to answer there", async () => {
+      await open({ ...ROOST_ASK.ask!, command: LONG });
+      fireEvent.click(screen.getByRole("button", { name: "New database layout" }));
+      await wait(1100);
+      const panel = within(screen.getByRole("dialog", { name: "Task details" }));
+      expect(panel.getByLabelText("Command").textContent).toBe(LONG);
+      expect(panel.queryByRole("button", { name: "Show all" })).toBeNull();
+      fireEvent.click(panel.getByRole("button", { name: "Allow once" }), { detail: 1 });
+      await wait(10);
+      expect(calls.roostAnswer.mock.calls).toEqual([["q1", true]]);
+    });
+
+    it("leaves what Roost can't answer to the session", async () => {
+      localStorage.setItem("oh.roostView", "board");
+      calls.roostBoard.mockResolvedValue(asks(undefined));
+      render(<RoostView {...handlers()} />);
+      await wait(1100);
+      expect(card().queryByRole("button", { name: "Allow once" })).toBeNull();
+      expect(card().getByText(/^Run npm/)).toBeTruthy();
+      expect(card().getByRole("button", { name: "Go to it" })).toBeTruthy();
+    });
   });
 
   it("answers, goes to a session and opens a pull request from the card", async () => {

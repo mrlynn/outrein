@@ -218,7 +218,7 @@ export function RoostCardPage({ panel = false, card, board, problem, onReady, on
         {(card.work.length > 0 || card.pulls.length > 0 || pushed(card) || card.handed) && (
           <Box component="section" aria-label="Now" sx={{ ...PANEL, display: "flex", flexDirection: "column", gap: 1, ...(wait && { bgcolor: cssVar.lampSoft, boxShadow: `inset 0 0 0 1px ${cssVar.lampMark}` }) }}>
             <CardLine card={card} now={does.now} />
-            <CardActions card={card} {...does} />
+            <CardActions roomy card={card} {...does} />
             {card.handed && onHandBack && (
               <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.5 }}>
                 <Button size="small" onClick={onHandBack} sx={{ ml: -1, px: 1 }}>

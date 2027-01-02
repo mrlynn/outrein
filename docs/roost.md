@@ -237,10 +237,10 @@ Under **Connections**, **Let me allow or deny Claude Code's commands in Roost** 
 
 When Claude Code then asks to run a command, Roost shows all of it, the folder, and what Claude Code says it is for, with **Allow once** and **No**. Claude Code shows its own question too. You can answer in either place, and the first answer counts. After a **No**, Claude Code goes on without that command.
 
-On the board, **See the command** on the card opens the same question.
+On the board, the card itself has all of this, and so has its panel. A long command starts folded on the card. **Show all** unfolds it there, and **Allow once** works only after that.
 
 - **Roost only passes on your click.** It never answers by itself or after some time, and there is no "always allow". The chat, notifications, the menu bar, Quick Ask and the phone app can't answer. A key press can't allow either, so with the keyboard you answer in Claude Code.
-- **Each answer is for one request.** Roost sends a yes or a no, never a command. It first asks Claude Code whether that session still waits for your permission. The buttons start to work a second after the question appears.
+- **Each answer is for one request.** Roost sends a yes or a no, never a command. It first asks Claude Code whether that session still waits for your permission. The buttons start to work a second after the question appears, and rest for a second again when the list around them moves them to another place.
 - **Your rules still win.** What Claude Code's settings forbid stays forbidden after a yes.
 - **Some things you answer in Claude Code:** edits, questions with choices, plans and other tools, a command over 1,500 characters or 30 lines, one with hidden or unusual blank characters, and one that asks to leave Claude Code's sandbox.
 - **When Outrein is closed**, nothing is answered, and Claude Code keeps asking by itself.

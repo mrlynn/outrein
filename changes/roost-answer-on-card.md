@@ -1,0 +1,1 @@
+- **Allow or refuse a command right on its Roost card.** The card shows the command the way it will run, with **Allow once** and **No** under it, so there is no window to open first. A long command unfolds on the card with **Show all** before you can allow it. The card's side panel works the same way.
