@@ -100,13 +100,27 @@ Roost knows the job only of a session it started. For any other it says **Workin
 
 The [phone app](../mobile/README.md) has Roost too, under what needs you on its first screen. It shows the same cards in the same stages, those that need you first, what each assistant does right now, and how testing and reviewing went. **Find a card** searches every stage.
 
-- **To look at.** You see what Claude Code or Codex asks, with all of the command, and answer it on the Mac. A question from Outrein's own assistants opens its chat, where you can answer.
-- **One thing to change.** A card can go from **Ideas** to **Ready** and back. That starts nothing, as on the Mac.
+- **What needs you.** You see what Claude Code or Codex asks, with all of the command, and can [answer it from there](#answering-from-your-phone) when you let your phones do that. A question from Outrein's own assistants opens its chat, where you can answer.
+- **What comes next.** A card can go from **Ideas** to **Ready** and back. That starts nothing, as on the Mac.
 - **Only while the phone shows it.** The Mac sends the board to a phone you paired, encrypted, while Roost is open there, and then asks GitHub as often as when the board is open on the Mac. The phone keeps none of it, so there is nothing to see while the Mac is away.
 - A phone gets up to 60 cards of each stage. Cards of hidden projects stay on the Mac, and the phone says how many of them need you.
 - It needs the same or a newer version of Outrein on the Mac. Filters, the table, latest activity and choosing who works on a card are on the Mac only.
 
 Code: `src-tauri/src/phone/roost.rs`, `mobile/src/screens/RoostScreen.tsx`. Preview: `npm run mobile:dev`, then `?pair=0&roost`.
+
+#### Answering from your phone
+
+Under **Connections**, **Let my phones allow or deny Claude Code's and Codex's commands** is off until you turn it on, and the phone can't turn it on. It covers every phone you added, and works for the assistants that [Roost itself may answer](#answering-claude-code-from-roost), with the same limits. It goes off again when you remove your last phone.
+
+- **Allow once** takes the held feather, and then Face ID, a fingerprint or the passcode, every time. A phone without a passcode can't allow. A long command starts folded, and can be allowed only after **Show all**.
+- **No** is one tap, a second after the question appears.
+- **Each answer is for the one question you opened.** The phone sends a yes or a no, never a command. The Mac then checks that the session still waits for exactly that. The first answer counts, from the phone, Roost or the assistant itself, and the phone says when it came too late.
+- **If the link breaks** while you answer, the phone doesn't send it again. Look at the card once the Mac is back.
+- **Connections lists the last 20 answers** from phones: when, which phone, which assistant and card, and yes or no. Not the command.
+- "Always allow", edits, plans, questions with choices and longer commands stay on the Mac.
+- You see a question only while the app is open. There are no notifications on the phone yet.
+
+Face ID is checked on the phone, and the Mac can't check it again. Someone who takes over your phone, or knows its passcode, could say yes to what is asked at that moment, until you remove the phone under **Settings › Phone**.
 
 ### Who works on a card
 
@@ -299,7 +313,7 @@ When Claude Code then asks to run a command, Roost shows all of it, the folder, 
 
 On the board, the card itself has all of this, and so has its panel. A long command starts folded on the card. **Show all** unfolds it there, and **Allow once** works only after that.
 
-- **Roost only passes on your click.** It never answers by itself or after some time. The chat, notifications, the menu bar, Quick Ask and the phone app can't answer. A key press can't allow either, so with the keyboard you answer in Claude Code.
+- **Roost only passes on your click.** It never answers by itself or after some time. The chat, notifications, the menu bar and Quick Ask can't answer, and your phone only [when you let it](#answering-from-your-phone). A key press can't allow either, so with the keyboard you answer in Claude Code.
 - **Always allow**, next to Allow once, is offered only for a check Roost knows: a test, lint, type check, format or build command on its own, such as `npm run test` or `cargo clippy`, and never for a command that asks to leave Claude Code's sandbox. A second click remembers that exact command for this project, by adding it to Claude Code's own settings, `.claude/settings.local.json` in the project's main folder. It also holds in the copies cards work in. A remembered check runs the project's own files, also ones Claude Code has just changed, without a question in between. Your own "never allow" in Claude Code's settings still wins. Remove a rule under [Connections](#connections), which takes it out of Claude Code's settings too; if that fails, Roost says so and keeps it listed. Rules made earlier, also for everywhere, hold until you remove them there. See [the design](roost-always-allow-design.md).
 - **Each answer is for one request.** Roost sends a yes or a no, never a command. It first asks Claude Code whether that session still waits for your permission. The buttons start to work a second after the question appears, and rest for a second again when the list around them moves them to another place.
 - **Your rules still win.** What Claude Code's settings forbid stays forbidden after a yes.

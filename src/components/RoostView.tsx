@@ -13,6 +13,7 @@ import { GoingRow, NeedRow, answerNeed, answered, goToNeed } from "./RoostNeeds"
 import { RoostBoard } from "./RoostBoard";
 import { RoostToken } from "./RoostToken";
 import { RoostInitiative } from "./RoostInitiative";
+import { ROOST_PHONES } from "../ui/roostPhonesFixture";
 import { RoostConnections } from "./RoostConnections";
 import { RoostToolsAsk, RoostToolsLines, useRoostTools } from "./RoostTools";
 import { EmptyState, ErrorState, LoadingState, SectionHeader } from "./design";
@@ -402,7 +403,7 @@ export function RoostView({
 
   if (initiative) return <RoostInitiative onBack={() => setInitiative(false)} />;
   if (all) return <ActivityView active={active} {...history} onBack={() => setAll(false)} />;
-  if (connections) return <RoostConnections {...shows} heard={heard} folder={fixture && "~/Library/Application Support/com.outrein.app/roost/notes"} copies={copies ?? (fixture && [])} clouds={clouds ?? (fixture && [])} projects={fixture && []} now={now} onBack={() => setConnections(false)} />;
+  if (connections) return <RoostConnections {...shows} heard={heard} folder={fixture && "~/Library/Application Support/com.outrein.app/roost/notes"} copies={copies ?? (fixture && [])} clouds={clouds ?? (fixture && [])} projects={fixture && []} phones={fixture && ROOST_PHONES} now={now} onBack={() => setConnections(false)} />;
   const views = (
     <ViewSwitch
       value={view}

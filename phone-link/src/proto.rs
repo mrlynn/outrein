@@ -14,7 +14,8 @@ pub const VERSION: u32 = 1;
 /// 3: [`Request::Bring`], and `files` in [`Request::Say`]
 /// 4: [`Request::Sound`], and `voices` in [`Choices`]
 /// 5: [`Request::Roost`] and [`Request::Ready`], and `roost` in [`Home`]
-pub const LEVEL: u32 = 5;
+/// 6: [`Request::Command`], and `ask` in [`Command`]
+pub const LEVEL: u32 = 6;
 
 /// The most bytes in one [`Request::Bring`], before base64.
 pub const PIECE: usize = 256 * 1024;
@@ -104,6 +105,9 @@ pub enum Request {
     /// Follow Roost's board, or stop that. Answered with a [`ToPhone::Roost`]
     /// now and whenever it changes.
     Roost { on: bool },
+    /// Yes, this once, or no, to the command that Claude Code or Codex asks
+    /// about. `id` is its [`Command::ask`].
+    Command { id: String, yes: bool },
     /// Move a card of Roost from Ideas to Ready, or back. It starts nothing.
     Ready { card: String, ready: bool },
     /// Is the Mac still there?
@@ -326,6 +330,9 @@ pub struct Command {
     pub reason: String,
     /// It would run outside the sandbox its assistant is locked in.
     pub outside: bool,
+    /// The question to answer. None when the phone may not answer it.
+    #[serde(default)]
+    pub ask: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

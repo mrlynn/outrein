@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Box, Button, FormControlLabel, Switch, Typography } from "@mui/material";
-import { api, type RoostBoard, type RoostCloud, type RoostCopy, type RoostTool } from "../api";
+import { api, type PhoneAnswers, type RoostBoard, type RoostCloud, type RoostCopy, type RoostTool } from "../api";
 import { cssVar, radius, typeScale } from "../design/tokens";
 import { notifyEnabled } from "../notify";
 import { NOTE_EXAMPLE, noteInstructions } from "../ui/roostNotes";
@@ -9,6 +9,7 @@ import { RoostAlwaysAllow } from "./RoostAlwaysAllow";
 import { RoostClouds } from "./RoostHand";
 import { RoostCopies } from "./RoostCopies";
 import { Page } from "./learn";
+import { RoostPhones } from "./RoostPhones";
 import { RoostToken } from "./RoostToken";
 import { toolState, type Tools } from "./RoostTools";
 
@@ -167,13 +168,14 @@ function Projects({ fixture }: { fixture?: RoostBoard["projects"] }) {
 }
 
 /** Everything Roost can show, with a way to turn each on or off and to add more. */
-export function RoostConnections({ tools, busy, error, choose, tell, answers, heard, folder: known, copies, clouds, projects, now = Date.now(), onBack }: Tools & {
+export function RoostConnections({ tools, busy, error, choose, tell, answers, heard, folder: known, copies, clouds, projects, phones, now = Date.now(), onBack }: Tools & {
   heard: Set<string>;
   folder?: string;
   copies?: RoostCopy[];
   clouds?: RoostCloud[];
   /** Made-up projects, for previews. */
   projects?: RoostBoard["projects"];
+  phones?: PhoneAnswers;
   now?: number;
   onBack: () => void;
 }) {
@@ -205,6 +207,7 @@ export function RoostConnections({ tools, busy, error, choose, tell, answers, he
             {"Notifications are off. Turn them on under Settings › General."}
           </Typography>
         )}
+        <RoostPhones fixture={phones} able={tools.some((t) => t.choice === "on" && t.answers)} />
         <RoostClouds fixture={clouds} github={tools.some((t) => t.id === "github" && t.choice === "on")} />
         <Projects fixture={projects} />
         <RoostAlwaysAllow />

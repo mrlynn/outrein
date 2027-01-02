@@ -50,7 +50,15 @@ pub fn parse(text: &str) -> Option<Vec<Session>> {
     )
 }
 
+/// The list, in a test that has no Claude Code.
+#[cfg(test)]
+pub static PRETEND: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
+
 pub async fn sessions() -> Result<Vec<Session>, String> {
+    #[cfg(test)]
+    if let Some(text) = *PRETEND.lock().unwrap() {
+        return Ok(parse(text).unwrap());
+    }
     let text = Tool::Claude
         .run(
             &["agents".as_ref(), "--json".as_ref()],

@@ -8,10 +8,12 @@ import { LiveEdge } from "../../../src/components/RoostLive";
 import { RoostToken } from "../../../src/components/RoostToken";
 import { duration } from "../../../src/ui/activityFeed";
 import { ago, WORDS } from "../../../src/ui/roost";
-import type { Card, Glance, Proof, Roost, Stage } from "../link/link";
+import type { Card, Command, Glance, Proof, Roost, Stage } from "../link/link";
 import { useLink, useMac } from "../link/LinkContext";
 import { tick, visit } from "../touch";
+import { featherWidth } from "./AskSheet";
 import { Bird } from "./Bird";
+import { HoldFeather } from "./HoldFeather";
 
 const STAGES: { id: Stage; name: string; none: string }[] = [
   { id: "ideas", name: "Ideas", none: "No open issues, and no cards of your own." },
@@ -36,6 +38,9 @@ export function firstStage({ cards }: Roost): Stage {
   const on = cards.find((c) => c.needs && !c.needs.link) ?? cards.find((c) => c.needs) ?? cards.find((c) => c.doing.length);
   return on?.stage ?? (["checking", "working", "ready", "ideas"] as const).find((s) => cards.some((c) => c.stage === s)) ?? "ideas";
 }
+
+/** It still needs the person: what this phone has answered doesn't. */
+const waits = (c: Card) => !!c.needs && !c.needs.answered;
 
 /** The cards with all these words in the title, or with this number. */
 export function found(cards: Card[], query: string): Card[] {
@@ -82,7 +87,7 @@ export function RoostScreen({ onBack, onChat }: { onBack: () => void; onChat: (i
   }, [picked, here]);
 
   const stage = picked ?? "ideas";
-  const needs = roost?.cards.filter((c) => c.needs).length ?? 0;
+  const needs = roost?.cards.filter(waits).length ?? 0;
   const live = roost?.cards.filter((c) => c.doing.length).length ?? 0;
   const searching = query.trim() !== "";
   const cards = !roost ? [] : searching ? found(roost.cards, query) : roost.cards.filter((c) => c.stage === stage);
@@ -119,7 +124,7 @@ export function RoostScreen({ onBack, onChat }: { onBack: () => void; onChat: (i
             {!searching && (
               <div className="stages" ref={stages} role="group" aria-label="Stage">
                 {STAGES.map((s) => {
-                  const wait = roost.cards.some((c) => c.stage === s.id && c.needs);
+                  const wait = roost.cards.some((c) => c.stage === s.id && waits(c));
                   return (
                     <ButtonBase key={s.id} aria-pressed={s.id === stage} data-needs={wait || undefined} onClick={() => (tick(), setPicked(s.id))}>
                       {s.name} <span>{roost.counts[s.id]}</span>
@@ -143,7 +148,7 @@ export function RoostScreen({ onBack, onChat }: { onBack: () => void; onChat: (i
 
 function CardRow({ card: c, now, stage, onOpen }: { card: Card; now: number; stage: boolean; onOpen: () => void }) {
   return (
-    <ButtonBase className="roost-card" data-needs={c.needs ? true : undefined} onClick={onOpen}>
+    <ButtonBase className="roost-card" data-needs={waits(c) || undefined} onClick={onOpen}>
       {c.doing.length > 0 && <LiveEdge />}
       <span className="roost-card-top">
         <span className="row-words">
@@ -163,7 +168,8 @@ function CardRow({ card: c, now, stage, onOpen }: { card: Card; now: number; sta
 function State({ card: c, now }: { card: Card; now: number }) {
   return (
     <>
-      {c.needs && <span className="roost-needs">{c.needs.text}{c.needs.since !== null && <>, <time>{duration(c.needs.since, now).replace(/^Less/, "less")}</time></>}</span>}
+      {c.needs?.answered && <span className="roost-last" role="status">{c.needs.answered === "yes" ? "You allowed it once." : "You said no."} Your Mac is passing it on.</span>}
+      {c.needs && waits(c) && <span className="roost-needs">{c.needs.text}{c.needs.since !== null && <>, <time>{duration(c.needs.since, now).replace(/^Less/, "less")}</time></>}</span>}
       {c.doing.map((d, i) => <span key={i} className="roost-doing"><b>{d.text}.</b> {d.step}{d.step && d.at !== null && ", "}{d.at !== null && <time>{d.step ? ago(d.at, now) : `Started ${ago(d.at, now)}`}</time>}</span>)}
       {!c.needs && !c.doing.length && c.last && <span className="roost-last">{c.last.text} {ago(c.last.at, now).replace(/^Less/, "less")}</span>}
     </>
@@ -202,17 +208,8 @@ function CardSheet({ card: c, now, onClose, onChat }: { card: Card | null; now: 
           <span className="roost-card-top"><small>{[STAGES.find((s) => s.id === c.stage)!.name, c.place].filter(Boolean).join(" · ")}</small><Faces who={c.who} size={34} /></span>
           <h2 id="card-title" className="oh-display">{c.title}</h2>
           <State card={c} now={now} />
-          {needs?.command && (
-            <>
-              <div className="ask-detail" tabIndex={0} role="group" aria-label="The command">
-                <code className="selectable">{needs.command.text}</code>
-                {needs.command.folder && <span>in {needs.command.folder}</span>}
-                {needs.command.reason && <span>It says: {needs.command.reason}</span>}
-              </div>
-              {needs.command.outside && <p className="ask-why">It would run outside the copy that its assistant is locked in.</p>}
-            </>
-          )}
-          {needs && !chat && !needs.link && <p className="ask-why">Answer this on {mac.name}. The phone can’t yet.</p>}
+          {needs?.command && !needs.answered && <CommandAsk key={needs.command.ask ?? needs.command.text} command={needs.command} codex={needs.text.startsWith("Codex ")} />}
+          {needs && !needs.answered && !chat && !needs.link && !needs.command?.ask && <p className="ask-why">Answer this on {mac.name}.{needs.command && " To answer from here, let your phones do that in Roost there, under Connections."}</p>}
           {c.note && <p className="roost-note">{c.note}</p>}
           {c.pulls.map((p) => (
             <div key={p.number} className="roost-pull">
@@ -233,5 +230,41 @@ function CardSheet({ card: c, now, onClose, onChat }: { card: Card | null; now: 
         </>
       )}
     </Drawer>
+  );
+}
+
+/** A question can't be answered by a tap that was meant for something else. */
+const READ_MS = 1000;
+
+/** Whether a command is too long to take in at a glance. About 34 letters fit on a line. */
+const tall = (command: string) => command.split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 34)), 0) > 12;
+
+/** All of a command, and a yes or a no to this one question. Its key is the question, so a new one starts anew. */
+function CommandAsk({ command: c, codex }: { command: Command; codex: boolean }) {
+  const link = useLink();
+  const [folded, setFolded] = useState(tall(c.text));
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setReady(true), READ_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const ask = c.ask;
+  return (
+    <>
+      <div className="ask-detail" role="group" aria-label="The command" data-folded={folded || undefined}>
+        <code className="selectable">{c.text}</code>
+        {c.folder && <span>in {c.folder}</span>}
+        {c.reason && <span>It says: {c.reason}</span>}
+      </div>
+      {c.outside && <p className="ask-why">{codex ? "It would run outside the copy that Codex is locked in." : "It would run outside Claude Code’s lock, so it can reach the rest of your Mac and the internet."}</p>}
+      {folded && <Button className="wide" variant="contained" disableElevation onClick={() => setFolded(false)}>Show all</Button>}
+      {ask && (
+        <>
+          {!folded && <HoldFeather yes="allow once" confirm={link.confirm} width={featherWidth()} onYes={() => link.command(ask, true)} />}
+          <Button className="wide" variant="outlined" disabled={!ready} onClick={() => link.command(ask, false)}>No</Button>
+          <p className="ask-note">{folded ? "Show all of it to allow it." : codex ? "After a no, Codex stops and waits for you." : "“Always allow” can only be set on your Mac."}</p>
+        </>
+      )}
+    </>
   );
 }

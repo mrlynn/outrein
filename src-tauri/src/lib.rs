@@ -4203,14 +4203,24 @@ async fn roost_answer(
     id: String,
     yes: bool,
 ) -> AppResult<()> {
-    use roost::tools::Tool;
     if window.label() != "main" {
         return Err(AppError::Other("Answer it in Roost.".into()));
     }
     let state = app.state::<AppState>();
-    let (tool, session) = roost::answer::answer(&id, yes)
+    let tool = pass_answer(&state, &id, yes)
         .await
         .map_err(AppError::Other)?;
+    look_after_answer(&state, tool).await;
+    Ok(())
+}
+
+/// Passes the person's yes or no on, for a click here or from their phone.
+pub(crate) async fn pass_answer(
+    state: &AppState,
+    id: &str,
+    yes: bool,
+) -> Result<roost::tools::Tool, String> {
+    let (tool, session) = roost::answer::answer(id, yes).await?;
     // What was asked isn't kept any longer than it waits.
     if let Some(note) = roost::notes::all(&state.data_dir)
         .iter()
@@ -4218,13 +4228,16 @@ async fn roost_answer(
     {
         roost::notes::settle(&state.data_dir, note);
     }
-    // How the session is follows a moment later.
+    Ok(tool)
+}
+
+/// How the session is follows a moment after an answer.
+pub(crate) async fn look_after_answer(state: &AppState, tool: roost::tools::Tool) {
     tokio::time::sleep(std::time::Duration::from_millis(600)).await;
     let _ = match tool {
-        Tool::Claude => look_at_claude(&state).await,
-        Tool::Codex => look_at_started(&state).await,
+        roost::tools::Tool::Claude => look_at_claude(state).await,
+        roost::tools::Tool::Codex => look_at_started(state).await,
     };
-    Ok(())
 }
 
 /// Adds a rule for the command that request `id` asks about to Claude Code's
@@ -4250,17 +4263,10 @@ async fn roost_remember_and_answer(
         let conn = state.db.lock().unwrap();
         roost::answer::remember(&conn, &ask.folder, &ask.command, now).map_err(AppError::Other)?;
     }
-    let (tool, session) = roost::answer::answer(&id, true)
+    let tool = pass_answer(&state, &id, true)
         .await
         .map_err(AppError::Other)?;
-    if let Some(note) = roost::notes::all(&state.data_dir)
-        .iter()
-        .find(|n| n.from == tool.id() && n.id == session)
-    {
-        roost::notes::settle(&state.data_dir, note);
-    }
-    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
-    let _ = look_at_claude(&state).await;
+    look_after_answer(&state, tool).await;
     Ok(())
 }
 
@@ -9812,6 +9818,8 @@ pub fn run() {
             phone::commands::phone_remove,
             phone::commands::phone_away,
             phone::commands::phone_awake,
+            phone::commands::phone_answers,
+            phone::commands::phone_let_answer,
             phone::commands::phone_tailscale,
             phone::commands::phone_tailscale_show,
             activity_now,

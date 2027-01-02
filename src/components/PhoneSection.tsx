@@ -181,8 +181,8 @@ export function PhoneSection({ fixture, tailscale }: Props) {
       )}
 
       <Typography variant="body2" color="text.secondary">
-        A phone can say yes once or no. It can’t allow something for good, change a setting, or open a folder. It shows Roost, but Claude Code
-        and Codex are answered on this Mac. The phone app isn’t in the App Store yet, so for now you build it yourself from the <code>mobile</code> folder.
+        A phone can say yes once or no. It can’t allow something for good, change a setting, or open a folder. It can answer
+        Claude Code and Codex only if you let it, in Roost under Connections. The phone app isn’t in the App Store yet, so for now you build it yourself from the <code>mobile</code> folder.
       </Typography>
     </Box>
   );

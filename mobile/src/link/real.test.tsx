@@ -396,3 +396,25 @@ test("a card moves at once, and goes back when the Mac says no", async () => {
   expect(l.get().roost?.cards[0].stage).toBe("ready");
   expect(l.get().trouble).toBe("Somebody began it.");
 });
+
+test("an answer to a command shows at once, and comes back to ask again when it wasn't heard", async () => {
+  const l = await link();
+  says({ is: "here", here: true, level: 6 });
+  l.watch(true);
+  const asks = { ...board("ideas").what };
+  const command = { text: "npm test", folder: "~/garden", reason: "", outside: false, ask: "q1" };
+  asks.cards = asks.cards.map((c) => ({ ...c, needs: { text: "Claude Code wants to run this command", since: null, command, chat: null, link: null } }));
+  says({ is: "said", what: asks });
+  const needs = () => l.get().roost!.cards[0].needs!;
+  answer = () => Promise.reject("away");
+  l.command("q1", true);
+  expect(needs().answered).toBe("yes");
+  await turn();
+  expect(needs().answered).toBeUndefined();
+  expect(l.get().trouble).toMatch(/may not have heard/);
+  // It is never sent again by itself.
+  says({ is: "here", here: false });
+  says({ is: "here", here: true, level: 6 });
+  await turn();
+  expect(asked.filter((a) => a.ask === "command")).toEqual([{ ask: "command", id: "q1", yes: true }]);
+});

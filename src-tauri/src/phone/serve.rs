@@ -385,8 +385,17 @@ pub fn confirm(yes: bool) -> bool {
     waiting.is_some_and(|w| w.tell.send(yes).is_ok())
 }
 
+/// Whether the phone with this key may still come in.
+pub fn knows(state: &AppState, id: &str) -> bool {
+    config(state).phones.iter().any(|p| p.id == id)
+}
+
 pub fn remove(host: &AnyHost, id: &str) -> AppResult<()> {
     change(host.state(), |c| c.phones.retain(|p| p.id != id))?;
+    // Another phone, later, doesn't answer Claude Code because this one did.
+    if config(host.state()).phones.is_empty() {
+        roost::let_answer(host.state(), false)?;
+    }
     let links = HERE.lock().unwrap().remove(id).unwrap_or_default();
     for link in links {
         link.close(0u32.into(), b"removed");
@@ -680,7 +689,7 @@ struct Sent {
     board: Option<Roost>,
 }
 
-async fn on_host<T: Send + 'static>(
+pub async fn on_host<T: Send + 'static>(
     host: &AnyHost,
     f: impl FnOnce(&AnyHost) -> T + Send + 'static,
 ) -> Option<T> {
@@ -794,7 +803,7 @@ async fn follow(
                             return;
                         }
                     }
-                    please(host, &name, &bag, re, what, done.clone());
+                    please(host, (phone, &name), &bag, re, what, done.clone());
                 }
                 None => return,
             },
@@ -844,13 +853,14 @@ fn listen_to(mut rx: Receiver) -> mpsc::Receiver<(u32, Request)> {
 
 fn please(
     host: &AnyHost,
-    phone: &str,
+    (key, phone): (&str, &str),
     bag: &Arc<Mutex<Bag>>,
     re: u32,
     what: Request,
     done: mpsc::Sender<ToPhone>,
 ) {
     let (host, phone, bag) = (host.clone(), phone.to_string(), bag.clone());
+    let key = key.to_string();
     tokio::spawn(async move {
         let error = if !view::sensible(&what) {
             Some("That can't be done from a phone.".into())
@@ -869,6 +879,11 @@ fn please(
                         Some(Err(e)) => Some(e.to_string()),
                         None => Some("Something went wrong.".into()),
                     }
+                }
+                Request::Command { id, yes } => {
+                    let passed = roost::answer(&host, &key, &phone, id, yes).await;
+                    hub::changed();
+                    passed.err()
                 }
                 Request::Answer { id, yes } => {
                     let call = on_host(&host, move |h| view::answer(h.state(), &id, yes, &phone));
@@ -1657,6 +1672,8 @@ mod tests {
         p.until("the move", |p| stage(p) == Some(Stage::Ready))
             .await;
 
+        claude_code_hears_the_phone(&host, &mut p).await;
+
         // Removing it ends the link, and it is a stranger again.
         let id = key.public().to_string();
         remove(&host, &id).unwrap();
@@ -1666,10 +1683,92 @@ mod tests {
         let mut p = Pocket::call(&key, &to, hello()).await;
         p.until("refused", |p| p.refused.is_some()).await;
         assert_eq!(p.refused, Some(Refusal::Stranger));
+        // The next phone asks for that again.
+        assert!(!roost::answers(host.state()).unwrap().on);
         close(&host).await.unwrap();
         assert!(!status(&host).await.unwrap().on);
         assert!(HELD.lock().unwrap().always.is_none());
         std::fs::remove_dir_all(ws).unwrap();
+    }
+
+    /// Commands that two sessions of Claude Code ask about, answered from afar.
+    async fn claude_code_hears_the_phone(host: &AnyHost, p: &mut Pocket) {
+        use crate::roost::{answer, claude};
+        let _turn = answer::tests::TURN.lock().await;
+        let listed = r#"[{"sessionId":"s1","status":"waiting","waitingFor":"permission prompt"},
+            {"sessionId":"s2","status":"busy"}]"#;
+        *claude::PRETEND.lock().unwrap() = Some(listed);
+        for session in ["s1", "s2"] {
+            let conn = host.state().db.lock().unwrap();
+            crate::roost::tools::Tool::Claude
+                .choose(&conn, true)
+                .unwrap();
+            let sql = "INSERT INTO outside_work (id, source, app, session, folder, title, stage, asks, started_at, seen_at)
+                       VALUES (?1, 'claude-code', 'Claude Code', ?1, '/g/garden', ?1, 'waiting', ?2, ?3, ?3)";
+            let now = chrono::Utc::now().timestamp_millis();
+            let asks = "It asks for your permission";
+            conn.execute(sql, rusqlite::params![session, asks, now])
+                .unwrap();
+        }
+        let command = |p: &Pocket, session: &str| {
+            let mut cards = p.roost.iter().flat_map(|r| &r.cards);
+            let card = cards.find(|c| c.title == session)?;
+            card.needs.clone()?.command
+        };
+        let say = |id: &str, yes: bool| Request::Command { id: id.into(), yes };
+
+        // The phone sees it, and learns how to answer only when it may.
+        let first = answer::pretend("s1", "npm publish");
+        let real = answer::of("s1").unwrap().id;
+        p.until("the command", |p| command(p, "s1").is_some()).await;
+        let seen = command(p, "s1").unwrap();
+        assert_eq!((seen.text.as_str(), seen.ask), ("npm publish", None));
+        let refused = p.please(say(&real, true)).await.unwrap();
+        assert!(refused.contains("Connections"), "{refused}");
+        roost::let_answer(host.state(), true).unwrap();
+        hub::changed();
+        let may = |p: &Pocket, s: &str| command(p, s).and_then(|c| c.ask);
+        p.until("its question", |p| may(p, "s1").is_some()).await;
+        assert_eq!(may(p, "s1").unwrap(), real);
+
+        // It asks something else meanwhile, so the old answer goes nowhere.
+        let second = answer::pretend("s1", "npm test");
+        assert_eq!(first.await.unwrap(), None);
+        assert_eq!(p.please(say(&real, true)).await.unwrap(), answer::GONE);
+        p.until("the new one", |p| may(p, "s1").is_some_and(|id| id != real))
+            .await;
+        let id = may(p, "s1").unwrap();
+        assert!(roost::answers(host.state()).unwrap().said.is_empty());
+        assert_eq!(p.please(say(&id, true)).await, None);
+        assert_eq!(second.await.unwrap(), Some(true));
+        // One answer for one question.
+        assert_eq!(p.please(say(&id, false)).await.unwrap(), answer::GONE);
+
+        // A no, and one to a session that doesn't wait any more.
+        let third = answer::pretend("s1", "npm test");
+        let id = answer::of("s1").unwrap().id;
+        assert_eq!(p.please(say(&id, false)).await, None);
+        assert_eq!(third.await.unwrap(), Some(false));
+        let late = answer::pretend("s2", "npm test");
+        let id = answer::of("s2").unwrap().id;
+        assert_eq!(p.please(say(&id, true)).await.unwrap(), answer::GONE);
+        assert_eq!(late.await.unwrap(), None);
+
+        // The Mac lists both, without what was asked.
+        let kept = roost::answers(host.state()).unwrap().said;
+        let short: Vec<_> = kept.iter().map(|s| (s.title.as_str(), s.yes)).collect();
+        assert_eq!(short, [("s1", false), ("s1", true)]);
+        assert!(kept.iter().all(|s| s.arrived && s.phone == "Pocket"));
+
+        // Turned off again on the Mac.
+        let last = answer::pretend("s1", "npm test");
+        let id = answer::of("s1").unwrap().id;
+        roost::let_answer(host.state(), false).unwrap();
+        assert!(p.please(say(&id, true)).await.is_some());
+        assert!(!last.is_finished());
+        last.abort();
+        roost::let_answer(host.state(), true).unwrap();
+        *claude::PRETEND.lock().unwrap() = None;
     }
 
     /// A Mac for a phone or simulator to visit, with a scripted model behind

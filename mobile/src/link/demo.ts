@@ -50,7 +50,7 @@ function board(): Roost {
       who: [CLAUDE],
       needs: {
         text: "Claude Code wants to run this command", since: now - 4 * min, chat: null, link: null,
-        command: { text: "npm test -- labels\nnpm run build", folder: "~/code/garden-labels", reason: "Check that the labels still fit the page", outside: false },
+        command: { text: "npm test -- labels\nnpm run build", folder: "~/code/garden-labels", reason: "Check that the labels still fit the page", outside: false, ask: "labels" },
       },
     }),
     card(33, "working", "Warn about frost the evening before", { who: [ROOK, CODEX], doing: [{ text: "Codex is building", step: "Editing forecast.ts", at: now - 8_000 }] }),
@@ -238,6 +238,12 @@ export function demoLink({ params = new URLSearchParams(location.search), paired
     watch: (on) => set({ roost: on && now.mac.awake ? (params.get("quiet") === "1" ? counted([]) : board()) : null }),
     ready(id, ready) {
       if (now.roost) set({ roost: counted(now.roost.cards.map((c) => (c.id === id ? { ...c, stage: ready ? "ready" : "ideas" } : c))) });
+    },
+    command(ask, yes) {
+      const is = (c: Card) => c.needs?.command?.ask === ask;
+      const change = (to: (c: Card) => Card) => now.roost && set({ roost: counted(now.roost.cards.map((c) => (is(c) ? to(c) : c))) });
+      change((c) => ({ ...c, needs: { ...c.needs!, answered: yes ? "yes" : "no" } }));
+      later(1200, () => change((c) => ({ ...c, needs: null, doing: [{ text: "Claude Code is building", step: yes ? "Running npm" : "Reading labels.ts", at: Date.now() }] })));
     },
     pick: (chatId, who) => (chatId ? edit(chatId, () => ({ who, fresh: true })) : set({ who })),
     confirm: async () => true,
