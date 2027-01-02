@@ -98,7 +98,7 @@ const card = (c: Partial<RoostCard> & Pick<RoostCard, "id" | "column" | "title">
 };
 const CLAUDE = { source: "claude-code", app: "Claude Code" };
 const CODEX = { source: "codex", app: "Codex" };
-const change = (number: number, detail: string, since: number | null = null, more: Partial<RoostPull> = {}): RoostPull => ({ number, mine: true, link: `https://github.com/you/repo/pull/${number}`, detail, waiting: since !== null, since, commit: "4c1d2e3f5a6b", proofs: [], rounds: 0, look: [], asks: null, ...more });
+const change = (number: number, detail: string, since: number | null = null, more: Partial<RoostPull> = {}): RoostPull => ({ number, mine: true, link: `https://github.com/you/repo/pull/${number}`, detail, waiting: since !== null, since, commit: "4c1d2e3f5a6b", branch: `work-${number}`, pushed: at(9, 30), proofs: [], rounds: 0, look: [], asks: null, ...more });
 const found = (id: string) => [...ROOST_WORK, ...ROOST_OUTSIDE].find((w) => w.id === id)!;
 
 const app = (key: string, name: string): RoostHand => ({ key, name, who: null, app: name });
@@ -154,6 +154,7 @@ export const ROOST_BOARD: RoostBoard = {
   ],
   canStart: ["claude-code"],
   canHand: [],
+  branches: [],
   projects: [
     { id: GARDEN.projectId, name: GARDEN.projectName },
     { id: SITE.projectId, name: SITE.projectName },
@@ -206,9 +207,56 @@ export const ROOST_BOARD_ASKS: RoostBoard = {
   ],
 };
 
+/** Too long for a card, so it starts folded there. */
+export const ROOST_ASK_LONG: RoostWork = {
+  ...ROOST_ASK, id: "c8", title: "Seed list opens slowly", since: at(14, 12),
+  ask: {
+    id: "q8",
+    command: 'cd /Users/you/code/seed-catalog && npm run build\necho "--- size before ---"\nls -la dist/assets\necho "--- slow queries ---"\nsqlite3 dev.db "explain query plan select * from seeds where name like \'%bean%\'"\necho "--- index ---"\nsqlite3 dev.db "create index if not exists seeds_name on seeds (name)"\nnpm run bench -- --only seed-list\necho "--- clean up ---"\nnpm run clean -- --keep-latest 3\nrm -rf dist/old',
+    folder: "/Users/you/code/seed-catalog",
+    reason: "Measure the seed list with an index",
+    outside: false,
+  },
+};
+
+/** Commands that wait for a yes or a no, on their cards. */
+export const ROOST_BOARD_ANSWER: RoostBoard = {
+  ...ROOST_BOARD,
+  cards: [
+    ...ROOST_BOARD.cards.map((c) => (c.id === "you/seeds#31" ? { ...c, work: [ROOST_ASK] } : c)),
+    card({ id: "you/seeds#38", column: "working", title: "Seed list opens slowly", ...GARDEN, work: [ROOST_ASK_LONG], started: null }),
+    card({ id: "you/seeds#39", column: "checking", title: "Sort by sowing date", ...GARDEN, work: [ROOST_ASK_CODEX], by: [CODEX] }),
+  ],
+};
+
 /** Cards can go to the cloud, and one went. */
 export const ROOST_BOARD_HANDED: RoostBoard = {
   ...ROOST_BOARD,
   canHand: ["claude", "chatgpt", "grok-bot"],
   cards: [card({ id: "you/seeds#37", column: "ready", title: "Sort by sowing date", ...GARDEN, handed: { to: "claude", at: at(14, 5) } }), ...ROOST_BOARD.cards],
+};
+
+const begun = (job: "build" | "test" | "review", session: string, branch: string) => ({ tool: "claude-code" as const, job, session, folder: "/Users/you/code/copies/seeds", branch, running: true });
+
+/** Work that goes on now, in every shape the board can tell apart. */
+export const ROOST_BOARD_LIVE: RoostBoard = {
+  ...ROOST_BOARD,
+  branches: [
+    { repo: "you/seeds", base: "main", name: "codex/try-a-faster-index", at: at(13, 58), by: [CODEX], projectName: GARDEN.projectName },
+    { repo: "you/site", base: "main", name: "darker-footer", at: at(8, 20), by: [], projectName: SITE.projectName },
+  ],
+  cards: [
+    ...ROOST_BOARD.cards.filter((c) => c.column !== "working" && c.id !== "you/site#88"),
+    card({ id: "you/seeds#31", column: "working", title: "New database layout", ...GARDEN, work: [found("c1")] }),
+    card({ id: "you/seeds#40", column: "working", title: "Draft that nobody is on", ...GARDEN, pulls: [change(52, "It is a draft", null, { branch: "claude/40-idle-draft", pushed: at(14, 20) - 3 * 24 * 3_600_000 })], by: [CLAUDE] }),
+    card({
+      id: "you/seeds#41", column: "working", title: "Search by sowing month", ...GARDEN, started: begun("build", "s41", "outrein/41-search-by-sowing-month"),
+      work: [claude({ id: "l1", session: "s41-full", title: "Search by sowing month", stage: "working", step: { text: "Editing search.rs", at: ROOST_NOW - 4_000 }, ...GARDEN, startedAt: at(13, 52), action: "goTo", branch: "outrein/41-search-by-sowing-month" })],
+    }),
+    card({ id: "you/weather#5", column: "working", title: "Tidy the parser", projectName: "weather-station", work: [codex({ id: "l2", title: "Tidy the parser", stage: "unheard", startedAt: at(13, 40), endedAt: at(14, 14), branch: "codex/5-tidy-the-parser" })], by: [CODEX] }),
+    card({
+      id: "you/site#88", column: "checking", kind: "pullRequest", title: "Bigger photos", ...SITE, pulls: [change(88, "Its checks are running", null, { branch: "claude/bigger-photos", pushed: at(14, 1) })], by: [CLAUDE], started: begun("test", "s88", "outrein/test-pull-88-4c1d2e3"),
+      work: [claude({ id: "l3", session: "s88-full", title: "Bigger photos", stage: "working", step: { text: "Running a command", at: ROOST_NOW - 31_000 }, ...SITE, startedAt: at(14, 9), action: "goTo", branch: "outrein/test-pull-88-4c1d2e3" })],
+    }),
+  ],
 };

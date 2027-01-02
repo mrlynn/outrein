@@ -1,0 +1,1 @@
+- **Outrein knows Outrein.** A short About Outrein note stays in the prompt, and `outrein_help` searches a user guide that ships with this version. Ask what Outrein can do, how to change the voice, or whether a feature exists. If the guide does not cover it, Outrein is told to say it does not know rather than invent a feature.

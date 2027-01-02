@@ -310,6 +310,15 @@ fn asked_for(tool: &str, input: &Value) -> String {
     }
 }
 
+/// Whether a Claude Code session's note says that it waits with this command.
+/// Each question replaces the note, also while the app is closed.
+pub(super) fn waits_with(data_dir: &Path, id: &str, command: &str) -> bool {
+    let asked = asked_for("Bash", &serde_json::json!({ "command": command }));
+    plain_id(id)
+        && read(&dir(data_dir).join(format!("{CLAUDE}.{id}.json")))
+            .is_some_and(|n| n.state == State::Waiting && n.needs == line(&asked, MAX_NEEDS))
+}
+
 /// The note that a hook's input makes, if any. `before` is the
 /// session's last note. What was said is in the input too, and is never kept.
 fn from_hook(

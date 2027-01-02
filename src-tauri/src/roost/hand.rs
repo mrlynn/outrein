@@ -153,6 +153,7 @@ mod tests {
             started: None,
             repo: None,
             handed: None,
+            ended: None,
         }
     }
 
