@@ -1,0 +1,1 @@
+- **Roost can show Grok Bot's own mark.** The round token uses the official logo where the brand rules allow it. Claude Code, Codex, Cursor, Copilot and any other tool keep their letters. The logos belong to their owners and do not mean they endorse Outrein.

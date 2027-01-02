@@ -1,0 +1,12 @@
+/* Official light and dark files, swapped with the window. The marks themselves stay unaltered. */
+.oh-roost-logo-dark {
+  display: none;
+}
+
+html[data-oh-scheme="dark"] .oh-roost-logo-light {
+  display: none;
+}
+
+html[data-oh-scheme="dark"] .oh-roost-logo-dark {
+  display: block;
+}
