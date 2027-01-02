@@ -3,7 +3,7 @@ import { Box, Button, Checkbox, Menu, MenuItem } from "@mui/material";
 import Check from "@mui/icons-material/CheckRounded";
 import Close from "@mui/icons-material/CloseRounded";
 import Remove from "@mui/icons-material/RemoveRounded";
-import type { RoostCard, RoostHand, RoostProof, RoostPull, RoostWork } from "../api";
+import type { RoostCard, RoostHand, RoostProof, RoostPull, RoostRememberScope, RoostWork } from "../api";
 import { cssVar, typeScale } from "../design/tokens";
 import { duration } from "../ui/activityFeed";
 import { birdName, canOpen, yesWord } from "../ui/roost";
@@ -20,6 +20,8 @@ export interface CardDoes {
   busy: string | null;
   onOpen: (w: RoostWork) => void;
   onAnswer: (w: RoostWork, yes: boolean) => void;
+  /** Only where a command can also be remembered, such as the board. */
+  onRemember?: (w: RoostWork, scope: RoostRememberScope) => void;
   onLink: (url: string) => void;
   /** Ends the session that Roost started. */
   onStop: (card: RoostCard) => void;
@@ -147,7 +149,7 @@ export function CardProof({ pull }: { pull: RoostPull }) {
  * Answer it, go to the session, open the pull request, or make one. With `roomy`,
  * a long command is shown whole at once.
  */
-export function CardActions({ card, roomy = false, busy, onOpen, onAnswer, onLink, onStop, onFix, canFix }: { card: RoostCard; roomy?: boolean } & Omit<CardDoes, "now">) {
+export function CardActions({ card, roomy = false, busy, onOpen, onAnswer, onRemember, onLink, onStop, onFix, canFix }: { card: RoostCard; roomy?: boolean } & Omit<CardDoes, "now">) {
   const wait = waits(card);
   const session = wait?.work ?? card.work.find((w) => w.stage === "working");
   const asks = wait?.asks;
@@ -158,7 +160,17 @@ export function CardActions({ card, roomy = false, busy, onOpen, onAnswer, onLin
   if (!yes && !branch && !(session && canOpen(session)) && !(pull && card.column !== "done")) return null;
   return (
     <>
-      {ask && <RoostAskBox key={ask.id} card={!roomy} ask={ask} app={wait!.work!.app!} busy={busy === wait!.work!.id} onAnswer={(y) => onAnswer(wait!.work!, y)} />}
+      {ask && (
+        <RoostAskBox
+          key={ask.id}
+          card={!roomy}
+          ask={ask}
+          app={wait!.work!.app!}
+          busy={busy === wait!.work!.id}
+          onAnswer={(y) => onAnswer(wait!.work!, y)}
+          onRemember={onRemember && ((scope) => onRemember(wait!.work!, scope))}
+        />
+      )}
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, ml: yes ? 0 : -1, "& button": { minWidth: 0, px: 1, whiteSpace: "nowrap" } }}>
         {yes && (
           <Button size="small" variant="contained" disabled={busy === wait!.work!.id} onClick={() => onAnswer(wait!.work!, true)}>
