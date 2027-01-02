@@ -4,6 +4,8 @@
 
 It shows Outrein's own work, Claude Code's and Codex's sessions and your pull requests on GitHub when you turn them on, and any tool that leaves [notes](#notes-from-other-tools).
 
+Each assistant has a round token. Outrein's own work keeps its bird. Grok Bot shows its official mark, unaltered, in black on a light window and white on a dark one. Claude Code, Codex, Cursor, Copilot and any other tool keep two letters, because those owners' brand rules do not clearly allow the logo here, or the permitted file would not stay readable at that size. The assistant's name stays beside the token, or in the name of the button. The files ship with the app. The logos belong to their owners and do not mean they endorse Outrein. See [third-party logos](third-party-logos.md).
+
 Preview: `?preview=1#roost`, `?preview=1#roost-board`, `?preview=1#roost-card`, `?preview=1#roost-others`, `?preview=1#roost-answer`, `?preview=1#roost-connections`, `?preview=1#roost-hand`, `?preview=1#roost-clouds`, `?preview=1#roost-quiet`, `?preview=1#what-needs-me`.
 
 ## Today
