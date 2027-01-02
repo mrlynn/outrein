@@ -1,0 +1,1 @@
+- **Opening a pull request stays short enough to answer in Roost.** Claude Code and Codex are now told to write a long description to a file before the command, and not inside it.

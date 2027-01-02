@@ -63,7 +63,7 @@ const ENV: [&str; 17] = [
 
 /// How it asks, so that the question can be answered in Roost, which shows
 /// whole commands up to a length and no questions in words (answer.rs).
-const ASKING: &str = "When a step needs my yes, ask with the command itself, not in words or with a choice first: your permission question already asks me. Keep such a command under 1,000 characters and 20 lines. Write a longer commit message, description or comment to a file, give the command that file, and delete the file afterwards without committing it.";
+const ASKING: &str = "When a step needs my yes, ask with the command itself, not in words or with a choice first: your permission question already asks me. Keep such a command under 1,000 characters and 20 lines. Put a longer commit message, description or comment in a file in this folder first, in a step of its own, with your tool for editing files and never with a command such as `cat <<EOF`, which would make the command long again. Then give the command that file, and delete the file afterwards without committing it.";
 
 /// Lets one start finish before the next one counts.
 pub static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
