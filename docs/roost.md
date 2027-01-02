@@ -356,3 +356,7 @@ Other tools' part is in `outside_work` (migration 61), one row for each stretch 
 `ask.rs` notices the question and words the answer, and `RoostNeeds.tsx` shows the waits under it.
 
 `reporters.rs` knows the tools that only leave notes, and which of them are turned off (the setting `roost_notes_off`).
+
+## Initiative planning
+
+From the Board, open **Initiative plan** to import a GitHub parent and its packages, inspect accepted-revision dependency readiness, and preview local planning changes. [Usage, limits and package handoffs](roost-initiatives.md). Planning starts no work; initiative-aware launch enforcement follows in WP03.

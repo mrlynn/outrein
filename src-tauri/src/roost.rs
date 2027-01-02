@@ -17,6 +17,7 @@ pub mod claude;
 pub mod codex;
 pub mod github;
 pub mod hand;
+pub mod initiative;
 pub mod notes;
 pub mod outside;
 pub mod own;

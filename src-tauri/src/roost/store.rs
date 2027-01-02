@@ -157,7 +157,7 @@ pub fn revisions(conn: &Connection, task_id: &str) -> AppResult<Vec<Revision>> {
     Ok(q.query_map([task_id], revision_row)?
         .collect::<Result<_, _>>()?)
 }
-fn insert_revision(
+pub(super) fn insert_revision(
     conn: &Connection,
     task_id: &str,
     predecessor: Option<&str>,
@@ -173,7 +173,7 @@ fn insert_revision(
     )?)?;
     Ok(revision)
 }
-fn ensure_task(
+pub(super) fn ensure_task(
     conn: &Connection,
     source: Option<&IssueIdentity>,
     input: &RevisionInput,

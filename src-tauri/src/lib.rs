@@ -3705,6 +3705,140 @@ fn board_now(state: &AppState, day_start: i64) -> AppResult<roost::board::Board>
     roost::board::board(&conn, &state.data_dir, work, day_start)
 }
 
+#[cfg(test)]
+#[path = "roost/initiative_command_tests.rs"]
+mod initiative_command_tests;
+
+// Initiative planning stays in the main window; it never starts an agent or writes GitHub.
+fn roost_planning_window(label: &str) -> AppResult<()> {
+    if label != "main" {
+        return Err(AppError::Other("Manage the initiative from Roost.".into()));
+    }
+    Ok(())
+}
+#[tauri::command]
+async fn roost_initiatives(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> AppResult<Vec<roost::store::Initiative>> {
+    roost_planning_window(window.label())?;
+    on_worker(app, |state| {
+        roost::initiative::list(&state.db.lock().unwrap())
+    })
+    .await
+}
+#[tauri::command]
+async fn roost_initiative_plan(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    initiative: String,
+) -> AppResult<roost::initiative::Plan> {
+    roost_planning_window(window.label())?;
+    on_worker(app, move |state| {
+        roost::initiative::read(&state.db.lock().unwrap(), &initiative)
+    })
+    .await
+}
+#[tauri::command]
+async fn roost_import_initiative(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    locator: String,
+    initiative: Option<String>,
+    expected_version: Option<String>,
+) -> AppResult<roost::initiative::Plan> {
+    roost_planning_window(window.label())?;
+    let locator = roost::initiative::source::Locator::parse(&locator)?;
+    let check_id = initiative.clone();
+    let check_version = expected_version.clone();
+    on_worker(app.clone(), move |state| {
+        let conn = state.db.lock().unwrap();
+        roost::initiative::allow_import(
+            &conn,
+            check_id
+                .as_deref()
+                .map(|id| (id, check_version.as_deref().unwrap_or(""))),
+        )?;
+        Ok(())
+    })
+    .await?;
+    let observation = tokio::time::timeout(
+        std::time::Duration::from_secs(120),
+        roost::initiative::source::fetch(&locator),
+    )
+    .await
+    .unwrap_or_else(|_| roost::initiative::source::Observation {
+        errors: vec!["Import timed out; previous data is retained.".into()],
+        ..Default::default()
+    });
+    on_worker(app, move |state| {
+        let conn = state.db.lock().unwrap();
+        roost::initiative::allow_import(
+            &conn,
+            initiative
+                .as_deref()
+                .map(|id| (id, expected_version.as_deref().unwrap_or(""))),
+        )?;
+        roost::initiative::import(
+            &conn,
+            &observation,
+            initiative.as_deref(),
+            chrono::Utc::now().timestamp_millis(),
+        )
+    })
+    .await
+}
+#[tauri::command]
+async fn roost_preview_dependencies(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    edit: roost::initiative::Edit,
+) -> AppResult<roost::initiative::Impact> {
+    roost_planning_window(window.label())?;
+    on_worker(app, move |state| {
+        roost::initiative::preview(&state.db.lock().unwrap(), &edit)
+    })
+    .await
+}
+#[tauri::command]
+async fn roost_save_dependencies(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    edit: roost::initiative::Edit,
+) -> AppResult<roost::initiative::Plan> {
+    roost_planning_window(window.label())?;
+    on_worker(app, move |state| {
+        roost::initiative::save(
+            &state.db.lock().unwrap(),
+            &edit,
+            chrono::Utc::now().timestamp_millis(),
+        )
+    })
+    .await
+}
+#[tauri::command]
+async fn roost_initiative_child(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    initiative: String,
+    expected_version: String,
+    title: String,
+    instructions: String,
+) -> AppResult<roost::initiative::Plan> {
+    roost_planning_window(window.label())?;
+    on_worker(app, move |state| {
+        roost::initiative::local_child(
+            &state.db.lock().unwrap(),
+            &initiative,
+            &expected_version,
+            &title,
+            &instructions,
+            chrono::Utc::now().timestamp_millis(),
+        )
+    })
+    .await
+}
+
 /// What starting an assistant on a card would do. It starts nothing.
 #[tauri::command]
 async fn roost_start_plan(
@@ -9614,6 +9748,12 @@ pub fn run() {
             activity_feed,
             roost_feed,
             roost_board,
+            roost_initiatives,
+            roost_initiative_plan,
+            roost_import_initiative,
+            roost_preview_dependencies,
+            roost_save_dependencies,
+            roost_initiative_child,
             roost_card_ready,
             roost_choose_crew,
             roost_save_card,

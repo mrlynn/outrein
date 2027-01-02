@@ -12,6 +12,7 @@ import { ActivityView } from "./ActivityView";
 import { GoingRow, NeedRow, answerNeed, answered, goToNeed } from "./RoostNeeds";
 import { RoostBoard } from "./RoostBoard";
 import { RoostToken } from "./RoostToken";
+import { RoostInitiative } from "./RoostInitiative";
 import { RoostConnections } from "./RoostConnections";
 import { RoostToolsAsk, RoostToolsLines, useRoostTools } from "./RoostTools";
 import { EmptyState, ErrorState, LoadingState, SectionHeader } from "./design";
@@ -292,6 +293,7 @@ export function RoostView({
   const [picked, setPicked] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const [view, setView] = useState<View>(() => (board || (!fixture && localStorage.getItem(VIEW_KEY) === "board") ? "board" : "today"));
+  const [initiative, setInitiative] = useState(false);
   const [connections, setConnections] = useState(openConnections);
   const [error, setError] = useState<string | null>(null);
   /** Why a session couldn't be gone to. The next look doesn't clear it. */
@@ -360,6 +362,7 @@ export function RoostView({
     else if (!fixture) goToNeed(w).then(() => setMiss(null), (e) => setMiss(plain(e)));
   };
 
+  if (initiative) return <RoostInitiative onBack={() => setInitiative(false)} />;
   if (all) return <ActivityView active={active} {...history} onBack={() => setAll(false)} />;
   if (connections) return <RoostConnections {...shows} heard={heard} folder={fixture && "~/Library/Application Support/com.outrein.app/roost/notes"} copies={copies ?? (fixture && [])} clouds={clouds ?? (fixture && [])} now={now} onBack={() => setConnections(false)} />;
   const views = (
@@ -374,6 +377,7 @@ export function RoostView({
   if (view === "board") {
     return (
       <RoostBoard fixture={board} openCard={openCard} plan={plan} hand={hand} at={at} active={active} views={views} problem={error ?? miss} note={note} busy={busy} onOpen={open} onAnswer={answer} onConnections={() => setConnections(true)}>
+        {!fixture && <Button onClick={() => setInitiative(true)}>Initiative plan</Button>}
         <RoostToolsAsk {...shows} />
         <RoostToolsLines {...shows} heard={heard} onMore={() => setConnections(true)} />
       </RoostBoard>
