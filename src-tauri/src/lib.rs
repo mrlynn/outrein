@@ -4227,6 +4227,66 @@ async fn roost_answer(
     Ok(())
 }
 
+/// Adds a rule for the command that request `id` asks about to Claude Code's
+/// own settings, then answers yes, same as [`roost_answer`]. Only a click in
+/// Roost's own main window can make a rule; see docs/roost-always-allow-design.md.
+#[tauri::command]
+async fn roost_remember_and_answer(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+    scope: roost::answer::Scope,
+) -> AppResult<()> {
+    if window.label() != "main" {
+        return Err(AppError::Other("Answer it in Roost.".into()));
+    }
+    let state = app.state::<AppState>();
+    let home =
+        dirs::home_dir().ok_or_else(|| AppError::Other("could not find the home folder".into()))?;
+    let ask = roost::answer::open_ask(&id)
+        .filter(|a| a.remember)
+        .ok_or_else(|| {
+            AppError::Other("That was already answered, or isn't asked any more.".into())
+        })?;
+    {
+        let now = chrono::Utc::now().timestamp_millis();
+        let conn = state.db.lock().unwrap();
+        roost::answer::remember(&conn, scope, &ask.folder, &ask.command, &home, now)
+            .map_err(AppError::Other)?;
+    }
+    let (tool, session) = roost::answer::answer(&id, true)
+        .await
+        .map_err(AppError::Other)?;
+    if let Some(note) = roost::notes::all(&state.data_dir)
+        .iter()
+        .find(|n| n.from == tool.id() && n.id == session)
+    {
+        roost::notes::settle(&state.data_dir, note);
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    let _ = look_at_claude(&state).await;
+    Ok(())
+}
+
+/// Every "Always allow" rule Roost has added, for the Connections list.
+#[tauri::command]
+fn roost_remembered(state: State<'_, AppState>) -> AppResult<Vec<roost::answer::Remembered>> {
+    roost::answer::remembered(&state.db.lock().unwrap())
+}
+
+/// Removes a rule, from Claude Code's own settings and from this list.
+#[tauri::command]
+fn roost_forget(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+    id: String,
+) -> AppResult<()> {
+    if window.label() != "main" {
+        return Err(AppError::Other("Remove it in Roost.".into()));
+    }
+    roost::answer::forget(&state.db.lock().unwrap(), &id)
+}
+
 /// The folder where any tool can leave notes for Roost.
 #[tauri::command]
 fn roost_notes_folder(state: State<'_, AppState>) -> String {
@@ -9790,6 +9850,9 @@ pub fn run() {
             roost_set_alerts,
             roost_set_answers,
             roost_answer,
+            roost_remember_and_answer,
+            roost_remembered,
+            roost_forget,
             roost_notes_folder,
             roost_go_to,
             activity_seen,

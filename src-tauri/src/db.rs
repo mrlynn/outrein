@@ -1160,6 +1160,17 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     "ALTER TABLE board_starts ADD COLUMN tool TEXT NOT NULL DEFAULT 'claude-code';",
     // v69: durable Roost identities, revisions and retained execution history.
     include_str!("roost/store.sql"),
+    // v70: a pointer to each "Always allow" rule Roost added to Claude Code's
+    // own settings (roost/answer.rs). The rule itself lives there, not here;
+    // this is only what the Connections list shows and Remove acts on.
+    "CREATE TABLE roost_always_allow (
+        id      TEXT PRIMARY KEY,
+        command TEXT NOT NULL,
+        scope   TEXT NOT NULL,
+        project TEXT NOT NULL DEFAULT '',
+        path    TEXT NOT NULL,
+        at      INTEGER NOT NULL
+    );",
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

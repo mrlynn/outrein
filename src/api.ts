@@ -798,6 +798,21 @@ export interface RoostAsk {
   reason: string;
   /** It would run outside the copy that its assistant is locked in. */
   outside: boolean;
+  /** Whether "Always allow" can be offered for it. Always false for Codex. */
+  remember: boolean;
+}
+
+/** Where a remembered "Always allow" rule holds (roost/answer.rs). */
+export type RoostRememberScope = "project" | "everywhere";
+
+/** A rule Roost added to Claude Code's own settings, shown under Connections. */
+export interface RoostRemembered {
+  id: string;
+  command: string;
+  scope: RoostRememberScope;
+  /** The project's folder; empty for "everywhere". */
+  project: string;
+  at: number;
 }
 
 /** One piece of work on Roost, from any source (roost.rs). */
@@ -4524,6 +4539,12 @@ export const api = {
   roostSetAnswers: (id: string, on: boolean) => invoke<void>("roost_set_answers", { id, on }),
   /** A yes or a no to the one request that `id` names. */
   roostAnswer: (id: string, yes: boolean) => invoke<void>("roost_answer", { id, yes }),
+  /** Adds a rule for the command that `id` asks about, then answers yes. */
+  roostRememberAndAnswer: (id: string, scope: RoostRememberScope) => invoke<void>("roost_remember_and_answer", { id, scope }),
+  /** Every "Always allow" rule Roost has added. */
+  roostRemembered: () => invoke<RoostRemembered[]>("roost_remembered"),
+  /** Removes a rule, from Claude Code's own settings and from this list. */
+  roostForget: (id: string) => invoke<void>("roost_forget", { id }),
   roostSetTool: (id: string, on: boolean) => invoke<void>("roost_set_tool", { id, on }),
   /** The folder where any tool can leave notes. */
   roostNotesFolder: () => invoke<string>("roost_notes_folder"),

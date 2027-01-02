@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
-import type { RoostAsk } from "../api";
+import type { RoostAsk, RoostRememberScope } from "../api";
 import { cssVar, radius, typeScale } from "../design/tokens";
 
 const NOTE = { fontSize: typeScale.small, lineHeight: 1.45, color: cssVar.label2, overflowWrap: "anywhere" } as const;
@@ -34,9 +34,10 @@ function spot(el: HTMLElement): string {
  * question starts anew. On a `card`, a long command starts folded, and can be
  * allowed only once all of it is shown.
  */
-export function RoostAskBox({ ask, app, busy, card = false, onAnswer }: { ask: RoostAsk; app: string; busy: boolean; card?: boolean; onAnswer: (yes: boolean) => void }) {
+export function RoostAskBox({ ask, app, busy, card = false, onAnswer, onRemember }: { ask: RoostAsk; app: string; busy: boolean; card?: boolean; onAnswer: (yes: boolean) => void; onRemember?: (scope: RoostRememberScope) => void }) {
   const [ready, setReady] = useState(false);
   const [hint, setHint] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const [folded, setFolded] = useState(card && tall(ask.command));
   // Counts up whenever the buttons may have come to lie under a still pointer, or more is to be read.
   const [moves, setMoves] = useState(0);
@@ -101,10 +102,29 @@ export function RoostAskBox({ ask, app, busy, card = false, onAnswer }: { ask: R
         <Button size="small" disabled={!ready || busy} onClick={() => onAnswer(false)}>
           No
         </Button>
+        {onRemember && ask.remember && !choosing && (
+          <Button size="small" disabled={!ready || busy || folded} onClick={() => setChoosing(true)}>
+            Always allow…
+          </Button>
+        )}
         <Typography role="status" sx={{ ...NOTE, ml: 0.5 }}>
           {folded ? "Show all of it to allow it." : hint ? `Click Allow once to allow it. With the keyboard, answer in ${app} instead.` : ""}
         </Typography>
       </Box>
+      {choosing && onRemember && (
+        <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.5 }}>
+          <Typography sx={NOTE}>{`Remember this exact command and allow it without asking, in:`}</Typography>
+          <Button size="small" variant="contained" disabled={busy} onClick={() => (setChoosing(false), onRemember("project"))}>
+            This project
+          </Button>
+          <Button size="small" disabled={busy} onClick={() => (setChoosing(false), onRemember("everywhere"))}>
+            Everywhere
+          </Button>
+          <Button size="small" disabled={busy} onClick={() => setChoosing(false)}>
+            Cancel
+          </Button>
+        </Box>
+      )}
     </Box>
   );
 }
