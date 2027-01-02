@@ -377,6 +377,18 @@ What it does: outrein_help searches this guide and returns the best two or three
 
 Where: The tool is always offered when tools are on. It is read-only and starts at Allow.
 
-Can't: The guide describes this installed version. It does not report the live model, voice or connections. If the guide has no section for a request, the answer is that Outrein does not know or that it is not supported.
+Can't: The guide describes this installed version. It does not report the live model, voice or connections. Use outrein_status for those. If the guide has no section for a request, the answer is that Outrein does not know or that it is not supported.
 
 Privacy: The search stays on this Mac. It does not read your chats or files.
+
+<!-- section status -->
+# What is on right now
+covers: outrein_status model memory connections voice live status
+
+What it does: outrein_status answers what model this chat is on, whether memory is on, what is connected, and which Talk model is in use. It reads the current settings. It does not search this guide.
+
+Where: The tool is always offered when tools are on. It is read-only and starts at Allow. Ask "what model am I on?", "is memory on?", "what's connected?" or "which voice?".
+
+Can't: It reports names, on or off, and counts. It does not show keys, tokens, addresses, file contents, memory text, or personal notes. The read-aloud voice is chosen in Settings and is not stored with the chat, so this tool does not name that voice. It names the Talk model.
+
+Privacy: The report stays on this Mac. It does not read your chats or files.

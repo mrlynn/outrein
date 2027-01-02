@@ -488,6 +488,7 @@ const AFTER_READING: &[&str] = &[
     "git_log",
     "find_tools",
     "outrein_help",
+    "outrein_status",
     "calendar_read",
     "reminders_read",
     "contacts_search",
@@ -1240,6 +1241,7 @@ async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> 
     // The guide is always safe to search, even with no workspace.
     if use_tools {
         tool_defs.push(crate::help::tool_def());
+        tool_defs.push(crate::status::tool_def());
     }
     // Do not offer semantic search when its prerequisites are absent. Lexical
     // tools remain available, and an explicit unavailable call is a failure.
@@ -1425,6 +1427,7 @@ async fn run_turn(state: &AppState, args: RunArgs, on_event: &dyn EventSink) -> 
                 allow.iter().any(|a| a == n)
                     || n == skills::LOAD_SKILL_TOOL
                     || n == crate::help::HELP_TOOL
+                    || n == crate::status::STATUS_TOOL
             })
         });
         for def in crate::recipes::recipe_tool_defs() {
@@ -4337,6 +4340,7 @@ async fn run_one(
         && !allow.iter().any(|a| a == &call.name)
         && call.name != skills::LOAD_SKILL_TOOL
         && call.name != crate::help::HELP_TOOL
+        && call.name != crate::status::STATUS_TOOL
     {
         return Ok((
             false,
@@ -4361,6 +4365,7 @@ async fn run_one(
     let dream_call = call.name == crate::dreams::DREAM_TOOL;
     let recall_call = call.name == crate::recall::RECALL_TOOL;
     let help_call = call.name == crate::help::HELP_TOOL;
+    let status_call = call.name == crate::status::STATUS_TOOL;
     let wiki_call = crate::wiki::TOOLS.contains(&call.name.as_str());
     let poetry_call = crate::poetry::TOOLS.contains(&call.name.as_str());
     let recipe_stage_call =
@@ -4385,6 +4390,7 @@ async fn run_one(
         || dream_call
         || recall_call
         || help_call
+        || status_call
         || wiki_call
         || poetry_call
         || recipe_stage_call
@@ -5022,6 +5028,8 @@ async fn run_one(
         }
     } else if help_call {
         crate::help::run(state, &call.arguments).await
+    } else if status_call {
+        crate::status::run(state, ctx.model)
     } else if library_call {
         let conn = state.db.lock().unwrap();
         let own = own_library()?.map(|s| s.texts()).unwrap_or_default();

@@ -223,6 +223,34 @@
       "kind": "unsupported",
       "expectSections": ["not-supported", "web-apps"],
       "expectAny": ["Gmail", "email"]
+    },
+    {
+      "id": "which-model",
+      "question": "What model am I on?",
+      "kind": "status",
+      "expectSections": ["status"],
+      "expectAny": ["outrein_status", "model"]
+    },
+    {
+      "id": "memory-on",
+      "question": "Is memory on?",
+      "kind": "status",
+      "expectSections": ["status"],
+      "expectAny": ["outrein_status", "memory"]
+    },
+    {
+      "id": "whats-connected",
+      "question": "What's connected?",
+      "kind": "status",
+      "expectSections": ["status"],
+      "expectAny": ["outrein_status", "connected"]
+    },
+    {
+      "id": "which-voice",
+      "question": "Which voice?",
+      "kind": "status",
+      "expectSections": ["status"],
+      "expectAny": ["outrein_status", "voice"]
     }
   ]
 }

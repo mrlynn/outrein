@@ -124,6 +124,7 @@ pub mod rename;
 mod repo_map;
 mod repro;
 mod roost;
+mod status;
 /// Embedded Roost persistence API; this does not register any IPC commands.
 pub use roost::store as roost_store;
 mod roster;
@@ -2149,6 +2150,13 @@ async fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSet
         risk: "Reads the guide that shipped with this version. Changes nothing.".into(),
         source: "Built-in".into(),
         permission: agent::permission_for(&state, help::HELP_TOOL)?,
+    });
+    out.push(ToolSetting {
+        name: status::STATUS_TOOL.into(),
+        description: "Read the model, memory, connections and voice in use. Always offered when tools are on.".into(),
+        risk: "Reads current settings. Names, on or off, and counts only. Changes nothing.".into(),
+        source: "Built-in".into(),
+        permission: agent::permission_for(&state, status::STATUS_TOOL)?,
     });
     for (name, description, risk) in [
         (

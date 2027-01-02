@@ -33,7 +33,7 @@ Questions about Outrein itself use a different suite:
 outrein prove --suite help --out ~/outrein-prove-help
 ```
 
-That suite scores whether `outrein_help` returns the right guide sections. It does not compare Baseline and Adaptive. See [Asking Outrein about itself](../help.md).
+That suite scores whether `outrein_help` returns the right guide sections, including the status section for questions about the live model, memory, connections and voice. It does not compare Baseline and Adaptive. See [Asking Outrein about itself](../help.md).
 
 Name models when you want a specific set:
 

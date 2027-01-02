@@ -1,0 +1,1 @@
+- **Outrein can say what is on.** `outrein_status` answers what model a chat is on, whether memory is on, what is connected, and which Talk model is in use. It reports names, on or off, and counts, and it never shows keys, tokens, or personal notes.
