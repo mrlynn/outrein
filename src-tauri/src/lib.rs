@@ -47,8 +47,10 @@ mod goal;
 mod goalfolder;
 mod grounding;
 mod guard;
+mod guide;
 mod handoff;
 pub mod headless;
+mod help;
 mod hooks;
 mod hosted;
 mod huggingface;
@@ -2139,6 +2141,14 @@ async fn list_tool_settings(state: State<'_, AppState>) -> AppResult<Vec<ToolSet
         risk: "Saves one sentence to memory, which every chat then reads. Changes no files.".into(),
         source: "Built-in".into(),
         permission: agent::permission_for(&state, memory::REMEMBER_TOOL)?,
+    });
+    out.push(ToolSetting {
+        name: help::HELP_TOOL.into(),
+        description: "Search Outrein's built-in user guide. Always offered when tools are on."
+            .into(),
+        risk: "Reads the guide that shipped with this version. Changes nothing.".into(),
+        source: "Built-in".into(),
+        permission: agent::permission_for(&state, help::HELP_TOOL)?,
     });
     for (name, description, risk) in [
         (

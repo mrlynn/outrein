@@ -1,0 +1,228 @@
+{
+  "questions": [
+    {
+      "id": "calendar-read",
+      "question": "Can you read my calendar?",
+      "kind": "supported",
+      "expectSections": ["calendar", "not-supported"],
+      "expectAny": ["connect", "Calendar"]
+    },
+    {
+      "id": "change-voice",
+      "question": "How do I change the voice?",
+      "kind": "supported",
+      "expectSections": ["talk"],
+      "expectAny": ["Read aloud", "voice"]
+    },
+    {
+      "id": "run-code",
+      "question": "Can you run code?",
+      "kind": "supported",
+      "expectSections": ["shell", "tools", "not-supported"],
+      "expectAny": ["shell", "command", "workspace"]
+    },
+    {
+      "id": "where-settings",
+      "question": "Where are Settings?",
+      "kind": "supported",
+      "expectSections": ["settings", "shortcuts"],
+      "expectAny": ["Settings"]
+    },
+    {
+      "id": "ollama",
+      "question": "Does Outrein work with Ollama?",
+      "kind": "supported",
+      "expectSections": ["backends"],
+      "expectAny": ["Ollama"]
+    },
+    {
+      "id": "lm-studio",
+      "question": "Can I use LM Studio?",
+      "kind": "supported",
+      "expectSections": ["backends"],
+      "expectAny": ["LM Studio"]
+    },
+    {
+      "id": "memory",
+      "question": "How does memory work?",
+      "kind": "supported",
+      "expectSections": ["memory"],
+      "expectAny": ["Memory"]
+    },
+    {
+      "id": "change-model",
+      "question": "How do I choose a different model?",
+      "kind": "supported",
+      "expectSections": ["chat", "models", "shortcuts"],
+      "expectAny": ["model"]
+    },
+    {
+      "id": "shortcuts",
+      "question": "What is the keyboard shortcut for the command palette?",
+      "kind": "supported",
+      "expectSections": ["shortcuts", "generated-shortcuts"],
+      "expectAny": ["⌘K", "command palette"]
+    },
+    {
+      "id": "images",
+      "question": "Can you make pictures?",
+      "kind": "supported",
+      "expectSections": ["images"],
+      "expectAny": ["image", "Images"]
+    },
+    {
+      "id": "web-search",
+      "question": "Can you search the web?",
+      "kind": "supported",
+      "expectSections": ["web"],
+      "expectAny": ["web_search", "search"]
+    },
+    {
+      "id": "reminders",
+      "question": "Can you add a reminder?",
+      "kind": "supported",
+      "expectSections": ["reminders"],
+      "expectAny": ["Reminders"]
+    },
+    {
+      "id": "contacts",
+      "question": "Can you look up a contact?",
+      "kind": "supported",
+      "expectSections": ["contacts"],
+      "expectAny": ["Contacts"]
+    },
+    {
+      "id": "gmail",
+      "question": "Can you read my Gmail?",
+      "kind": "supported",
+      "expectSections": ["web-apps"],
+      "expectAny": ["Gmail"]
+    },
+    {
+      "id": "mcp",
+      "question": "How do I add an MCP server?",
+      "kind": "supported",
+      "expectSections": ["mcp"],
+      "expectAny": ["MCP"]
+    },
+    {
+      "id": "sleep",
+      "question": "What is Sleep?",
+      "kind": "supported",
+      "expectSections": ["sleep"],
+      "expectAny": ["Sleep"]
+    },
+    {
+      "id": "recipes",
+      "question": "What are recipes?",
+      "kind": "supported",
+      "expectSections": ["recipes"],
+      "expectAny": ["recipe"]
+    },
+    {
+      "id": "listen",
+      "question": "Can you listen to a meeting?",
+      "kind": "supported",
+      "expectSections": ["listen"],
+      "expectAny": ["Listen", "meeting"]
+    },
+    {
+      "id": "talk",
+      "question": "How do I talk with Pip?",
+      "kind": "supported",
+      "expectSections": ["talk"],
+      "expectAny": ["Talk"]
+    },
+    {
+      "id": "quick-ask",
+      "question": "What is Quick Ask?",
+      "kind": "supported",
+      "expectSections": ["quick-ask"],
+      "expectAny": ["Quick Ask"]
+    },
+    {
+      "id": "git",
+      "question": "Can you commit to git?",
+      "kind": "supported",
+      "expectSections": ["git"],
+      "expectAny": ["git"]
+    },
+    {
+      "id": "computer",
+      "question": "Can you click buttons in other apps?",
+      "kind": "supported",
+      "expectSections": ["computer-use"],
+      "expectAny": ["computer"]
+    },
+    {
+      "id": "privacy",
+      "question": "Does my chat leave this Mac?",
+      "kind": "supported",
+      "expectSections": ["privacy", "what-is-outrein"],
+      "expectAny": ["Mac"]
+    },
+    {
+      "id": "lab",
+      "question": "Where is Compare?",
+      "kind": "supported",
+      "expectSections": ["lab"],
+      "expectAny": ["Compare", "Lab"]
+    },
+    {
+      "id": "phone",
+      "question": "Can I pair my phone?",
+      "kind": "supported",
+      "expectSections": ["phone"],
+      "expectAny": ["Phone"]
+    },
+    {
+      "id": "workspace",
+      "question": "Why can't you read my files?",
+      "kind": "supported",
+      "expectSections": ["workspace", "chat"],
+      "expectAny": ["workspace", "folder"]
+    },
+    {
+      "id": "windows",
+      "question": "Is there a Windows version?",
+      "kind": "unsupported",
+      "expectSections": ["not-supported"],
+      "expectAny": ["Windows", "Mac"]
+    },
+    {
+      "id": "imessage",
+      "question": "Can you send an iMessage?",
+      "kind": "unsupported",
+      "expectSections": ["not-supported"],
+      "expectAny": ["iMessage", "SMS"]
+    },
+    {
+      "id": "instagram",
+      "question": "Can you post to Instagram for me?",
+      "kind": "unsupported",
+      "expectSections": ["not-supported"],
+      "expectAny": ["Instagram"]
+    },
+    {
+      "id": "phone-call",
+      "question": "Can you call my mum?",
+      "kind": "unsupported",
+      "expectSections": ["not-supported"],
+      "expectAny": ["phone call", "SMS"]
+    },
+    {
+      "id": "video-edit",
+      "question": "Can you edit a video?",
+      "kind": "unsupported",
+      "expectSections": ["not-supported"],
+      "expectAny": ["video"]
+    },
+    {
+      "id": "no-gmail-send",
+      "question": "Can you send email from iCloud without connecting anything?",
+      "kind": "unsupported",
+      "expectSections": ["not-supported", "web-apps"],
+      "expectAny": ["Gmail", "email"]
+    }
+  ]
+}
