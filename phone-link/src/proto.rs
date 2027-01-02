@@ -13,7 +13,8 @@ pub const VERSION: u32 = 1;
 /// 2: [`Request::Choices`], and [`With`]
 /// 3: [`Request::Bring`], and `files` in [`Request::Say`]
 /// 4: [`Request::Sound`], and `voices` in [`Choices`]
-pub const LEVEL: u32 = 4;
+/// 5: [`Request::Roost`] and [`Request::Ready`], and `roost` in [`Home`]
+pub const LEVEL: u32 = 5;
 
 /// The most bytes in one [`Request::Bring`], before base64.
 pub const PIECE: usize = 256 * 1024;
@@ -30,6 +31,9 @@ pub const KEPT: usize = 12;
 /// Why something couldn't be said when Pip is still writing in that chat. The
 /// phone keeps it and says it next.
 pub const BUSY: &str = "busy";
+
+/// Cards of one stage of Roost a phone is sent. The Mac keeps the rest.
+pub const CARDS: usize = 60;
 
 /// Entries of a chat a phone is sent. The Mac keeps the rest.
 pub const ENTRIES: usize = 80;
@@ -97,6 +101,11 @@ pub enum Request {
     Apply { id: String, files: Vec<String> },
     /// Stop a running job.
     Stop { job: String },
+    /// Follow Roost's board, or stop that. Answered with a [`ToPhone::Roost`]
+    /// now and whenever it changes.
+    Roost { on: bool },
+    /// Move a card of Roost from Ideas to Ready, or back. It starts nothing.
+    Ready { card: String, ready: bool },
     /// Is the Mac still there?
     Ping,
 }
@@ -132,6 +141,8 @@ pub enum ToPhone {
     /// All of a chat, to keep on the phone.
     Kept(ChatUpdate),
     Choices(Choices),
+    /// All of Roost's board, as far as a phone shows it.
+    Roost(Roost),
     /// A WAV file in base64.
     Sound {
         id: String,
@@ -213,6 +224,143 @@ pub struct Home {
     pub asks: Vec<Ask>,
     pub jobs: Vec<Job>,
     pub chats: Vec<ChatLine>,
+    /// What other assistants are up to. Absent from a Mac below level 5.
+    #[serde(default)]
+    pub roost: Option<Glance>,
+}
+
+/// Roost in one line. What waits in Outrein itself is in [`Home::asks`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Glance {
+    /// The names of the assistants that wait for the person, one for each wait.
+    pub waiting: Vec<String>,
+    /// The same for those at work.
+    pub working: Vec<String>,
+    /// Pull requests that need the person.
+    pub pulls: usize,
+}
+
+/// Roost's board. It is only to look at: what waits for another assistant is
+/// answered on the Mac, and nothing can be started from here.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Roost {
+    /// `off`, `asking`, `silent` when it didn't answer, or `on`.
+    pub github: String,
+    /// How many cards each stage has on the Mac.
+    pub counts: Counts,
+    /// Cards of hidden projects that need the person. They aren't in `cards`.
+    pub hidden: usize,
+    /// At most [`CARDS`] of each stage, those that need the person first.
+    pub cards: Vec<Card>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Counts {
+    pub ideas: usize,
+    pub ready: usize,
+    pub working: usize,
+    pub checking: usize,
+    pub done: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Stage {
+    Ideas,
+    Ready,
+    Working,
+    Checking,
+    Done,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Card {
+    pub id: String,
+    pub stage: Stage,
+    pub title: String,
+    /// What the person wrote on a card of their own.
+    pub note: String,
+    /// Its project and number: "Garden · Issue 12".
+    pub place: String,
+    pub link: Option<String>,
+    /// The person may move it between Ideas and Ready.
+    pub movable: bool,
+    pub who: Vec<Bird>,
+    /// Why it can't go on without the person.
+    pub needs: Option<Needs>,
+    /// What goes on right now.
+    pub doing: Vec<Doing>,
+    pub pulls: Vec<PullRequest>,
+    /// The last thing known to have happened.
+    pub last: Option<Last>,
+}
+
+/// An assistant on a card.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Bird {
+    pub name: String,
+    /// Another app's name. Empty for Outrein's own.
+    pub app: Option<String>,
+    pub look: Option<String>,
+    pub icon: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Needs {
+    pub text: String,
+    /// Unix milliseconds, like the other times.
+    pub since: Option<i64>,
+    /// The command it is about. All of it.
+    pub command: Option<Command>,
+    /// The chat to answer it in, when it is Outrein's own.
+    pub chat: Option<String>,
+    /// Where it was asked on the web.
+    pub link: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Command {
+    pub text: String,
+    pub folder: String,
+    /// What the assistant says it is for.
+    pub reason: String,
+    /// It would run outside the sandbox its assistant is locked in.
+    pub outside: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Doing {
+    /// "Claude Code is building".
+    pub text: String,
+    /// "Editing search.rs".
+    pub step: String,
+    /// When that step, or else the work, began.
+    pub at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PullRequest {
+    pub number: i64,
+    pub link: String,
+    pub text: String,
+    /// None when nobody did that yet.
+    pub test: Option<Proof>,
+    pub review: Option<Proof>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Proof {
+    Good,
+    Bad,
+    /// It is about an older commit.
+    Old,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Last {
+    pub text: String,
+    pub at: i64,
 }
 
 /// Something that waits for the person.

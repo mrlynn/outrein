@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button, ButtonBase } from "@mui/material";
 import ExpandMoreRounded from "@mui/icons-material/ExpandMoreRounded";
 import type { PipState } from "../../../src/art/pip/Pip";
+import { RoostBranch } from "../../../src/art/RoostBranch";
 import { Feather } from "../art/Feather";
 import { Land } from "../art/Land";
 import type { Ask } from "../link/link";
@@ -9,6 +10,7 @@ import { useLink, useMac } from "../link/LinkContext";
 import { answersAloud, mouth } from "../voice/mouth";
 import { Bird } from "./Bird";
 import { Composer } from "./Composer";
+import { Faces, roostLine } from "./RoostScreen";
 import { MacSheet } from "./MacSheet";
 import { WhoSheet } from "./WhoSheet";
 
@@ -17,9 +19,9 @@ function hello(hour: number) {
 }
 
 /** The first screen: the land, Pip, what needs you, what is running, and the last few chats. */
-export function Perch({ onAsk, onChat }: { onAsk: (ask: Ask) => void; onChat: (id: string) => void }) {
+export function Perch({ onAsk, onChat, onRoost }: { onAsk: (ask: Ask) => void; onChat: (id: string) => void; onRoost: () => void }) {
   const link = useLink();
-  const { mac, asks, jobs, chats, choices, who } = useMac();
+  const { mac, asks, jobs, chats, choices, who, glance } = useMac();
   const [choosing, setChoosing] = useState(false);
   const name = who.assistant?.name ?? "Pip";
   const [typing, setTyping] = useState(false);
@@ -56,6 +58,14 @@ export function Perch({ onAsk, onChat }: { onAsk: (ask: Ask) => void; onChat: (i
             </ButtonBase>
           ))}
         </section>
+
+        {glance && (
+          <ButtonBase className="roost-door" data-needs={glance.waiting.length > 0 || undefined} onClick={onRoost}>
+            <span className="row-words"><b className="oh-display">Roost</b><span>{roostLine(glance)}</span></span>
+            <Faces who={[...new Set([...glance.waiting, ...glance.working])].map((app) => ({ name: app, app, look: null, icon: null }))} size={34} />
+            <RoostBranch y={0} />
+          </ButtonBase>
+        )}
 
         {jobs.length > 0 && (
           <section className="list" aria-labelledby="running">

@@ -3666,7 +3666,7 @@ async fn roost_feed(app: tauri::AppHandle, day_start: i64) -> AppResult<Vec<roos
     .await
 }
 
-fn all_work(state: &AppState, day_start: i64) -> AppResult<Vec<roost::Work>> {
+pub(crate) fn all_work(state: &AppState, day_start: i64) -> AppResult<Vec<roost::Work>> {
     let now = activity::now(state);
     let conn = state.db.lock().unwrap();
     activity_log::sync(&conn, &now.jobs)?;
@@ -3695,7 +3695,7 @@ async fn roost_board(app: tauri::AppHandle, day_start: i64) -> AppResult<roost::
     .await
 }
 
-fn board_now(state: &AppState, day_start: i64) -> AppResult<roost::board::Board> {
+pub(crate) fn board_now(state: &AppState, day_start: i64) -> AppResult<roost::board::Board> {
     let now = activity::now(state);
     let conn = state.db.lock().unwrap();
     activity_log::sync(&conn, &now.jobs)?;

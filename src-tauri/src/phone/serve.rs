@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use outrein_phone_link::{
-    BUSY, ChatUpdate, Connection, Endpoint, Home, Invite, LEVEL, Receiver, Refusal, Request,
+    BUSY, ChatUpdate, Connection, Endpoint, Home, Invite, LEVEL, Receiver, Refusal, Request, Roost,
     SecretKey, Sender, ToMac, ToPhone, VERSION, With, accept, endpoint, lost, relay, relayed,
     usual_relays, watch_relays, words,
 };
@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use tokio::sync::{Semaphore, mpsc, oneshot};
 
 use super::bag::{self, Bag};
-use super::{hub, view};
+use super::{hub, roost, view};
 use crate::agent::{ChatEvent, RunArgs};
 use crate::awake::{Awake, When};
 use crate::error::{AppError, AppResult};
@@ -675,6 +675,9 @@ struct Sent {
     open: Option<String>,
     chat: Option<ChatUpdate>,
     saved: Option<(u64, view::Saved)>,
+    /// The phone shows Roost.
+    roost: bool,
+    board: Option<Roost>,
 }
 
 async fn on_host<T: Send + 'static>(
@@ -696,7 +699,8 @@ impl Sent {
         check: bool,
     ) -> Result<(), outrein_phone_link::Error> {
         let facts = hub::facts();
-        if check || self.facts != Some(facts) {
+        let fresh = check || self.facts != Some(facts);
+        if fresh {
             self.facts = Some(facts);
             if let Some(Ok(home)) = on_host(host, |h| view::home(h.state())).await
                 && self.home.as_ref() != Some(&home)
@@ -704,6 +708,14 @@ impl Sent {
                 tx.send(&ToPhone::Home(home.clone())).await?;
                 self.home = Some(home);
             }
+        }
+        if self.roost
+            && (fresh || self.board.is_none())
+            && let Some(Ok(board)) = on_host(host, |h| roost::board(h.state())).await
+            && self.board.as_ref() != Some(&board)
+        {
+            tx.send(&ToPhone::Roost(board.clone())).await?;
+            self.board = Some(board);
         }
         let Some(open) = self.open.clone() else {
             return Ok(());
@@ -762,6 +774,10 @@ async fn follow(
                         sent.open = chat.clone().filter(|_| view::sensible(&what));
                         sent.chat = None;
                         sent.saved = None;
+                    }
+                    if let Request::Roost { on } = &what {
+                        sent.roost = *on;
+                        sent.board = None;
                     }
                     let keep = match &what {
                         Request::Keep { chats } if view::sensible(&what) => chats.clone(),
@@ -840,7 +856,20 @@ fn please(
             Some("That can't be done from a phone.".into())
         } else {
             match what {
-                Request::Open { .. } | Request::Ping | Request::Keep { .. } => None,
+                Request::Open { .. }
+                | Request::Ping
+                | Request::Keep { .. }
+                | Request::Roost { .. } => None,
+                Request::Ready { card, ready } => {
+                    let moved = on_host(&host, move |h| roost::ready(h.state(), &card, ready));
+                    let moved = moved.await;
+                    hub::changed();
+                    match moved {
+                        Some(Ok(())) => None,
+                        Some(Err(e)) => Some(e.to_string()),
+                        None => Some("Something went wrong.".into()),
+                    }
+                }
                 Request::Answer { id, yes } => {
                     let call = on_host(&host, move |h| view::answer(h.state(), &id, yes, &phone));
                     let call = call.await.flatten();
@@ -1167,7 +1196,7 @@ fn pick(state: &AppState, chat: &str, with: &With) -> AppResult<Option<String>> 
 mod tests {
     use super::*;
     use crate::agent::tests::{fake_ollama, fake_ollama_with, state_for, workspace_with};
-    use outrein_phone_link::{Change, Choices, Entry, KEPT, StepState, connect};
+    use outrein_phone_link::{Change, Choices, Entry, KEPT, Stage, StepState, connect};
 
     struct Bench {
         state: AppState,
@@ -1206,6 +1235,7 @@ mod tests {
         relays: Vec<String>,
         kept: Vec<ChatUpdate>,
         choices: Choices,
+        roost: Option<Roost>,
         refused: Option<Refusal>,
         re: u32,
         /// The key's own end, which must live as long as the link.
@@ -1231,6 +1261,7 @@ mod tests {
                 relays: Vec::new(),
                 kept: Vec::new(),
                 choices: Choices::default(),
+                roost: None,
                 refused: None,
                 re: 0,
                 _own: own,
@@ -1251,6 +1282,7 @@ mod tests {
                         ToPhone::Home(home) => self.home = home,
                         ToPhone::Kept(chat) => self.kept.push(chat),
                         ToPhone::Choices(all) => self.choices = all,
+                        ToPhone::Roost(board) => self.roost = Some(board),
                         ToPhone::Sound { .. } => panic!("no voice is here"),
                         ToPhone::Done { re, error } => {
                             self.done.insert(re, error);
@@ -1598,6 +1630,32 @@ mod tests {
             assert_eq!(p.relays, relays);
             assert_eq!(status(&host).await.unwrap().away, on);
         }
+
+        // Roost comes only when it is asked for, and again when it changed.
+        {
+            let conn = host.state().db.lock().unwrap();
+            crate::roost::own::save(&conn, None, "Print labels", "", None).unwrap();
+        }
+        p.until("the line about Roost", |p| p.home.roost.is_some())
+            .await;
+        assert!(p.roost.is_none());
+        assert_eq!(p.please(Request::Roost { on: true }).await, None);
+        let mine = |p: &Pocket| {
+            let mut cards = p.roost.iter().flat_map(|r| &r.cards);
+            cards.find(|c| c.title == "Print labels").cloned()
+        };
+        let stage = |p: &Pocket| mine(p).map(|c| c.stage);
+        p.until("the board", |p| stage(p) == Some(Stage::Ideas))
+            .await;
+        let card = mine(&p).unwrap().id;
+        let ready = |card: &str| Request::Ready {
+            card: card.into(),
+            ready: true,
+        };
+        assert!(p.please(ready("roost-99")).await.is_some());
+        assert_eq!(p.please(ready(&card)).await, None);
+        p.until("the move", |p| stage(p) == Some(Stage::Ready))
+            .await;
 
         // Removing it ends the link, and it is a stranger again.
         let id = key.public().to_string();

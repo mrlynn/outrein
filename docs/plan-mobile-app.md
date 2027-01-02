@@ -71,6 +71,7 @@ A phone gets lost more easily than a Mac, and approving on a small screen invite
 
 | Allowed from the phone | Only on the Mac |
 | --- | --- |
+| See Roost, and move its cards between Ideas and Ready | Answer another assistant, such as Claude Code or Codex, or start one |
 | Send messages, stop work | Change permissions, rules or folders |
 | **Allow once** and **Deny** | **Always allow**, for a tool, folder or app |
 | Approve or reject a plan | Add servers, keys, plugins or connected apps |

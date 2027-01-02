@@ -6,6 +6,7 @@ import { AskSheet } from "./screens/AskSheet";
 import { ChatScreen } from "./screens/ChatScreen";
 import { Pair } from "./screens/Pair";
 import { Perch } from "./screens/Perch";
+import { RoostScreen } from "./screens/RoostScreen";
 import { useKeyboard } from "./useKeyboard";
 import { useTextSize } from "./useTextSize";
 
@@ -16,11 +17,13 @@ export function App() {
   const { paired, asks, trouble, arrived } = useMac();
   const params = new URLSearchParams(location.search);
   const [chat, setChat] = useState<string | null>(params.get("chat"));
+  const [roost, setRoost] = useState(params.has("roost"));
   const [asked, setAsk] = useState<Ask | null>(params.get("ask") ? (asks[0] ?? null) : null);
   // Pip lands before the first screen opens.
   const [landed, setLanded] = useState(paired);
   if (!paired && landed) setLanded(false);
   if (!paired && chat) setChat(null);
+  if (!paired && roost) setRoost(false);
   // Shared from another app: go to it, once.
   const [met, setMet] = useState<string | null>(null);
   if (paired && landed && arrived && arrived !== met) {
@@ -35,7 +38,7 @@ export function App() {
     const main = phone.current?.querySelector("main");
     main?.setAttribute("tabindex", "-1");
     main?.focus({ preventScroll: true });
-  }, [chat, landed]);
+  }, [chat, roost, landed]);
   // Answered on the Mac meanwhile, or the Mac went away.
   const ask = asks.find((a) => a.id === asked?.id) ?? null;
 
@@ -45,7 +48,9 @@ export function App() {
         ? <Pair onLanded={() => setLanded(true)} />
         : chat
           ? <ChatScreen key={chat} id={chat} onBack={() => setChat(null)} onAsk={setAsk} />
-          : <Perch onAsk={setAsk} onChat={setChat} />}
+          : roost
+            ? <RoostScreen onBack={() => setRoost(false)} onChat={setChat} />
+            : <Perch onAsk={setAsk} onChat={setChat} onRoost={() => setRoost(true)} />}
       <AskSheet
         ask={ask}
         onClose={() => setAsk(null)}

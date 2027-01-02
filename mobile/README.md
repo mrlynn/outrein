@@ -16,6 +16,7 @@ Add these to the address to jump to a state:
 | `?pair=0` | Perch, as if already paired |
 | `?pair=0&ask=1` | A question from Pip |
 | `?pair=0&chat=flaky` | A chat |
+| `?pair=0&roost` | Roost |
 | `?pair=0&mac=asleep` | The Mac asleep |
 | `?pair=0&quiet=1` | Nothing going on |
 | `&scheme=dark`, `&hour=21` | Dark, and the light at 9 pm |
@@ -67,7 +68,7 @@ OUTREIN_PHONE_LINK=/tmp/phone-link.txt cargo test --manifest-path src-tauri/Carg
 
 Set `OUTREIN_PHONE_VOICE` to a folder with a copy of `voice` from Outrein’s data folder to hear the natural voice.
 
-What a phone can ask for is all in `phone-link/src/proto.rs`. A phone can pick who answers in a chat, but never a cloud model. There is no message for "always allow", a setting or a folder, so a changed app can't ask for one either.
+What a phone can ask for is all in `phone-link/src/proto.rs`. A phone can pick who answers in a chat, but never a cloud model. There is no message for "always allow", a setting or a folder, so a changed app can't ask for one either. Nor is there one to answer Claude Code or Codex, or to start them: Roost on the phone shows what they ask, and the Mac answers.
 
 ## Dictate, and listen
 
@@ -85,6 +86,7 @@ Neither works on Android yet, and a simulator may not write down speech.
 | `src/screens/` | Pair, Perch, a chat, and a question |
 | `src/link/link.ts` | All the phone may ask of the Mac |
 | `src/link/real.ts` | The Mac, as the app reaches it |
+| `src/screens/RoostScreen.tsx` | Roost: every assistant’s work, sent only while it is on screen |
 | `src/screens/WhoSheet.tsx` | Who answers: Pip or an assistant, and the model |
 | `src/voice/` | Dictation (`ears.ts`) and reading aloud (`mouth.ts`). `core.ts` is what they ask of the phone |
 | `src-tauri/src/voice/ios.rs` | The iPhone’s microphone, its own speech recognition, and its sound |
