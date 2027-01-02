@@ -3,13 +3,19 @@
 //!
 //! A phone answers only while the person lets it, with a switch of its own on
 //! the Mac (docs/roost.md). It says yes or no to one question that it was
-//! shown, and the answer then goes the same way as a click in Roost. Nothing
-//! here can start an assistant.
+//! shown, and the answer then goes the same way as a click in Roost.
+//!
+//! Starting and stopping work has a switch of its own. The Mac writes what
+//! would happen and keeps it, the phone shows it and says yes to its id. So a
+//! phone has no way to say what an assistant is told.
 
 use std::cmp::Reverse;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use outrein_phone_link::{
-    Bird, CARDS, Command, Counts, Doing, Glance, Last, Needs, Proof, PullRequest, Roost, Stage,
+    Bird, CARDS, Command, Could, Counts, Doing, Glance, Last, Needs, Proof, PullRequest, Roost,
+    Stage, Starter,
 };
 
 use super::view::folder;
@@ -20,7 +26,8 @@ use crate::AppState;
 use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::roost::board::{self, Board, By, Card, CardPull, Column};
-use crate::roost::{self as mac, Work, answer, github};
+use crate::roost::tools::Tool;
+use crate::roost::{self as mac, Work, answer, github, start};
 
 /// A longer note is read on the Mac.
 const NOTE: usize = 2_000;
@@ -68,8 +75,10 @@ fn is_in(project: &Option<String>, hidden: &[String]) -> bool {
 pub fn board(state: &AppState) -> AppResult<Roost> {
     mac::tools::watched();
     board::watched();
-    let may = answers(state)?.on;
-    Ok(shown(&crate::board_now(state, midnight())?, may))
+    Ok(shown(
+        &crate::board_now(state, midnight())?,
+        &answers(state)?,
+    ))
 }
 
 // ---- Answering ----
@@ -78,18 +87,24 @@ const SETTING: &str = "roost_phone_answers";
 /// Answers that the Mac lists.
 const LISTED: usize = 20;
 
-/// Whether phones may answer Claude Code and Codex, and what they answered.
+/// Whether phones may answer Claude Code and Codex and start them, and what
+/// they did.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Answers {
     pub on: bool,
+    /// They may start and stop work too.
+    pub starts: bool,
     /// The newest first.
     pub said: Vec<Said>,
 }
 
-/// One answer. What was asked isn't kept.
+/// Something a phone did. What was asked isn't kept.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Said {
+    /// `start` or `stop`. Empty for an answer.
+    #[serde(default)]
+    pub did: String,
     /// Unix milliseconds.
     pub at: i64,
     pub phone: String,
@@ -121,6 +136,27 @@ fn change(state: &AppState, f: impl FnOnce(&mut Answers)) -> AppResult<()> {
 /// Lets phones answer, or stops that.
 pub fn let_answer(state: &AppState, on: bool) -> AppResult<()> {
     change(state, |a| a.on = on)
+}
+
+/// Lets phones start and stop work, or stops that.
+pub fn let_start(state: &AppState, on: bool) -> AppResult<()> {
+    change(state, |a| a.starts = on)
+}
+
+/// The last phone is gone. Another one, later, asks for both again.
+pub fn forget_phones(state: &AppState) -> AppResult<()> {
+    PLANS.lock().unwrap().clear();
+    change(state, |a| (a.on, a.starts) = (false, false))
+}
+
+fn list(state: &AppState, said: Said) {
+    let kept = change(state, |a| {
+        a.said.insert(0, said);
+        a.said.truncate(LISTED);
+    });
+    if let Err(e) = kept {
+        eprintln!("phones: what a phone did isn't listed: {e}");
+    }
 }
 
 /// Who asks question `id`, and on which card, if a phone is shown it.
@@ -157,6 +193,7 @@ pub async fn answer(
     let passed = crate::pass_answer(state, &id, yes).await;
     if !matches!(&passed, Err(e) if e == answer::GONE || e == answer::JUST_CAME) {
         let said = Said {
+            did: String::new(),
             at: chrono::Utc::now().timestamp_millis(),
             phone: phone.into(),
             who,
@@ -164,13 +201,7 @@ pub async fn answer(
             yes,
             arrived: passed.is_ok(),
         };
-        let kept = change(state, |a| {
-            a.said.insert(0, said);
-            a.said.truncate(LISTED);
-        });
-        if let Err(e) = kept {
-            eprintln!("phones: an answer isn't listed: {e}");
-        }
+        list(state, said);
     }
     let tool = passed?;
     let host = host.clone();
@@ -179,6 +210,156 @@ pub async fn answer(
         hub::changed();
     });
     Ok(())
+}
+
+// ---- Starting and stopping ----
+
+/// How long a plan that a phone was shown may be said yes to.
+const GOOD_FOR: Duration = Duration::from_secs(5 * 60);
+
+struct Kept {
+    id: String,
+    /// The phone it was written for.
+    key: String,
+    at: Instant,
+    title: String,
+    plan: start::Plan,
+}
+
+/// The last plan each phone was shown.
+static PLANS: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
+
+fn may_start(state: &AppState, key: &str) -> AppResult<()> {
+    if answers(state)?.starts && serve::knows(state, key) {
+        return Ok(());
+    }
+    Err(AppError::Other(
+        "Your Mac doesn’t let this phone start or stop work. You can turn it on there, in Roost under Connections.".into(),
+    ))
+}
+
+/// A card as a phone is shown it.
+fn on_board(state: &AppState, id: &str) -> AppResult<Card> {
+    let b = crate::board_now(state, midnight())?;
+    let hidden = hidden(&b);
+    let mut cards = b.cards.into_iter();
+    cards
+        .find(|c| c.id == id && !is_in(&c.project_id, &hidden))
+        .ok_or_else(|| AppError::Other("That card is gone.".into()))
+}
+
+/// Writes what a start would do, and keeps it for the yes of this phone.
+pub fn plan(
+    state: &AppState,
+    key: &str,
+    card: &str,
+    tool: &str,
+    job: &str,
+) -> AppResult<outrein_phone_link::Plan> {
+    may_start(state, key)?;
+    let title = on_board(state, card)?.title;
+    let plan = crate::start_plan(state, card, job, tool)?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let shown = outrein_phone_link::Plan {
+        id: id.clone(),
+        card: plan.card.clone(),
+        tool: plan.tool.clone(),
+        job: plan.job.clone(),
+        text: plan.text.clone(),
+        folder: folder(&plan.folder),
+        branch: plan.branch.clone(),
+        base: plan.copy.is_none().then(|| plan.base.clone()),
+    };
+    let mut all = PLANS.lock().unwrap();
+    all.retain(|k| k.key != key && k.at.elapsed() < GOOD_FOR);
+    all.push(Kept {
+        id,
+        key: key.into(),
+        at: Instant::now(),
+        title,
+        plan,
+    });
+    Ok(shown)
+}
+
+/// Takes the plan with this id, if this phone was shown it a moment ago. It
+/// is good for one yes.
+fn take(id: &str, key: &str) -> Option<Kept> {
+    let mut all = PLANS.lock().unwrap();
+    let at = all.iter().position(|k| k.id == id && k.key == key)?;
+    let kept = all.remove(at);
+    (kept.at.elapsed() < GOOD_FOR).then_some(kept)
+}
+
+/// The phone's yes to a plan. It starts only if the same would happen now.
+pub async fn begin(host: &serve::AnyHost, key: &str, phone: &str, id: &str) -> AppResult<()> {
+    may_start(host.state(), key)?;
+    let kept = take(id, key).ok_or_else(|| {
+        AppError::Other("That was too long ago. Look at what would start now.".into())
+    })?;
+    let tool = Tool::from_id(&kept.plan.tool).map_or("An assistant", Tool::name);
+    crate::begin_work(host, kept.plan).await?;
+    did(host.state(), "start", phone, tool.into(), kept.title);
+    Ok(())
+}
+
+/// Stops what Roost started on this card.
+pub async fn halt(host: &serve::AnyHost, key: &str, phone: &str, id: String) -> AppResult<()> {
+    let found = serve::on_host(host, move |h| on_board(h.state(), &id)).await;
+    let card = found.ok_or_else(|| AppError::Other("Something went wrong.".into()))??;
+    may_start(host.state(), key)?;
+    let (who, session) =
+        running(&card).ok_or_else(|| AppError::Other("That has already stopped.".into()))?;
+    crate::end_work(host, session).await?;
+    did(host.state(), "stop", phone, who, card.title);
+    Ok(())
+}
+
+fn did(state: &AppState, what: &str, phone: &str, who: String, title: String) {
+    let said = Said {
+        did: what.into(),
+        at: chrono::Utc::now().timestamp_millis(),
+        phone: phone.into(),
+        who,
+        title,
+        yes: true,
+        arrived: true,
+    };
+    list(state, said);
+}
+
+/// Who Roost started here that is still at it, and the session.
+fn running(c: &Card) -> Option<(String, String)> {
+    let s = c.started.as_ref().filter(|s| s.running)?;
+    let who = Tool::from_id(&s.tool)?.name();
+    Some((who.into(), s.session.clone()))
+}
+
+/// What could be started on a card, each with who the person chose for it.
+fn could(b: &Board, c: &Card) -> Vec<Could> {
+    let Some(first) = b.can_start.first() else {
+        return Vec::new();
+    };
+    let chosen = |job: &str| {
+        // A fix is work for who builds.
+        let job = if job == "fix" { "build" } else { job };
+        let of = |card: &str| {
+            let mut all = b.choices.iter().filter(|x| x.card == card && x.job == job);
+            let here = |k: &&String| b.crew.iter().any(|h| h.key == **k);
+            let who: Vec<&String> = all.next()?.who.iter().filter(here).collect();
+            (!who.is_empty()).then_some(who)
+        };
+        let who = of(&c.id).or_else(|| of("")).unwrap_or_default();
+        b.can_start.iter().find(|t| who.contains(t))
+    };
+    ["fix", "build", "test", "review"]
+        .into_iter()
+        .filter(|job| start::can(c, job))
+        .map(|job| Could {
+            job: job.into(),
+            tool: chosen(job).unwrap_or(first).clone(),
+        })
+        .collect()
 }
 
 /// Moves a card between Ideas and Ready.
@@ -211,13 +392,20 @@ fn hidden(b: &Board) -> Vec<String> {
     hidden.map(|p| p.id.clone()).collect()
 }
 
-/// `may` says whether phones may answer.
-fn shown(b: &Board, may: bool) -> Roost {
+/// `may` says what phones may do.
+fn shown(b: &Board, may: &Answers) -> Roost {
     let hidden = hidden(b);
     let (away, mut cards): (Vec<_>, Vec<_>) = b
         .cards
         .iter()
-        .map(|c| (is_in(&c.project_id, &hidden), card(c, may)))
+        .map(|c| {
+            let mut out = card(c, may.on);
+            if may.starts {
+                out.could = could(b, c);
+                out.halt = running(c).map(|(who, _)| who);
+            }
+            (is_in(&c.project_id, &hidden), out)
+        })
         .partition(|(hidden, _)| *hidden);
     // The longest wait first, then what goes on. The rest stays as it came.
     cards.sort_by_key(|(_, c)| match &c.needs {
@@ -241,6 +429,13 @@ fn shown(b: &Board, may: bool) -> Roost {
         counts,
         hidden: away.iter().filter(|(_, c)| c.needs.is_some()).count(),
         cards: cards.into_iter().map(|(_, c)| c).collect(),
+        starters: (b.can_start.iter().filter(|_| may.starts))
+            .filter_map(|id| Tool::from_id(id))
+            .map(|t| Starter {
+                id: t.id().into(),
+                name: t.name().into(),
+            })
+            .collect(),
     }
 }
 
@@ -269,6 +464,8 @@ fn card(c: &Card, may: bool) -> outrein_phone_link::Card {
         doing: doing(c),
         pulls: c.pulls.iter().map(pull).collect(),
         last: last(c),
+        could: Vec::new(),
+        halt: None,
     }
 }
 
@@ -459,6 +656,84 @@ mod tests {
         }
     }
 
+    fn may() -> Answers {
+        Answers {
+            on: true,
+            starts: true,
+            ..Answers::default()
+        }
+    }
+
+    #[test]
+    fn what_could_be_started_goes_only_to_a_phone_that_may() {
+        let busy = work(Some("Codex"), mac::Stage::Working);
+        let mut b = board_of(
+            vec![
+                card_of("a", Column::Ideas, vec![]),
+                card_of("b", Column::Working, vec![busy]),
+            ],
+            false,
+        );
+        b.can_start = vec!["claude-code".into(), "codex".into()];
+        let on = |b: &Board, a: &Answers, id: &str| {
+            let r = shown(b, a);
+            let card = r.cards.iter().find(|c| c.id == id).unwrap();
+            let all = card.could.iter().map(|c| format!("{} {}", c.job, c.tool));
+            all.collect::<Vec<_>>()
+        };
+        assert_eq!(on(&b, &may(), "a"), ["build claude-code"]);
+        assert!(on(&b, &may(), "b").is_empty());
+        let only_answers = Answers {
+            on: true,
+            ..Answers::default()
+        };
+        assert!(on(&b, &only_answers, "a").is_empty());
+        assert!(shown(&b, &only_answers).starters.is_empty());
+        // The person chose Codex for this card.
+        b.crew = vec![board::Hand {
+            key: "codex".into(),
+            name: "Codex".into(),
+            who: None,
+            app: None,
+        }];
+        b.choices = vec![board::Choice {
+            card: "a".into(),
+            job: "build".into(),
+            who: vec!["codex".into()],
+        }];
+        assert_eq!(on(&b, &may(), "a"), ["build codex"]);
+    }
+
+    #[test]
+    fn a_plan_is_good_for_one_yes_from_the_phone_that_saw_it() {
+        let keep = |id: &str, at: Instant| {
+            PLANS.lock().unwrap().push(Kept {
+                id: id.into(),
+                key: "mine".into(),
+                at,
+                title: String::new(),
+                plan: start::Plan {
+                    card: "a".into(),
+                    tool: "codex".into(),
+                    job: "build".into(),
+                    commit: String::new(),
+                    name: String::new(),
+                    text: String::new(),
+                    folder: String::new(),
+                    branch: String::new(),
+                    base: String::new(),
+                    copy: None,
+                },
+            });
+        };
+        keep("one", Instant::now());
+        assert!(take("one", "another").is_none());
+        assert!(take("one", "mine").is_some());
+        assert!(take("one", "mine").is_none());
+        keep("old", Instant::now().checked_sub(GOOD_FOR).unwrap());
+        assert!(take("old", "mine").is_none());
+    }
+
     fn waits() -> Work {
         let mut w = work(Some("Claude Code"), mac::Stage::Waiting);
         w.since = Some(5);
@@ -484,7 +759,7 @@ mod tests {
             ],
             false,
         );
-        let r = shown(&b, false);
+        let r = shown(&b, &Answers::default());
         let ids: Vec<&str> = r.cards.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids, ["c", "b", "a"]);
         assert_eq!((r.counts.working, r.counts.ideas, r.hidden), (2, 1, 0));
@@ -495,8 +770,8 @@ mod tests {
         assert!(command.outside);
         // Only a phone that may answer learns which question it is.
         assert!(!serde_json::to_string(&r).unwrap().contains("secret-id"));
-        let may = shown(&b, true).cards[0].needs.clone().unwrap();
-        assert_eq!(may.command.unwrap().ask.unwrap(), "secret-id");
+        let asked = shown(&b, &may()).cards[0].needs.clone().unwrap();
+        assert_eq!(asked.command.unwrap().ask.unwrap(), "secret-id");
         let who = ("Claude Code".into(), "Card c".into());
         assert_eq!(asker(&b, "secret-id"), Some(who));
         assert_eq!(asker(&b, "another"), None);
@@ -516,10 +791,10 @@ mod tests {
             true,
         );
         assert_eq!(asker(&away, "secret-id"), None);
-        let r = shown(&away, true);
+        let r = shown(&away, &may());
         assert_eq!((r.cards.len(), r.hidden, r.counts.ideas), (0, 1, 0));
         let many = (0..CARDS + 5).map(|i| card_of(&i.to_string(), Column::Ideas, vec![]));
-        let r = shown(&board_of(many.collect(), false), true);
+        let r = shown(&board_of(many.collect(), false), &may());
         assert_eq!((r.cards.len(), r.counts.ideas), (CARDS, CARDS + 5));
     }
 

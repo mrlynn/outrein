@@ -1,8 +1,8 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { demoLink } from "./link/demo";
-import type { Command, Glance } from "./link/link";
+import type { Command, Glance, Link, StartJob } from "./link/link";
 import { LinkContext } from "./link/LinkContext";
 import { found, roostLine, RoostScreen } from "./screens/RoostScreen";
 
@@ -104,6 +104,62 @@ test("a long command can be allowed only once all of it is shown", () => {
   expect(feather()).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Show all" }));
   expect(feather()).toBeTruthy();
+});
+
+/** The sheet to start work on a card of the tour, with some of the link replaced. */
+async function starting(over: Partial<Link> = {}) {
+  const paper = demoLink({ paired: true, params: new URLSearchParams() });
+  const link = { ...paper, ...over };
+  render(<LinkContext.Provider value={link}><RoostScreen onBack={() => {}} onChat={() => {}} /></LinkContext.Provider>);
+  fireEvent.click(stage(/^Ready/));
+  fireEvent.click(screen.getByRole("button", { name: /Show which beds/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Start Claude Code/ }));
+  await act(async () => {});
+}
+const sign = async (name: RegExp) => {
+  fireEvent.click(screen.getByRole("button", { name }), { detail: 0 });
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+};
+
+test("a start takes the feather, for the plan and the assistant on screen", async () => {
+  vi.useFakeTimers();
+  const start = vi.fn(async () => {});
+  await starting({ start });
+  expect(screen.getByRole("group", { name: "What it is told" }).textContent).toMatch(/Show which beds need water[^]*~\/code\/garden/);
+  fireEvent.click(screen.getByRole("button", { name: "Codex" }));
+  expect(screen.queryByRole("button", { name: /Press and hold/ })).toBeNull();
+  await act(async () => {});
+  await sign(/^Start Codex/);
+  expect(start).toHaveBeenCalledTimes(1);
+  expect(start).toHaveBeenCalledWith(expect.objectContaining({ tool: "codex", job: "build" }));
+});
+
+test("a start that fails says why, and asks the Mac for a new plan", async () => {
+  vi.useFakeTimers();
+  let n = 0;
+  const plan = vi.fn(async (card: string, job: StartJob, tool: string) => ({ id: `p${++n}`, card, job, tool, text: `Plan ${n}`, folder: "", branch: "", base: null }));
+  const start = vi.fn(async () => Promise.reject("The card changed."));
+  await starting({ plan, start });
+  await sign(/^Start Claude Code/);
+  expect(screen.getByRole("alert").textContent).toBe("The card changed.");
+  expect(screen.getByText("Plan 2")).toBeTruthy();
+});
+
+test("nobody is started without them, and stopping takes a second tap", async () => {
+  vi.useFakeTimers();
+  const start = vi.fn(async () => {});
+  await starting({ start, confirm: async () => false });
+  await sign(/^Start Claude Code/);
+  expect(start).not.toHaveBeenCalled();
+  cleanup();
+  const link = phone();
+  const halt = vi.spyOn(link, "halt");
+  fireEvent.click(screen.getByRole("button", { name: /Warn about frost/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Stop Codex/ }));
+  expect(halt).not.toHaveBeenCalled();
+  await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Yes, stop Codex" })));
+  expect(halt).toHaveBeenCalledWith("garden#33");
+  expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull();
 });
 
 test("without the switch on the Mac there is nothing to press", () => {

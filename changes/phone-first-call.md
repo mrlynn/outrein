@@ -1,0 +1,1 @@
+- The phone app always calls your Mac when it opens. On rare occasions it could miss its start and never call.

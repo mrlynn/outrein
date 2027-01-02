@@ -159,6 +159,8 @@ export interface Roost {
   hidden: number;
   /** Those that need the person come first, then those with live work. */
   cards: Card[];
+  /** Who can be started. Empty when this phone may not. */
+  starters?: { id: string; name: string }[];
 }
 
 export interface Card {
@@ -185,6 +187,28 @@ export interface Card {
   doing: { text: string; step: string; at: number | null }[];
   pulls: { number: number; link: string; text: string; test: Proof | null; review: Proof | null }[];
   last: { text: string; at: number } | null;
+  /** What could be started on it, and who the person wants for it. Empty when this phone may not. */
+  could?: { job: StartJob; tool: string }[];
+  /** Who can be stopped on it: Roost started them. */
+  halt?: string | null;
+  /** This phone just started somebody, until the Mac shows them at work. */
+  begun?: boolean;
+}
+
+export type StartJob = "build" | "fix" | "test" | "review";
+
+/** What a start would do, as the Mac wrote it. Saying yes to its `id` works once, for a few minutes. */
+export interface Plan {
+  id: string;
+  card: string;
+  tool: string;
+  job: StartJob;
+  /** All that the assistant is told. */
+  text: string;
+  folder: string;
+  branch: string;
+  /** Where the branch begins. Nothing when it goes on in the copy from before. */
+  base: string | null;
 }
 
 /** What Claude Code or Codex wants to run. All of it. */
@@ -260,6 +284,12 @@ export interface Link {
   watch(on: boolean): void;
   /** Yes, this once, or no, to the command with this `ask`. Call `confirm` before a yes. */
   command(ask: string, yes: boolean): void;
+  /** Asks the Mac what a start would do. It fails with why it can't, in words to show. */
+  plan(cardId: string, job: StartJob, tool: string): Promise<Plan>;
+  /** Starts that. Call `confirm` before. It fails with why, in words to show. */
+  start(plan: Plan): Promise<void>;
+  /** Stops who Roost started on this card. It fails with why, in words to show. */
+  halt(cardId: string): Promise<void>;
   /** Moves a card of Roost to Ready, or back to Ideas. It starts nothing. */
   ready(cardId: string, ready: boolean): void;
   /** The person has seen the trouble. */

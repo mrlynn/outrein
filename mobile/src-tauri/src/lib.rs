@@ -40,17 +40,18 @@ enum Look {
     Them,
     /// It has no passcode, so nobody was asked. The feather and the phone's
     /// own key still stand.
+    #[cfg_attr(desktop, allow(dead_code))]
     NoPasscode,
     NotThem,
 }
 
 impl Look {
-    /// A command of Claude Code's or Codex's may reach further than Pip's, so
-    /// a phone that anyone can open doesn't allow one (docs/roost.md).
+    /// What Claude Code or Codex does may reach further than Pip's work, so a
+    /// phone that anyone can open doesn't allow or start it (docs/roost.md).
     fn allows(self, what: &Request) -> bool {
         match self {
             Self::Them => true,
-            Self::NoPasscode => !matches!(what, Request::Command { .. }),
+            Self::NoPasscode => !matches!(what, Request::Command { .. } | Request::Start { .. }),
             Self::NotThem => false,
         }
     }
@@ -63,6 +64,7 @@ fn is_yes(what: &Request) -> bool {
         Request::Answer { yes: true, .. }
             | Request::Apply { .. }
             | Request::Command { yes: true, .. }
+            | Request::Start { .. }
     )
 }
 
@@ -230,7 +232,7 @@ fn is_them(_: &tauri::AppHandle) -> Look {
 async fn link_please(link: Link<'_>, shown: State<'_, Shown>, what: Request) -> Result<(), String> {
     if is_yes(&what) && !shown.take(&what) {
         return Err(match &what {
-            Request::Command { .. } => "That needs Face ID, a fingerprint or a passcode on this phone. Set one up, then hold the feather again.",
+            Request::Command { .. } | Request::Start { .. } => "That needs Face ID, a fingerprint or a passcode on this phone. Set one up, then hold the feather again.",
             _ => "Hold the feather again, so Pip knows it is you.",
         }
         .into());

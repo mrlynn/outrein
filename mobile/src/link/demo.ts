@@ -1,4 +1,4 @@
-import type { Card, Chat, Choices, Draft, Entry, Link, Roost, Snapshot, Stage } from "./link";
+import type { Card, Chat, Choices, Draft, Entry, Link, Plan, Roost, Snapshot, Stage, StartJob } from "./link";
 import { PIP } from "./who";
 
 const LOCAL = "Qwen3.5 9B on Mac mini";
@@ -32,8 +32,10 @@ const card = (n: number, stage: Stage, title: string, more: Partial<Card> = {}):
   movable: stage === "ideas" || stage === "ready", who: [], needs: null, doing: [], pulls: [], last: null, ...more,
 });
 
+const starts = (...jobs: StartJob[]) => jobs.map((job) => ({ job, tool: "claude-code" }));
+
 const counted = (cards: Card[]): Roost => ({
-  github: "on", hidden: 0, cards,
+  github: "on", hidden: 0, cards, starters: [{ id: "claude-code", name: "Claude Code" }, { id: "codex", name: "Codex" }],
   counts: Object.fromEntries(STAGES.map((s) => [s, cards.filter((c) => c.stage === s).length])) as Roost["counts"],
 });
 
@@ -53,10 +55,10 @@ function board(): Roost {
         command: { text: "npm test -- labels\nnpm run build", folder: "~/code/garden-labels", reason: "Check that the labels still fit the page", outside: false, ask: "labels" },
       },
     }),
-    card(33, "working", "Warn about frost the evening before", { who: [ROOK, CODEX], doing: [{ text: "Codex is building", step: "Editing forecast.ts", at: now - 8_000 }] }),
-    card(36, "ready", "Show which beds need water", { last: null }),
-    card(37, "ideas", "Share a garden with a neighbor"),
-    card(38, "ideas", "Count how many jars of beans we made", { id: "roost-7", place: "Garden · Card 7", link: null, note: "Jars from last autumn too. A number on the first page is enough." }),
+    card(33, "working", "Warn about frost the evening before", { who: [ROOK, CODEX], doing: [{ text: "Codex is building", step: "Editing forecast.ts", at: now - 8_000 }], halt: "Codex" }),
+    card(36, "ready", "Show which beds need water", { could: starts("build") }),
+    card(37, "ideas", "Share a garden with a neighbor", { could: starts("build") }),
+    card(38, "ideas", "Count how many jars of beans we made", { could: starts("build"), id: "roost-7", place: "Garden · Card 7", link: null, note: "Jars from last autumn too. A number on the first page is enough." }),
     card(22, "done", "Keep photos in the right order", { who: [CLAUDE], last: { text: "Finished", at: now - 200 * min } }),
   ]);
 }
@@ -238,6 +240,20 @@ export function demoLink({ params = new URLSearchParams(location.search), paired
     watch: (on) => set({ roost: on && now.mac.awake ? (params.get("quiet") === "1" ? counted([]) : board()) : null }),
     ready(id, ready) {
       if (now.roost) set({ roost: counted(now.roost.cards.map((c) => (c.id === id ? { ...c, stage: ready ? "ready" : "ideas" } : c))) });
+    },
+    plan: async (card, job, tool): Promise<Plan> => {
+      const c = now.roost!.cards.find((x) => x.id === card)!;
+      return {
+        id: `plan-${++n}`, card, job, tool, folder: "~/code/garden", branch: `roost/${card.replace(/\W/g, "-")}`, base: "main",
+        text: `${c.title}\n\n${c.link ?? c.note}\n\nMake the smallest change that does this, with a test. Then open a pull request that says what you changed and what you could not check. Don’t merge it.`,
+      };
+    },
+    async start({ card, tool }) {
+      const who = tool === "codex" ? CODEX : CLAUDE;
+      if (now.roost) set({ roost: counted(now.roost.cards.map((c) => (c.id === card ? { ...c, stage: "working", movable: false, could: [], who: [who], halt: who.name, doing: [{ text: `${who.name} is building`, step: "Reading the project", at: Date.now() }] } : c))) });
+    },
+    async halt(card) {
+      if (now.roost) set({ roost: counted(now.roost.cards.map((c) => (c.id === card ? { ...c, halt: null, doing: [], last: { text: "Stopped", at: Date.now() } } : c))) });
     },
     command(ask, yes) {
       const is = (c: Card) => c.needs?.command?.ask === ask;

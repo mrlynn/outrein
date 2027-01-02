@@ -92,6 +92,22 @@ pub async fn phone_let_answer(
     roost::answers(host.state())
 }
 
+/// Lets phones start and stop work on a card, which only a click in Roost can.
+#[tauri::command]
+pub async fn phone_let_start(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    on: bool,
+) -> AppResult<Answers> {
+    if window.label() != "main" {
+        return Err(AppError::Other("Change it in Roost.".into()));
+    }
+    let host = host(app);
+    roost::let_start(host.state(), on)?;
+    hub::changed();
+    roost::answers(host.state())
+}
+
 #[tauri::command]
 pub async fn phone_tailscale() -> AppResult<Tailscale> {
     Ok(tailscale::look().await)

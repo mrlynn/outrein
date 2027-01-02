@@ -416,6 +416,10 @@ html[data-large] .drafts .file { max-width: 260px; }
 /* A command is there from top to bottom, or folded with a button that says so. */
 .roost-sheet .ask-detail { max-height: none; }
 .roost-sheet .ask-detail[data-folded] { max-height: 260px; overflow: hidden; mask-image: linear-gradient(#000 70%, transparent); }
+.roost-limits { margin: 0; padding-left: 20px; display: grid; gap: 8px; font-size: 16px; line-height: 1.4; }
+.roost-told p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.roost-halt { display: grid; gap: 10px; }
+.roost-sheet .MuiToggleButton-root { min-height: 44px; text-transform: none; font-size: 16px; }
 .roost-note { white-space: pre-wrap; overflow-wrap: anywhere; }
 .roost-pull { display: grid; gap: 2px; padding-top: 12px; border-top: 1px solid var(--oh-separator); }
 .roost-pull b { font-weight: 600; }

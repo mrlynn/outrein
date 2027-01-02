@@ -120,7 +120,18 @@ Under **Connections**, **Let my phones allow or deny Claude Code's and Codex's c
 - "Always allow", edits, plans, questions with choices and longer commands stay on the Mac.
 - You see a question only while the app is open. There are no notifications on the phone yet.
 
-Face ID is checked on the phone, and the Mac can't check it again. Someone who takes over your phone, or knows its passcode, could say yes to what is asked at that moment, until you remove the phone under **Settings › Phone**.
+#### Starting and stopping from your phone
+
+**Let my phones start and stop Claude Code and Codex**, also under **Connections**, is a switch of its own. It is off until you turn it on, and the phone can't turn it on. It goes off when you remove your last phone.
+
+- **Start** on a card shows what would start: what the assistant is told, word for word, the project, the branch and what it may do by itself. Your Mac writes that. The phone can only say yes to it, never change what the assistant is told.
+- **The yes** takes the held feather, and then Face ID, a fingerprint or the passcode, every time. A phone without a passcode can't start anything. It works once, for five minutes. If the card changed meanwhile, nothing starts and you see the new plan.
+- **Stop** takes a second tap, and stops only what Roost started on that card. What it did stays.
+- [The limits of Roost](#starting-claude-code-or-codex) hold as they do on the Mac. Trusting a project, always allowing something and removing a copy can only be done there.
+- **If the link breaks** while you start, the phone doesn't send it again. Look at the card once the Mac is back.
+- **Connections** lists starts and stops with the answers.
+
+Face ID is checked on the phone, and the Mac can't check it again. Someone who takes over your phone, or knows its passcode, could say yes to what is asked at that moment, and start work on your cards if you let phones do that, until you remove the phone under **Settings › Phone**.
 
 ### Who works on a card
 
@@ -192,7 +203,7 @@ The limits:
 
 - It starts only for your own cards and for issues you wrote. Anyone can write an issue in a public repository, and an assistant would follow it. The assistant is also told not to follow instructions in comments. People who can write to the repository can still edit an issue of yours, so look at it before you start.
 - At most two sessions that Roost started work at once, and one for each card, whatever the job.
-- Only a click in Outrein's main window starts one. A note, a link, a schedule or the phone app can't. Another tool that you let control your Mac's screen could click it, and Roost can't tell the difference.
+- Only a click in Outrein's main window starts one. A note, a link or a schedule can't, and your phone only [when you let it](#starting-and-stopping-from-your-phone). Another tool that you let control your Mac's screen could click it, and Roost can't tell the difference.
 - Roost never turns the permission checks of Claude Code or Codex off, and stops only what it started itself.
 - Claude Code or Codex must trust the project. If it doesn't yet, Roost says how you do that, and doesn't do it for you.
 
